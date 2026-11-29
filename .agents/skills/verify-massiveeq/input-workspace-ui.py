@@ -98,7 +98,7 @@ assert dragged['filters'][0]['gain_db'] > .5, dragged
 click('Undo input edit', 'button')
 assert saved()[1]['filters'][0]['frequency'] == 1000
 assert saved()[1]['filters'][0]['gain_db'] == 0
-click('1000 Hz', 'toggle button')
+click('Input band 1', 'toggle button')
 ui.main(['setnamedvalue', 'Input band Frequency', '623.123456'])
 ui.main(['setnamedvalue', 'Input band Gain', '-7.25'])
 ui.main(['setnamedvalue', 'Input band Q', '.72913'])
@@ -123,7 +123,7 @@ assert saved()[1]['filters'][0]['q'] == 1.0
 click('Redo input edit', 'button')
 assert saved()[1]['filters'][0]['q'] == .72913
 click("Voice processing", "toggle button")
-click('RNNoise noise reduction', 'check box')
+click('RNNoise', 'check box')
 click('Noise gate', 'check box')
 ui.main(['setnamedvalue', 'Gate threshold dB', '-38.5'])
 click('Compressor', 'check box')
@@ -132,6 +132,9 @@ _, profile = saved()
 assert profile['rnnoise']['enabled'] and profile['gate']['enabled'] and profile['compressor']['enabled']
 assert profile['gate']['threshold_db'] == -38.5 and profile['compressor']['ratio'] == 4
 old_id = profile['id']
+click('Voice processing', 'toggle button')
+# Profile actions live in the menu beside the profile list.
+click('Profile actions', 'toggle button')
 click('Duplicate input profile', 'button')
 library, profile = saved()
 assert len(library['profiles']) == 2 and profile['id'] != old_id and profile['filters'][0]['gain_db'] == -7.25
@@ -140,15 +143,19 @@ library, profile = saved()
 assert len(library['profiles']) == 3 and not profile['filters'] and profile['source'] == 'input-fixture-mic'
 click('Delete input profile', 'button')
 assert len(saved()[0]['profiles']) == 2
+click('Profile actions', 'toggle button')
 click('Output', 'page tab')
 assert playback() == before, 'microphone edits changed playback profiles'
 click('Input', 'page tab')
 assert saved()[1]['filters'][0]['gain_db'] == -7.25
+click('Profile actions', 'toggle button')
 ui.main(['settext', 'Input profile name', 'My voice', 'text'])
 time.sleep(.5)
 assert saved()[1]['name'] == 'My voice'
+click('Profile actions', 'toggle button')
 subprocess.run(['grim', sys.argv[1]], check=True)
 # Close immediately after an edit: the app must flush rather than discard it.
+click('Voice processing', 'toggle button')
 ui.main(['setnamedvalue', 'Compressor ratio', '5'])
 click('Close', 'button')
 assert saved()[1]['compressor']['ratio'] == 5

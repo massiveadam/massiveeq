@@ -35,7 +35,7 @@ struct Manager {
     apply: gtk::Button,
     cancel: gtk::Button,
     add: gtk::Button,
-    options: gtk::Box,
+    options: adw::WrapBox,
     applied: Rc<dyn Fn(Curves)>,
 }
 
@@ -77,51 +77,108 @@ pub fn show(
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&gtk::Label::new(Some("Measurements"))));
+    // The body carries the title; the header holds only the close button.
+    header.set_show_title(false);
     toolbar.add_top_bar(&header);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    body.set_margin_start(18);
-    body.set_margin_end(18);
-    body.set_margin_top(14);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    body.add_css_class("dialog-body");
+    body.set_margin_start(24);
+    body.set_margin_end(24);
+    body.set_margin_top(18);
     body.set_margin_bottom(18);
+
+    let title = gtk::Label::new(Some("Average measurement takes"));
+    title.add_css_class("dialog-title");
+    title.set_xalign(0.0);
     let intro = gtk::Label::new(Some(
-        "Add takes from the same headphone and fixture. Assign each file to an ear; originals are kept so you can change the average later.",
+        "Add takes of one headphone on one fixture and assign each to an ear. \
+         Originals are kept, so you can change this later.",
     ));
+    intro.add_css_class("dialog-lede");
     intro.set_wrap(true);
     intro.set_xalign(0.0);
-    body.append(&intro);
-    let options = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let output = gtk::DropDown::from_strings(&["Separate left / right", "Merge both ears"]);
-    output.update_property(&[gtk::accessible::Property::Label("Measurement output")]);
-    let align = gtk::CheckButton::with_label("Match take levels at 630 Hz");
-    align.set_tooltip_text(Some("Align the takes within each ear to its first take, using 315–1260 Hz. Leave off to preserve measured level differences."));
-    options.append(&output);
-    options.append(&align);
-    body.append(&options);
+    let heading = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    heading.append(&title);
+    heading.append(&intro);
+    body.append(&heading);
+
     let preview = gtk::DrawingArea::builder()
-        .height_request(230)
+        .height_request(240)
         .hexpand(true)
         .build();
+    preview.add_css_class("dialog-graph");
     preview.update_property(&[gtk::accessible::Property::Label(
         "Measurement average preview",
     )]);
     body.append(&preview);
-    let summary = gtk::Label::new(None);
-    summary.set_xalign(0.0);
-    summary.set_wrap(true);
-    body.append(&summary);
-    let hint = gtk::Label::new(Some(
-        "Arithmetic dB averages over the shared frequency range. In merged mode each ear has equal weight. Blue: left. Orange: right.",
+
+    // Settings in one row: how ears combine, and whether to level the takes.
+    // Wraps to two lines in a narrow window.
+    let options = adw::WrapBox::builder()
+        .child_spacing(28)
+        .line_spacing(12)
+        .build();
+    options.set_valign(gtk::Align::Start);
+    let ears = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let ears_caption = gtk::Label::new(Some("EARS"));
+    ears_caption.add_css_class("menu-caption");
+    ears_caption.set_xalign(0.0);
+    let separate = gtk::ToggleButton::with_label("SEPARATE L / R");
+    let merged = gtk::ToggleButton::with_label("MERGED");
+    merged.set_group(Some(&separate));
+    separate.set_tooltip_text(Some(
+        "Average the takes of each ear on its own; the profile keeps left and right.",
     ));
-    hint.set_wrap(true);
-    hint.set_xalign(0.0);
-    hint.add_css_class("dim-label");
-    body.append(&hint);
-    let add = gtk::Button::with_label("Add measurement files…");
-    add.set_halign(gtk::Align::Start);
-    body.append(&add);
-    let rows = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    body.append(&rows);
+    merged.set_tooltip_text(Some(
+        "Average both ears into one curve, each ear with equal weight.",
+    ));
+    let segmented = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    segmented.add_css_class("segmented");
+    segmented.add_css_class("linked");
+    segmented.update_property(&[gtk::accessible::Property::Label("Measurement output")]);
+    segmented.append(&separate);
+    segmented.append(&merged);
+    ears.append(&ears_caption);
+    ears.append(&segmented);
+    let levels = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let levels_caption = gtk::Label::new(Some("LEVELS"));
+    levels_caption.add_css_class("menu-caption");
+    levels_caption.set_xalign(0.0);
+    let align = gtk::CheckButton::with_label("Match take levels at 630 Hz");
+    align.set_tooltip_text(Some("Align the takes within each ear to its first take, using 315–1260 Hz. Leave off to preserve measured level differences."));
+    align.set_size_request(-1, 34);
+    levels.append(&levels_caption);
+    levels.append(&align);
+    options.append(&ears);
+    options.append(&levels);
+    body.append(&options);
+
+    // The takes: a captioned list with its counts and the add action.
+    let takes = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    takes.add_css_class("menu-section");
+    let takes_head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let takes_caption = gtk::Label::new(Some("TAKES"));
+    takes_caption.add_css_class("menu-caption");
+    let summary = gtk::Label::new(None);
+    summary.add_css_class("level-code");
+    summary.set_xalign(0.0);
+    summary.set_hexpand(true);
+    let add = gtk::Button::with_label("Add files…");
+    add.set_valign(gtk::Align::Center);
+    add.set_tooltip_text(Some(
+        "Text or CSV with frequency and dB per line, as AutoEQ, Squiglink, and REW export.",
+    ));
+    add.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    add.update_property(&[gtk::accessible::Property::Label("Add measurement files…")]);
+    takes_head.append(&takes_caption);
+    takes_head.append(&summary);
+    takes_head.append(&add);
+    takes.append(&takes_head);
+    let rows = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    rows.add_css_class("take-rows");
+    rows.set_margin_top(8);
+    takes.append(&rows);
+    body.append(&takes);
     let error = gtk::Label::new(None);
     error.set_wrap(true);
     error.set_xalign(0.0);
@@ -135,15 +192,14 @@ pub fn show(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&scroll);
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    footer.set_margin_top(12);
-    footer.set_margin_bottom(16);
-    footer.set_margin_start(18);
-    footer.set_margin_end(18);
+    footer.add_css_class("dialog-footer");
     let cancel = gtk::Button::with_label("Cancel");
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
     let apply = gtk::Button::with_label("Use measurements");
     apply.add_css_class("suggested-action");
-    apply.set_hexpand(true);
     footer.append(&cancel);
+    footer.append(&spacer);
     footer.append(&apply);
     content.append(&footer);
     toolbar.set_content(Some(&content));
@@ -169,11 +225,11 @@ pub fn show(
                 .collect(),
             ..Default::default()
         });
-    output.set_selected(if initial.output == MeasurementOutput::Separate {
-        0
+    if initial.output == MeasurementOutput::Separate {
+        separate.set_active(true);
     } else {
-        1
-    });
+        merged.set_active(true);
+    }
     align.set_active(initial.align_takes);
     let manager = Rc::new(Manager {
         window: window.downgrade(),
@@ -206,11 +262,11 @@ pub fn show(
     });
     manager.rebuild();
     manager.refresh();
-    output.connect_selected_notify({
+    separate.connect_toggled({
         let weak = Rc::downgrade(&manager);
-        move |dropdown| {
+        move |button| {
             if let Some(manager) = weak.upgrade() {
-                manager.output.set(if dropdown.selected() == 0 {
+                manager.output.set(if button.is_active() {
                     MeasurementOutput::Separate
                 } else {
                     MeasurementOutput::Merged
@@ -230,7 +286,8 @@ pub fn show(
     });
     manager.preview.set_draw_func({
         let weak = Rc::downgrade(&manager);
-        move |_, cr, width, height| {
+        move |area, cr, width, height| {
+            crate::theme::use_palette_for(area);
             if let Some(manager) = weak.upgrade() {
                 manager.draw(cr, width as f64, height as f64);
             }
@@ -302,12 +359,16 @@ impl Manager {
                 .filter(|input| input.ear == Some(ear) || input.ear == Some(MeasurementEar::Both))
                 .count()
         };
-        self.summary.set_text(&format!(
-            "{} files · {} left takes · {} right takes",
-            inputs.len(),
-            count(MeasurementEar::Left),
-            count(MeasurementEar::Right)
-        ));
+        self.summary.set_text(&if inputs.is_empty() {
+            "No files yet".to_owned()
+        } else {
+            format!(
+                "{} files · {} left · {} right",
+                inputs.len(),
+                count(MeasurementEar::Left),
+                count(MeasurementEar::Right)
+            )
+        });
         self.apply.set_sensitive(result.is_ok() && !self.busy.get());
         self.cancel.set_sensitive(!self.busy.get());
         self.add
@@ -333,6 +394,7 @@ impl Manager {
         }
         for (index, input) in self.inputs.borrow().iter().enumerate() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.add_css_class("take-row");
             let label = gtk::Label::new(Some(&input.name));
             label.set_xalign(0.0);
             label.set_hexpand(true);
@@ -366,7 +428,8 @@ impl Manager {
                     }
                 }
             });
-            let remove = gtk::Button::from_icon_name("edit-delete-symbolic");
+            let remove = gtk::Button::from_icon_name("window-close-symbolic");
+            remove.add_css_class("flat");
             remove.set_tooltip_text(Some(&format!("Remove {}", input.name)));
             remove.update_property(&[gtk::accessible::Property::Label(&format!(
                 "Remove {}",
@@ -492,38 +555,99 @@ impl Manager {
         );
     }
     fn draw(&self, cr: &gtk::cairo::Context, width: f64, height: f64) {
+        use crate::theme;
+        let palette = theme::palette();
         let left = 42.0;
-        let top = 20.0;
+        let top = 26.0;
         let w = (width - 56.0).max(1.0);
-        let h = (height - 48.0).max(1.0);
+        let h = (height - 54.0).max(1.0);
         let x = |f: f64| left + (f / 20.0).log10() / 3.0 * w;
         let y = |v: f64| top + (20.0 - v) / 40.0 * h;
-        cr.set_source_rgba(0.6, 0.6, 0.6, 0.16);
+        // The display's dotted grid.
         cr.set_line_width(1.0);
         for level in [-20, -10, 0, 10, 20] {
-            cr.move_to(left, y(level as f64));
-            cr.line_to(left + w, y(level as f64));
+            theme::source(
+                cr,
+                if level == 0 {
+                    palette.ink
+                } else {
+                    palette.rule
+                },
+                if level == 0 { 0.22 } else { 0.55 },
+            );
+            cr.move_to(left, y(level as f64).round() + 0.5);
+            cr.line_to(left + w, y(level as f64).round() + 0.5);
+            let _ = cr.stroke();
         }
         for frequency in [20.0, 100.0, 1000.0, 10000.0, 20000.0] {
-            cr.move_to(x(frequency), top);
-            cr.line_to(x(frequency), top + h);
+            theme::source(cr, palette.rule, 0.55);
+            cr.move_to(x(frequency).round() + 0.5, top);
+            cr.line_to(x(frequency).round() + 0.5, top + h);
+            let _ = cr.stroke();
+            for level in [-20, -10, 0, 10, 20] {
+                theme::source(cr, palette.ink, 0.4);
+                cr.new_sub_path();
+                cr.arc(
+                    x(frequency).round() + 0.5,
+                    y(level as f64).round() + 0.5,
+                    1.2,
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+                let _ = cr.fill();
+            }
         }
-        let _ = cr.stroke();
-        cr.set_source_rgba(0.7, 0.7, 0.7, 0.9);
-        cr.set_font_size(10.0);
+        theme::label_font(cr, 10.0);
+        theme::source(cr, palette.dim, 1.0);
         for (frequency, label) in [
-            (20.0, "20"),
+            (20.0, "20 Hz"),
             (100.0, "100"),
             (1000.0, "1k"),
             (10000.0, "10k"),
-            (20000.0, "20k"),
+            (20000.0, "20 kHz"),
         ] {
-            cr.move_to(x(frequency) - 6.0, top + h + 18.0);
+            let label_width = cr.text_extents(label).map_or(0.0, |e| e.width());
+            let at = (x(frequency) - label_width / 2.0).clamp(left, left + w - label_width);
+            cr.move_to(at, top + h + 18.0);
             let _ = cr.show_text(label);
         }
         for level in [-20, 0, 20] {
-            cr.move_to(0.0, y(level as f64) + 3.0);
-            let _ = cr.show_text(&format!("{level:+}"));
+            let label = if level == 0 {
+                "0".to_owned()
+            } else {
+                format!("{level:+}").replace('-', "−")
+            };
+            let label_width = cr.text_extents(&label).map_or(0.0, |e| e.width());
+            cr.move_to(left - label_width - 10.0, y(level as f64) + 3.5);
+            let _ = cr.show_text(&label);
+        }
+        // Legend, top left; with nothing loaded, say what will appear.
+        theme::label_font(cr, 9.5);
+        let merged_view = self.output.get() == MeasurementOutput::Merged;
+        let keys: &[(&str, theme::Rgb)] = if merged_view {
+            &[("AVERAGE", palette.ink)]
+        } else {
+            &[("LEFT", palette.blue), ("RIGHT", palette.red)]
+        };
+        let mut key_x = left;
+        for (label, color) in keys {
+            theme::source(cr, *color, 1.0);
+            cr.set_line_width(2.0);
+            cr.move_to(key_x, 12.5);
+            cr.line_to(key_x + 14.0, 12.5);
+            let _ = cr.stroke();
+            theme::source(cr, palette.dim, 1.0);
+            cr.move_to(key_x + 20.0, 16.0);
+            let _ = cr.show_text(label);
+            key_x += 34.0 + cr.text_extents(label).map_or(40.0, |e| e.width());
+        }
+        if self.averages.borrow().is_none() {
+            theme::label_font(cr, 11.0);
+            let note = "ADD MEASUREMENT FILES TO SEE THEIR AVERAGE";
+            let note_width = cr.text_extents(note).map_or(0.0, |e| e.width());
+            theme::source(cr, palette.dim, 1.0);
+            cr.move_to(left + (w - note_width) / 2.0, top + h / 2.0 - 10.0);
+            let _ = cr.show_text(note);
         }
         let averages = self.averages.borrow();
         let Some(averages) = averages.as_ref() else {
@@ -551,11 +675,12 @@ impl Manager {
             cr.set_line_width(2.0);
             let _ = cr.stroke();
         };
+        let palette = crate::theme::palette();
         if self.output.get() == MeasurementOutput::Merged {
-            stroke(&merged, (0.93, 0.92, 0.90));
+            stroke(&merged, palette.ink);
         } else {
-            stroke(&averages.left, (0.33, 0.68, 0.94));
-            stroke(&averages.right, (1.0, 0.48, 0.10));
+            stroke(&averages.left, palette.blue);
+            stroke(&averages.right, palette.red);
         }
         let _ = cr.restore();
     }

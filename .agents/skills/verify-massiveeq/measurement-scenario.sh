@@ -19,7 +19,7 @@ PY
 }
 scenario() {
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  ui click "Add measurement files…" button; sleep 0.5
  ui select "Open your personal folder"
  sleep 0.4
@@ -46,7 +46,7 @@ CHECK
  meq GetCurves "$id" > "$XDG_RUNTIME_DIR/measurement-qa/saved-separate.json"
  shot merge-separate-graph.png
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  python3 "$merge_helpers/measurement-ui.py" mode merged
  shot merge-merged-preview.png
  ui click "Use measurements" button
@@ -55,7 +55,7 @@ CHECK
  shot merge-merged-graph.png
  jq -e '.measurement_set.output == "merged" and (.measurement_set.takes | length) == 4 and .measurement_channels == null' "$XDG_RUNTIME_DIR/measurement-qa/saved-merged.json"
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  ui click "Remove take_L_1.csv" button; sleep 0.2
  shot merge-remove-draft.png
  ui click "Cancel" button; sleep 0.2
@@ -63,7 +63,7 @@ CHECK
  cmp "$XDG_RUNTIME_DIR/measurement-qa/saved-merged.json" "$XDG_RUNTIME_DIR/measurement-qa/after-cancel.json"
  echo 'PASS: cancelling a removed take preserves all stored sources'
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  ui click "Add measurement files…" button; sleep 0.5
  wtype -s 800 -M ctrl -k l -m ctrl -s 300 -- "$XDG_RUNTIME_DIR/invalid/broken.csv"
  wtype -s 600 -k Return
@@ -75,7 +75,7 @@ CHECK
  cmp "$XDG_RUNTIME_DIR/measurement-qa/saved-merged.json" "$XDG_RUNTIME_DIR/measurement-qa/after-invalid.json"
  echo 'PASS: invalid file reports its error and retains stored measurements'
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  python3 "$merge_helpers/measurement-ui.py" mode separate
  python3 "$merge_helpers/measurement-ui.py" match
  ui click "Use measurements" button; sleep 1
@@ -83,7 +83,7 @@ CHECK
  jq -e '.measurement_set.align_takes and .measurement_set.output == "separate" and (.measurement_set.takes | length) == 4 and .measurement_channels != null' "$XDG_RUNTIME_DIR/measurement-qa/saved-matched.json"
  echo 'PASS: reopening restores takes and can switch output or match levels'
  ui click "CURVES" "toggle button"; sleep 0.3
- ui click "Measurements…" button; sleep 0.3
+ ui click "Load measurements" button; sleep 0.3
  python3 "$merge_helpers/measurement-ui.py" narrow "$(dirname "$out")/merge-narrow.png"
  ui click "Cancel" button
  if grep -E 'Gtk-CRITICAL|Adwaita-WARNING|panicked' "$log"; then return 1; fi

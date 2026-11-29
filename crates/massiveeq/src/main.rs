@@ -2959,6 +2959,16 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     ))
     .expect("four actions");
     load_measurement.set_tooltip_text(Some(format_note));
+    for (button, name) in [
+        (&load_measurement, "Load measurements"),
+        (&add_placement, "Add placement"),
+        (&measurement_details, "Measurement details"),
+        (&clear_measurement, "Clear measurement"),
+    ] {
+        // A labelled button is named after its text; give the full name.
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        button.update_property(&[gtk::accessible::Property::Label(name)]);
+    }
     add_placement.set_sensitive(false);
     add_placement.set_tooltip_text(Some(
         "Add another measurement of this headphone after putting it on again. \
@@ -2976,6 +2986,15 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         <[gtk::Button; 3]>::try_from(menu::actions(&target, &["Load…", "Details", "Clear"]))
             .expect("three actions");
     load_target.set_tooltip_text(Some(format_note));
+    for (button, name) in [
+        (&load_target, "Load target"),
+        (&target_details, "Target details"),
+        (&clear_target, "Clear target"),
+    ] {
+        // A labelled button is named after its text; give the full name.
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        button.update_property(&[gtk::accessible::Property::Label(name)]);
+    }
 
     let tools = menu::section(&content, "CORRECT");
     let fit_bass = menu::command(
@@ -7203,6 +7222,33 @@ fn install_css() {
         .menu-arrow {
             color: @dim;
             font-size: 15px;
+        }
+
+        /* Dialogs: a display-face title, a lede, and a footer rule. */
+        .dialog-title {
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 22px;
+            font-weight: 500;
+        }
+
+        .dialog-lede {
+            color: @dim;
+            font-size: 12.5px;
+        }
+
+        .dialog-footer {
+            border-top: 1px solid @rule;
+            padding: 14px 24px 16px 24px;
+        }
+
+        .dialog-footer button {
+            min-width: 120px;
+            min-height: 34px;
+        }
+
+        .take-row {
+            border-bottom: 1px solid @rule;
+            padding: 6px 0;
         }
 
         popover > contents {

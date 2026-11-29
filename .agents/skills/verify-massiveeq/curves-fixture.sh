@@ -38,7 +38,7 @@ scenario() {
   ui click "CURVES" "toggle button"
   sleep 0.7
   shot c1b-menu.png
-  ui click "CLEAR TARGET" button
+  ui click "Clear target" button
   sleep 1
   shot c2-no-target.png
 }

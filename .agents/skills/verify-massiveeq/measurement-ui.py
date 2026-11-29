@@ -25,14 +25,12 @@ elif sys.argv[1]=='ear':
  time.sleep(.3)
  print('Ear chosen',combo.get_name(),flush=True)
 elif sys.argv[1]=='mode':
- frame=ui.find('Measurements','frame')
- combo=next(n for n,_ in ui.walk(frame) if n.get_role_name()=='combo box')
- button=next(n for n,_ in ui.walk(combo) if n.get_role_name()=='toggle button')
+ # Ears are a two-way switch: SEPARATE L / R or MERGED.
+ name='MERGED' if sys.argv[2]=='merged' else 'SEPARATE L / R'
+ button=ui.find(name,'toggle button')
  assert button.get_action_iface().do_action(0)
- time.sleep(.2)
- subprocess.run(['wtype','-s','600','-k','End' if sys.argv[2]=='merged' else 'Home','-k','Return'],check=True)
  time.sleep(.3)
- print('Output chosen',combo.get_name(),flush=True)
+ print('Output chosen',name,flush=True)
 elif sys.argv[1]=='match':
  import json,os
  check=ui.find('Match take levels at 630 Hz','check box')

@@ -16,6 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The last item of the profile list: choosing it adds a profile.
+const NEW_PROFILE_ITEM: &str = "＋  New profile";
+
 const INSTALL_COMMAND: &str = "sudo pacman -S --needed carla pipewire-jack python lsp-plugins-lv2 noise-suppression-for-voice";
 const RNNOISE_LATENCY_MS: f64 = 10.0;
 const KINDS: [FilterKind; 5] = [
@@ -429,10 +432,12 @@ impl State {
     fn profiles(&self) {
         self.syncing.set(true);
         let library = self.library.borrow();
+        // The list ends with an entry that makes a new profile.
         let names = library
             .profiles
             .iter()
             .map(|p| p.name.as_str())
+            .chain(std::iter::once(NEW_PROFILE_ITEM))
             .collect::<Vec<_>>();
         let unchanged =
             self.ui
@@ -997,38 +1002,64 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     body.set_margin_end(16);
     body.set_margin_top(10);
     body.set_margin_bottom(16);
+    // One row: the profile (a list that also adds one, with a menu for the
+    // rest) and the microphone it listens to.
     let profiles = gtk::DropDown::from_strings(&[]);
     profiles.set_hexpand(true);
     profiles.update_property(&[gtk::accessible::Property::Label("Input profiles")]);
     let name = gtk::Entry::new();
+    name.add_css_class("preset-name");
     name.set_placeholder_text(Some("Input profile name"));
-    name.set_hexpand(true);
     name.set_tooltip_text(Some("Rename this microphone profile; press Enter to save"));
     name.update_property(&[gtk::accessible::Property::Label("Input profile name")]);
-    let new_profile = gtk::Button::from_icon_name("list-add-symbolic");
-    new_profile.set_tooltip_text(Some("New input profile"));
-    let duplicate = gtk::Button::from_icon_name("edit-copy-symbolic");
-    duplicate.set_tooltip_text(Some("Duplicate input profile"));
-    let delete_profile = gtk::Button::from_icon_name("user-trash-symbolic");
-    delete_profile.set_tooltip_text(Some("Delete input profile"));
-    let profile_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    profile_row.append(&gtk::Label::new(Some("Profile")));
-    profile_row.append(&profiles);
-    profile_row.append(&name);
+    let labelled = |label: &str, name: &str| {
+        let button = gtk::Button::with_label(label);
+        button.add_css_class("menu-action");
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        button.update_property(&[gtk::accessible::Property::Label(name)]);
+        button
+    };
+    let new_profile = labelled("New", "New input profile");
+    let duplicate = labelled("Duplicate", "Duplicate input profile");
+    let delete_profile = labelled("Delete", "Delete input profile");
+    let profile_panel = crate::menu::panel("Profile", None);
+    let rename = crate::menu::section(&profile_panel, "NAME");
+    rename.append(&name);
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    actions.add_css_class("menu-actions");
     for button in [&new_profile, &duplicate, &delete_profile] {
-        profile_row.append(button);
+        actions.append(button);
     }
-    body.append(&profile_row);
+    rename.append(&actions);
+    let profile_popover = gtk::Popover::new();
+    profile_popover.add_css_class("menu-popover");
+    profile_popover.set_child(Some(&profile_panel));
+    let profile_menu = gtk::MenuButton::new();
+    profile_menu.set_icon_name("view-more-symbolic");
+    profile_menu.set_tooltip_text(Some("Rename, duplicate, or delete this profile"));
+    profile_menu.update_property(&[gtk::accessible::Property::Label("Profile actions")]);
+    profile_menu.set_popover(Some(&profile_popover));
     let sources = gtk::DropDown::from_strings(&["Choose a microphone"]);
     sources.set_hexpand(true);
     sources.update_property(&[gtk::accessible::Property::Label("Microphone source")]);
     let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
     refresh.set_tooltip_text(Some("Refresh microphones"));
-    let source_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    source_row.append(&gtk::Label::new(Some("Microphone")));
-    source_row.append(&sources);
-    source_row.append(&refresh);
-    body.append(&source_row);
+    let caption = |text: &str| {
+        let label = gtk::Label::new(Some(text));
+        label.add_css_class("menu-caption");
+        label
+    };
+    let top_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    top_row.append(&caption("PROFILE"));
+    top_row.append(&profiles);
+    top_row.append(&profile_menu);
+    let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    gap.set_size_request(16, -1);
+    top_row.append(&gap);
+    top_row.append(&caption("MICROPHONE"));
+    top_row.append(&sources);
+    top_row.append(&refresh);
+    body.append(&top_row);
     let status = gtk::Label::new(Some("Input off"));
     status.set_xalign(0.0);
     status.set_wrap(true);
@@ -1395,11 +1426,26 @@ fn wire(
 ) {
     state.ui.profiles.connect_selected_notify({
         let s = Rc::downgrade(state);
+        let new_profile = new_profile.clone();
         move |drop| {
             let Some(s) = s.upgrade() else {
                 return;
             };
             if s.syncing.get() {
+                return;
+            }
+            // The last item adds a profile, as the New action does.
+            // Replacing the list inside its own selection signal crashes GTK,
+            // so add the profile once the signal has returned.
+            if drop.selected() as usize == s.library.borrow().profiles.len() {
+                let new_profile = new_profile.clone();
+                let s = Rc::downgrade(&s);
+                gtk::glib::idle_add_local_once(move || {
+                    new_profile.emit_clicked();
+                    if let Some(s) = s.upgrade() {
+                        s.profiles();
+                    }
+                });
                 return;
             }
             // Capture the user's choice before saving: save() can refresh the
