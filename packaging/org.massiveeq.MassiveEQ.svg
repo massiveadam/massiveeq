@@ -1,11 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- MassiveEQ: an EQ curve on the instrument display, with three bands in
-       the display's signal colours: blue, green, and red. -->
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="#000"/>
-  <rect x="8.75" y="8.75" width="110.5" height="110.5" rx="25.25" fill="none" stroke="#34343a" stroke-width="1.5"/>
-  <path d="M24 64h80" stroke="#f2f2ee" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round"/>
-  <path d="M21 56 C 31 56, 36 82, 49 82 C 62 82, 65 38, 79 38 C 93 38, 97 62, 107 62" fill="none" stroke="#f2f2ee" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="28.5" cy="61" r="7.5" fill="#6f82ff" stroke="#000" stroke-width="2"/>
-  <circle cx="49" cy="82" r="7.5" fill="#35e08f" stroke="#000" stroke-width="2"/>
-  <circle cx="79" cy="38" r="7.5" fill="#ff4f5e" stroke="#000" stroke-width="2"/>
+  <!-- MassiveEQ: a hi-fi spectrum meter of square segments in the display's
+       signal colours, blue through green to red. -->
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="#0b0b0c"/>
+  <rect x="23.5" y="91.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="23.5" y="74.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="23.5" y="57.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="23.5" y="40.5" width="13" height="13" fill="#18181b"/>
+  <rect x="23.5" y="23.5" width="13" height="13" fill="#18181b"/>
+  <rect x="40.5" y="91.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="40.5" y="74.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="40.5" y="57.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="40.5" y="40.5" width="13" height="13" fill="#6f82ff"/>
+  <rect x="40.5" y="23.5" width="13" height="13" fill="#18181b"/>
+  <rect x="57.5" y="91.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="57.5" y="74.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="57.5" y="57.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="57.5" y="40.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="57.5" y="23.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="74.5" y="91.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="74.5" y="74.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="74.5" y="57.5" width="13" height="13" fill="#35e08f"/>
+  <rect x="74.5" y="40.5" width="13" height="13" fill="#18181b"/>
+  <rect x="74.5" y="23.5" width="13" height="13" fill="#18181b"/>
+  <rect x="91.5" y="91.5" width="13" height="13" fill="#ff4f5e"/>
+  <rect x="91.5" y="74.5" width="13" height="13" fill="#ff4f5e"/>
+  <rect x="91.5" y="57.5" width="13" height="13" fill="#18181b"/>
+  <rect x="91.5" y="40.5" width="13" height="13" fill="#18181b"/>
+  <rect x="91.5" y="23.5" width="13" height="13" fill="#18181b"/>
 </svg>
