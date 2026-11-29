@@ -1036,6 +1036,10 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let add_band = gtk::Button::with_label("Add band");
     let eq_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     eq_row.append(&eq);
+    // The edit actions sit at the right edge, as in the Output view's footer.
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    eq_row.append(&spacer);
     eq_row.append(&undo);
     eq_row.append(&redo);
     eq_row.append(&add_band);
