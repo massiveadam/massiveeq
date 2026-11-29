@@ -3319,6 +3319,9 @@ struct ToneUi {
     level_label: gtk::Label,
     fix_caption: gtk::Label,
     fixes: Vec<(gtk::Button, f64)>,
+    /// The frequency where a boost last reached its limit; the caption says
+    /// so until the tone moves.
+    capped_at: Cell<Option<f64>>,
     /// The running sweep's start in Hz and rate in octaves per second. The
     /// service plays it; the slider here only follows along.
     sweep: Cell<Option<(f64, f64, u32)>>,
@@ -3442,6 +3445,7 @@ fn build_tone_page() -> (gtk::Box, Rc<ToneUi>) {
         level_label,
         fix_caption,
         fixes,
+        capped_at: Cell::new(None),
         sweep: Cell::new(None),
         sweep_id: Cell::new(0),
     });
@@ -3471,8 +3475,30 @@ fn push_tone(model: &Model, ui: &ToneUi, device_drop: &gtk::DropDown, status: &g
     let frequency = tone_frequency(ui.frequency.value());
     ui.frequency_label
         .set_text(&format_band_frequency(frequency));
-    ui.fix_caption
-        .set_text(&format!("ADJUST {}", format_band_frequency(frequency)));
+    let width = tone_fix_octaves(ui, frequency);
+    let capped = ui
+        .capped_at
+        .get()
+        .is_some_and(|at| (at / frequency).log2().abs() < 1.0 / 48.0);
+    if !capped {
+        ui.capped_at.set(None);
+    }
+    ui.fix_caption.set_text(&match width {
+        Some(_) if capped => format!(
+            "ADJUST {}  ·  BOOST LIMIT +{:.0} dB REACHED",
+            format_band_frequency(frequency),
+            editing::tone_fix::BOOST_CAP_DB
+        ),
+        Some(octaves) => format!(
+            "ADJUST {}  ·  Q {:.1}",
+            format_band_frequency(frequency),
+            editing::tone_fix::q_for_octaves(octaves)
+        ),
+        None => "CHOOSE A SINE OR A NOISE BAND TO ADJUST".to_owned(),
+    });
+    for (button, _) in &ui.fixes {
+        button.set_sensitive(width.is_some());
+    }
     ui.level_label
         .set_text(&format!("{:.0} dBFS", ui.level.value()).replace('-', "−"));
     ui.band.set_sensitive(ui.signal.selected() == 1);
@@ -3496,47 +3522,35 @@ fn push_tone(model: &Model, ui: &ToneUi, device_drop: &gtk::DropDown, status: &g
 }
 
 /// Q of the fix filter: as wide as what the listener was hearing.
-fn tone_fix_q(ui: &ToneUi) -> f64 {
+/// How wide a correction from the tone panel is, in octaves, or `None` for
+/// full-range noise, which cannot locate a problem at the cursor. A sine or
+/// a third-octave band follows `editing::tone_fix::q_at`; an octave band of
+/// noise gets an octave.
+fn tone_fix_octaves(ui: &ToneUi, frequency: f64) -> Option<f64> {
+    use editing::tone_fix::{octaves_for_q, q_at};
     match (ui.signal.selected(), ui.band.selected()) {
-        (1, 0) | (1, 1) => std::f64::consts::SQRT_2,
-        _ => 4.318,
+        (1, 0) => None,
+        (1, 1) => Some(1.0),
+        _ => Some(octaves_for_q(q_at(frequency))),
     }
 }
 
-/// Add `delta_db` at `frequency` for `channels`: adjust a peak filter already
-/// within a twelfth of an octave there, or add one. Returns the filter index.
+/// Add `delta_db` at `frequency` for `channels`; see `editing::tone_fix`.
 fn apply_tone_fix(
     document: &mut ProfileDocument,
     frequency: f64,
-    q: f64,
+    octaves: f64,
     channels: ChannelSelection,
     delta_db: f64,
-) -> Option<usize> {
-    let existing = document.filters.iter().position(|filter| {
-        filter.kind == FilterKind::Peaking
-            && filter.channels == channels
-            && (filter.frequency / frequency).log2().abs() <= 1.0 / 12.0
-    });
-    if let Some(index) = existing {
-        let filter = &mut document.filters[index];
-        filter.gain_db = (filter.gain_db + delta_db).clamp(-20.0, 20.0);
-        filter.enabled = true;
-        return Some(index);
-    }
-    if !can_add_filter(document, channels) {
-        return None;
-    }
-    document.graphic_eqs.clear();
-    document.filters.push(Filter {
-        enabled: true,
-        kind: FilterKind::Peaking,
-        frequency: (frequency * 100.0).round() / 100.0,
-        gain_db: delta_db,
-        q,
-        bandwidth: None,
+) -> Option<editing::tone_fix::Outcome> {
+    editing::tone_fix::apply(
+        document,
+        frequency,
+        octaves,
         channels,
-    });
-    Some(document.filters.len() - 1)
+        delta_db,
+        |document| can_add_filter(document, channels),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3666,19 +3680,29 @@ fn wire_tone(
                     let Some(document) = document.as_mut() else {
                         return;
                     };
-                    apply_tone_fix(document, frequency, tone_fix_q(&ui), channels, delta).map(
-                        |index| {
-                            (
-                                index,
-                                serialize_profile(document),
-                                document.clone(),
-                                preview_analysis(&model, document),
-                            )
-                        },
-                    )
+                    let Some(octaves) = tone_fix_octaves(&ui, frequency) else {
+                        return;
+                    };
+                    apply_tone_fix(document, frequency, octaves, channels, delta).map(|outcome| {
+                        (
+                            outcome,
+                            serialize_profile(document),
+                            document.clone(),
+                            preview_analysis(&model, document),
+                        )
+                    })
                 };
-                let Some((index, text, snapshot, preview)) = changed else {
+                let Some((outcome, text, snapshot, preview)) = changed else {
                     status.set_text("This profile already has 64 bands on one channel");
+                    return;
+                };
+                // Unchanged at the boost limit: say so and stop.
+                let Some(index) = outcome.index else {
+                    ui.capped_at.set(Some(frequency));
+                    status.set_text(&format!(
+                        "Boosts from the tone panel stop at +{:.0} dB here; drag the band for more",
+                        editing::tone_fix::BOOST_CAP_DB
+                    ));
                     return;
                 };
                 model.selected_filter.set(Some(index));
@@ -3687,12 +3711,25 @@ fn wire_tone(
                 set_analysis_label(&analysis_label, &preview);
                 *model.analysis.borrow_mut() = Some(preview);
                 graph.queue_draw();
-                status.set_text(&format!(
-                    "{} {:.0} dB at {}",
-                    if delta < 0.0 { "Cut" } else { "Boosted" },
-                    delta.abs(),
-                    format_band_frequency(frequency)
-                ));
+                // The status line is soon replaced by the save message; the
+                // panel's caption keeps the notice until the tone moves.
+                if outcome.capped {
+                    ui.capped_at.set(Some(frequency));
+                }
+                status.set_text(&if outcome.capped {
+                    format!(
+                        "Boost held to +{:.0} dB at {}: tone-panel boosts stop there. Drag the band for more.",
+                        editing::tone_fix::BOOST_CAP_DB,
+                        format_band_frequency(frequency)
+                    )
+                } else {
+                    format!(
+                        "{} {:.0} dB at {}",
+                        if delta < 0.0 { "Cut" } else { "Boosted" },
+                        delta.abs(),
+                        format_band_frequency(frequency)
+                    )
+                });
             }
         });
     }
@@ -7727,8 +7764,8 @@ mod tests {
     use super::sweep_position;
     use super::{
         ChannelSelection, DeviceInfo, Filter, FilterKind, PendingDeviceBypass, ProfileDocument,
-        SourceRate, apply_tone_fix, can_add_filter, device_focus_target, displayed_device_bypass,
-        engine_tooltip, preferred_device_index, source_rate, tone_frequency, tone_position,
+        SourceRate, can_add_filter, device_focus_target, displayed_device_bypass, engine_tooltip,
+        preferred_device_index, source_rate, tone_frequency, tone_position,
     };
     use super::{PanelSide, best_panel_side, panel_origin};
 
@@ -7823,28 +7860,7 @@ mod tests {
     }
 
     #[test]
-    fn tone_fix_adjusts_a_nearby_filter_or_adds_one() {
-        let mut document = ProfileDocument::empty("tone");
-        assert_eq!(
-            apply_tone_fix(&mut document, 3_000.0, 4.318, ChannelSelection::All, -3.0),
-            Some(0)
-        );
-        // A twentieth of an octave away is the same filter; it deepens.
-        assert_eq!(
-            apply_tone_fix(&mut document, 3_105.0, 4.318, ChannelSelection::All, -1.0),
-            Some(0)
-        );
-        assert_eq!(document.filters.len(), 1);
-        assert_eq!(document.filters[0].gain_db, -4.0);
-        // The other ear, or a different frequency, gets its own filter.
-        assert_eq!(
-            apply_tone_fix(&mut document, 3_000.0, 4.318, ChannelSelection::Left, 1.0),
-            Some(1)
-        );
-        assert_eq!(
-            apply_tone_fix(&mut document, 6_000.0, 4.318, ChannelSelection::All, 1.0),
-            Some(2)
-        );
+    fn tone_position_round_trips() {
         assert!((tone_frequency(tone_position(440.0)) - 440.0).abs() < 1e-9);
     }
 

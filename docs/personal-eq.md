@@ -48,9 +48,11 @@ measurement shows.
    Don't try to make every tone equally loud; judging loudness across
    frequencies is unreliable. Only catch the obvious spots.
 4. When you hear one, stop the sweep and use **−3 / −1 dB** for a peak or
-   **+1 / +3 dB** for a dip. MassiveEQ adds a narrow peak filter at that
-   frequency, or adjusts the one already there. Fine-tune it on the graph: drag
-   the node, or scroll over it to change Q.
+   **+1 / +3 dB** for a dip. MassiveEQ adds a peak filter at that frequency,
+   or adjusts the one already there. Its width follows the frequency (shown
+   in the panel, about Q 4 in the upper treble); fine-tune it on the graph by
+   dragging the node or scrolling over it to change Q. Boosts stop at +3 dB:
+   a dip is harder to hear than a peak of the same size, so fill dips gently.
 5. Sweep again until nothing obvious stands out. Most of the improvement comes
    from the few largest problems; the small wiggles aren't worth chasing.
 

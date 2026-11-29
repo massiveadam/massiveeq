@@ -28,6 +28,11 @@ section explains what it does and does not use.
   through the settings portal), or pick a preset or custom color from the
   MASSIVE/EQ wordmark. Falls back to the display green.
 - Show the rough latency MassiveEQ adds, separately for Output and Input.
+- Tone panel corrections: the band's width follows the frequency (about Q 1.4
+  below 300 Hz, Q 2 at 1–3 kHz, Q 4.3 from 6 kHz) and is stored as a digital
+  bandwidth so it holds at every sample rate; the panel shows it. A press
+  adjusts the nearest band in reach. Boosts stop at +3 dB, counting the peak
+  bands already there, and full-range noise no longer places corrections.
 - Double-click a knob's readout to type an exact value.
 - The tray icon opens quick controls on click; a Waybar tray example is
   packaged.

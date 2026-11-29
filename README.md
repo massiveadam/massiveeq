@@ -370,9 +370,16 @@ one octave, or a third of an octave around the chosen frequency, to the left
 ear, right ear, or both; the menu beside it chooses which, and holds the
 sweep. Sweep the frequency (a marker follows on the graph)
 and listen for spots that jump out or vanish. **−3**, **−1**, **+1**, or
-**+3 dB** adds a peak filter there, as wide as what you were hearing, or adjusts
-the filter already within a twelfth of an octave. Every signal plays at the
-same RMS level, capped at −12 dBFS; start quiet.
+**+3 dB** adds a peak filter there, or adjusts the nearest one already within a
+twelfth of an octave, keeping its width. The panel shows the width the next
+press will use: about Q 1.4 below 300 Hz, Q 2 from 1 to 3 kHz, and Q 4.3 from
+6 kHz up, since bass and midrange errors are broad and treble peaks and
+notches are narrow; with an octave of noise it is an octave. These are
+starting points; scroll over the band to change them. Boosts stop at +3 dB,
+counting the peak filters already there, because peaks are easier to hear
+than dips and filling narrow notches tends to sound harsh. Full-range noise
+cannot locate a problem, so the buttons wait for a sine or a noise band.
+Every signal plays at the same RMS level, capped at −12 dBFS; start quiet.
 
 While the tone plays, the output level holds where it was when the tone
 started. Normally MassiveEQ re-matches loudness after every change, so music

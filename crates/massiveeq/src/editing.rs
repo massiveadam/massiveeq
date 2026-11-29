@@ -237,6 +237,158 @@ fn ensure_filter_capacity(profile: &ProfileDocument, additional: usize) -> Resul
     Ok(())
 }
 
+/// By-ear corrections: how wide a band a tone-generator button adds, and how
+/// far its boosts may go.
+///
+/// These are engineering defaults, reviewed against the literature but not
+/// established by listening tests. Bass and broad midrange errors are wide;
+/// localized treble peaks and notches are narrow (Møller et al. 1995), so the
+/// width narrows from about Q 1.4 below 300 Hz to Q 4.3 from 6 kHz up, and
+/// never narrower, since automatic narrow corrections above 10 kHz are
+/// unreliable. Peaks are more audible than dips (Bücklein 1981) and filling
+/// notches can create harsh resonances (Gómez-Bolaños et al. 2016), so boosts
+/// stop at +3 dB, alone and summed with the peak filters already there.
+pub mod tone_fix {
+    use massiveeq_core::{ChannelSelection, Filter, FilterKind, ProfileDocument};
+
+    /// Q at log-frequency anchors, interpolated linearly in log frequency.
+    const ANCHORS: [(f64, f64); 4] = [(300.0, 1.4), (1_000.0, 2.0), (3_000.0, 2.0), (6_000.0, 4.3)];
+    /// The most a by-ear boost may raise the response at its frequency.
+    pub const BOOST_CAP_DB: f64 = 3.0;
+    /// Within this distance a button adjusts the nearest existing band.
+    const MERGE_OCTAVES: f64 = 1.0 / 12.0;
+
+    /// The Q of a correction placed at `frequency` with a sine or a narrow
+    /// noise band.
+    pub fn q_at(frequency: f64) -> f64 {
+        let (first, last) = (ANCHORS[0], ANCHORS[ANCHORS.len() - 1]);
+        if frequency <= first.0 {
+            return first.1;
+        }
+        if frequency >= last.0 {
+            return last.1;
+        }
+        let pair = ANCHORS
+            .windows(2)
+            .find(|pair| frequency <= pair[1].0)
+            .expect("frequency is inside the anchors");
+        let (a, b) = (pair[0], pair[1]);
+        let amount = (frequency / a.0).ln() / (b.0 / a.0).ln();
+        a.1 + amount * (b.1 - a.1)
+    }
+
+    /// The bandwidth in octaves matching an analog Q, so a band keeps the
+    /// intended width at every sample rate (as `BW Oct` in Equalizer APO).
+    pub fn octaves_for_q(q: f64) -> f64 {
+        2.0 * (1.0 / (2.0 * q)).asinh() / std::f64::consts::LN_2
+    }
+
+    /// The analog Q of a bandwidth in octaves.
+    pub fn q_for_octaves(octaves: f64) -> f64 {
+        let power = 2.0_f64.powf(octaves);
+        power.sqrt() / (power - 1.0)
+    }
+
+    /// What a press did.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Outcome {
+        /// The band added or adjusted; `None` when a boost was already at
+        /// its limit and nothing changed.
+        pub index: Option<usize>,
+        /// The boost was held back to stay within [`BOOST_CAP_DB`].
+        pub capped: bool,
+    }
+
+    fn overlaps(a: ChannelSelection, b: ChannelSelection) -> bool {
+        a == b || a == ChannelSelection::All || b == ChannelSelection::All
+    }
+
+    /// Add `delta_db` at `frequency` for `channels`, `octaves` wide: adjust
+    /// the nearest peak band within a twelfth of an octave, keeping its
+    /// width, or add one. Returns `None` when a new band does not fit.
+    pub fn apply(
+        document: &mut ProfileDocument,
+        frequency: f64,
+        octaves: f64,
+        channels: ChannelSelection,
+        delta_db: f64,
+        can_add: impl Fn(&ProfileDocument) -> bool,
+    ) -> Option<Outcome> {
+        let distance = |filter: &Filter| (filter.frequency / frequency).log2().abs();
+        let existing = document
+            .filters
+            .iter()
+            .enumerate()
+            .filter(|(_, filter)| {
+                filter.kind == FilterKind::Peaking
+                    && filter.channels == channels
+                    && distance(filter) <= MERGE_OCTAVES
+            })
+            .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+            .map(|(index, _)| index);
+        // Boost already given here by other enabled peak bands on these ears.
+        let others = document
+            .filters
+            .iter()
+            .enumerate()
+            .filter(|(index, filter)| {
+                Some(*index) != existing
+                    && filter.enabled
+                    && filter.kind == FilterKind::Peaking
+                    && overlaps(filter.channels, channels)
+            })
+            .map(|(_, filter)| {
+                massiveeq_core::analysis::filter_gain_db(filter, frequency, 48_000.0)
+            })
+            .sum::<f64>()
+            .max(0.0);
+        let old = existing.map_or(0.0, |index| document.filters[index].gain_db);
+        let wanted = old + delta_db;
+        let gain = if delta_db > 0.0 {
+            // Never lower a band someone raised by hand; just stop adding.
+            let ceiling = BOOST_CAP_DB.min(BOOST_CAP_DB - others);
+            wanted.min(ceiling).max(old)
+        } else {
+            wanted
+        }
+        .clamp(-20.0, 20.0);
+        let capped = delta_db > 0.0 && gain < wanted - 1e-9;
+        if (gain - old).abs() < 1e-9 {
+            return Some(Outcome {
+                index: existing,
+                capped,
+            });
+        }
+        if let Some(index) = existing {
+            let filter = &mut document.filters[index];
+            filter.gain_db = gain;
+            filter.enabled = true;
+            return Some(Outcome {
+                index: Some(index),
+                capped,
+            });
+        }
+        if !can_add(document) {
+            return None;
+        }
+        document.graphic_eqs.clear();
+        let octaves = (octaves * 1_000.0).round() / 1_000.0;
+        document.filters.push(Filter {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency: (frequency * 100.0).round() / 100.0,
+            gain_db: gain,
+            q: q_for_octaves(octaves),
+            bandwidth: Some(octaves),
+            channels,
+        });
+        Some(Outcome {
+            index: Some(document.filters.len() - 1),
+            capped,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,5 +650,74 @@ mod tests {
             profile.active_filters_for(Channel::Left).len(),
             before.active_filters_for(Channel::Left).len() + 5
         );
+    }
+    #[test]
+    fn tone_fix_width_narrows_from_bass_to_treble() {
+        use super::tone_fix::{octaves_for_q, q_at, q_for_octaves};
+        assert_eq!(q_at(100.0), 1.4);
+        assert_eq!(q_at(300.0), 1.4);
+        assert!((q_at(1_000.0) - 2.0).abs() < 1e-9);
+        assert!((q_at(2_000.0) - 2.0).abs() < 1e-9);
+        assert!(q_at(4_000.0) > 2.0 && q_at(4_000.0) < 4.3);
+        assert_eq!(q_at(8_000.0), 4.3);
+        assert_eq!(q_at(16_000.0), 4.3);
+        // Q 4.318 is a third of an octave, Q √2 one octave.
+        assert!((octaves_for_q(4.318) - 1.0 / 3.0).abs() < 1e-3);
+        assert!((octaves_for_q(std::f64::consts::SQRT_2) - 1.0).abs() < 1e-9);
+        assert!((q_for_octaves(octaves_for_q(2.0)) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tone_fix_adjusts_the_nearest_band_and_caps_boosts() {
+        use super::tone_fix::{BOOST_CAP_DB, apply};
+        let all = ChannelSelection::All;
+        let mut document = ProfileDocument::empty("tone");
+        let fits = |_: &ProfileDocument| true;
+        let added = apply(&mut document, 3_000.0, 0.5, all, -3.0, fits).unwrap();
+        assert_eq!(added.index, Some(0));
+        assert_eq!(document.filters[0].bandwidth, Some(0.5));
+        // A twentieth of an octave away is the same band; it deepens and
+        // keeps its width.
+        apply(&mut document, 3_105.0, 1.0, all, -1.0, fits).unwrap();
+        assert_eq!(document.filters.len(), 1);
+        assert_eq!(document.filters[0].gain_db, -4.0);
+        assert_eq!(document.filters[0].bandwidth, Some(0.5));
+        // The nearest of two bands in reach is the one adjusted.
+        apply(
+            &mut document,
+            3_150.0,
+            0.5,
+            ChannelSelection::Left,
+            -1.0,
+            fits,
+        )
+        .unwrap();
+        let near = apply(
+            &mut document,
+            3_140.0,
+            0.5,
+            ChannelSelection::Left,
+            -1.0,
+            fits,
+        )
+        .unwrap();
+        assert_eq!(near.index, Some(1));
+        // Boosts stop at +3 dB.
+        apply(&mut document, 8_000.0, 0.33, all, 3.0, fits).unwrap();
+        let more = apply(&mut document, 8_000.0, 0.33, all, 1.0, fits).unwrap();
+        assert!(more.capped);
+        assert_eq!(document.filters[2].gain_db, BOOST_CAP_DB);
+        // A second band beside it cannot stack past the cap either.
+        let beside = apply(&mut document, 8_800.0, 0.33, all, 3.0, fits).unwrap();
+        assert!(beside.capped);
+        // Cuts are never held back, and a hand-raised band is not lowered.
+        document.filters[2].gain_db = 6.0;
+        let held = apply(&mut document, 8_000.0, 0.33, all, 1.0, fits).unwrap();
+        assert!(held.capped);
+        assert_eq!(document.filters[2].gain_db, 6.0);
+        apply(&mut document, 8_000.0, 0.33, all, -3.0, fits).unwrap();
+        assert_eq!(document.filters[2].gain_db, 3.0);
+        // No room: nothing is added.
+        assert!(apply(&mut document, 500.0, 1.0, all, -1.0, |_| false).is_none());
     }
 }
