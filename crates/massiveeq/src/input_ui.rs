@@ -83,7 +83,7 @@ struct Widgets {
     frequency: knob::LabeledKnob,
     gain: knob::LabeledKnob,
     q: knob::LabeledKnob,
-    eq: gtk::CheckButton,
+    eq: gtk::ToggleButton,
     rnnoise: gtk::CheckButton,
     gate: gtk::CheckButton,
     gate_threshold: gtk::SpinButton,
@@ -138,6 +138,8 @@ pub struct InputView {
     pub header: adw::HeaderBar,
     /// The status strip; packed by the caller after the workspace switcher.
     pub status: gtk::Label,
+    /// Undo and redo; packed by the caller after the workspace switcher.
+    pub history: gtk::Box,
     state: Rc<State>,
 }
 
@@ -293,15 +295,30 @@ impl State {
                 self.ui.selected_box.add_css_class("disabled-band");
             }
         }
+        // + stays the last chip; take it out before clearing the row.
+        if let Some(holder) = self
+            .ui
+            .add_band
+            .parent()
+            .and_downcast::<gtk::FlowBoxChild>()
+        {
+            holder.set_child(None::<&gtk::Widget>);
+        }
         while let Some(child) = self.ui.bands.first_child() {
             self.ui.bands.remove(&child);
         }
         for (index, filter) in profile.filters.iter().enumerate() {
-            let button = gtk::ToggleButton::with_label(&format!(
-                "{}  {:.0} Hz",
-                index + 1,
-                filter.frequency
-            ));
+            // The same chip as the Output view's: shape, number, frequency.
+            let button = gtk::ToggleButton::new();
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            content.append(&crate::glyph::widget(filter.kind, 20, 12));
+            let number = gtk::Label::new(Some(&(index + 1).to_string()));
+            number.add_css_class("band-number");
+            content.append(&number);
+            content.append(&gtk::Label::new(Some(&crate::compact_band_frequency(
+                filter.frequency,
+            ))));
+            button.set_child(Some(&content));
             button.add_css_class("band-chip");
             if !filter.enabled {
                 button.add_css_class("disabled-band");
@@ -321,6 +338,7 @@ impl State {
             });
             self.ui.bands.insert(&button, -1);
         }
+        self.ui.bands.insert(&self.ui.add_band, -1);
         self.ui
             .add_band
             .set_sensitive(profile.filters.len() < MAX_INPUT_FILTERS);
@@ -1031,44 +1049,67 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     graph_overlay.set_child(Some(&graph));
     graph_overlay.set_vexpand(true);
     managed.append(&graph_overlay);
-    let eq = gtk::CheckButton::with_label("Microphone EQ");
+    // The footer matches the Output view's: a lit power toggle, the band
+    // chips ending in +, and menus at the right.
+    let eq = gtk::ToggleButton::new();
+    eq.add_css_class("footer-toggle");
+    eq.set_valign(gtk::Align::Center);
+    {
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        content.append(&gtk::Image::from_icon_name("system-shutdown-symbolic"));
+        content.append(&gtk::Label::new(Some("MIC EQ")));
+        eq.set_child(Some(&content));
+    }
+    eq.set_tooltip_text(Some("Microphone EQ. Off passes the microphone without EQ."));
+    eq.update_property(&[gtk::accessible::Property::Label("Microphone EQ")]);
+    // Undo and redo sit in the header, as in the Output view.
     let undo = gtk::Button::from_icon_name("edit-undo-symbolic");
+    undo.add_css_class("bar-icon");
+    undo.set_valign(gtk::Align::Center);
     undo.set_tooltip_text(Some("Undo input edit"));
     let redo = gtk::Button::from_icon_name("edit-redo-symbolic");
+    redo.add_css_class("bar-icon");
+    redo.set_valign(gtk::Align::Center);
     redo.set_tooltip_text(Some("Redo input edit"));
-    let add_band = gtk::Button::with_label("Add band");
-    let eq_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let history = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    history.set_valign(gtk::Align::Center);
+    history.append(&undo);
+    history.append(&redo);
+    let add_band = gtk::Button::from_icon_name("list-add-symbolic");
+    add_band.add_css_class("band-chip");
+    add_band.add_css_class("add");
+    add_band.set_valign(gtk::Align::Center);
+    add_band.set_tooltip_text(Some("Add band"));
+    add_band.update_property(&[gtk::accessible::Property::Label("Add band")]);
+    let eq_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     eq_row.append(&eq);
-    eq_row.append(&undo);
-    eq_row.append(&redo);
-    eq_row.append(&add_band);
-    // Voice processing and plugins open as menus at the right, as TEXT, IR,
-    // and CURVES do in the Output view's footer.
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    eq_row.append(&spacer);
-    let voice = gtk::MenuButton::new();
-    voice.set_label("VOICE");
-    voice.add_css_class("footer-menu");
-    voice.set_tooltip_text(Some("Noise reduction, gate, and compressor"));
-    voice.update_property(&[gtk::accessible::Property::Label("Voice processing")]);
-    let advanced = gtk::MenuButton::new();
-    advanced.set_label("PLUGINS");
-    advanced.add_css_class("footer-menu");
-    advanced.set_tooltip_text(Some("Use a custom VST3 or LV2 rack instead"));
-    advanced.update_property(&[gtk::accessible::Property::Label("Advanced plugins")]);
-    eq_row.append(&voice);
-    eq_row.append(&advanced);
-    managed.append(&eq_row);
     let bands = gtk::FlowBox::new();
     bands.set_selection_mode(gtk::SelectionMode::None);
     bands.set_min_children_per_line(1);
     bands.set_max_children_per_line(16);
     bands.set_halign(gtk::Align::Start);
+    bands.set_valign(gtk::Align::Center);
+    bands.set_hexpand(true);
     bands.add_css_class("band-chips");
     bands.set_column_spacing(4);
     bands.set_row_spacing(4);
-    managed.append(&bands);
+    eq_row.append(&bands);
+    let voice = gtk::MenuButton::new();
+    voice.set_label("VOICE");
+    voice.add_css_class("footer-menu");
+    voice.set_valign(gtk::Align::Center);
+    voice.set_tooltip_text(Some("Noise reduction, gate, and compressor"));
+    voice.update_property(&[gtk::accessible::Property::Label("Voice processing")]);
+    let advanced = gtk::MenuButton::new();
+    advanced.set_label("PLUGINS");
+    advanced.add_css_class("footer-menu");
+    advanced.set_valign(gtk::Align::Center);
+    advanced.set_tooltip_text(Some("Use a custom VST3 or LV2 rack instead"));
+    advanced.update_property(&[gtk::accessible::Property::Label("Advanced plugins")]);
+    eq_row.append(&voice);
+    eq_row.append(&advanced);
+    managed.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    managed.append(&eq_row);
     let selected_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
     selected_box.add_css_class("band-panel");
     selected_box.set_halign(gtk::Align::Start);
@@ -1336,6 +1377,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         root,
         header,
         status: header_status.clone(),
+        history,
         state,
     }
 }
@@ -1636,8 +1678,15 @@ fn wire(
             }
         }
     });
+    state.ui.eq.connect_toggled({
+        let s = Rc::downgrade(state);
+        move |button| {
+            if let Some(s) = s.upgrade() {
+                s.edit(|p| p.eq_enabled = button.is_active());
+            }
+        }
+    });
     for (button, which) in [
-        (&state.ui.eq, 0),
         (&state.ui.rnnoise, 1),
         (&state.ui.gate, 2),
         (&state.ui.compressor, 3),

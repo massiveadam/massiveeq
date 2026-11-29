@@ -935,6 +935,7 @@ fn build_ui(app: &adw::Application) {
     let input_switcher = workspace_switcher();
     input_switcher.set_stack(Some(&workspaces));
     input_view.header.pack_start(&input_switcher);
+    input_view.header.pack_start(&input_view.history);
     input_view.header.pack_start(&input_view.status);
     workspaces.connect_visible_child_name_notify({
         let model = model.clone();
@@ -7367,6 +7368,12 @@ fn install_css() {
 
         .paper checkbutton check {
             border-color: @paper_dim;
+        }
+
+        .paper button.footer-toggle:checked {
+            background-color: alpha(@accent_bg_color, 0.16);
+            border-color: shade(@accent_bg_color, 0.7);
+            color: shade(@accent_bg_color, 0.55);
         }
 
         .paper button.power:checked,
