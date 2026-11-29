@@ -6,7 +6,7 @@ pkgdesc='Device-aware system equalizer for PipeWire and Wayland desktops'
 arch=('x86_64')
 url='https://github.com/massiveadam/massiveeq'
 license=('MIT')
-depends=('pipewire>=1:1.4' 'libpipewire' 'wireplumber>=0.5' 'gtk4>=4.18' 'libadwaita>=1.8' 'glib2' 'cairo' 'libsndfile' 'libsamplerate' 'curl' 'glibc' 'libgcc' 'hicolor-icon-theme')
+depends=('pipewire>=1:1.4' 'libpipewire' 'wireplumber>=0.5' 'gtk4>=4.18' 'libadwaita>=1.8' 'glib2' 'cairo' 'libsndfile' 'libsamplerate' 'curl' 'glibc' 'libgcc' 'hicolor-icon-theme' 'inter-font')
 makedepends=('cargo' 'clang' 'git' 'python')
 optdepends=('carla: native VST3/LV2 microphone plugin hosting'
             'pipewire-jack: independent microphone plugin routing'

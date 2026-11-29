@@ -136,6 +136,8 @@ struct State {
 pub struct InputView {
     pub root: adw::ToolbarView,
     pub header: adw::HeaderBar,
+    /// The status strip; packed by the caller after the workspace switcher.
+    pub status: gtk::Label,
     state: Rc<State>,
 }
 
@@ -830,25 +832,25 @@ fn input_latency_summary(latency: &InputLatency) -> String {
 }
 
 fn input_header_markup(latency: &InputLatency) -> String {
+    use crate::theme::{BLUE, GREEN, caption, span};
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
-    let color = crate::accent::hex();
-    let accent = |text: &str| format!("<span foreground='{color}'>{}</span>", escape(text));
-    let mut parts = vec!["MICROPHONE".to_owned()];
+    let mut parts = vec![caption("MICROPHONE")];
     if latency.live
         && let Some(rate) = latency.sample_rate
     {
         parts.push(format!(
-            "{} kHz",
-            accent(&format!("{:.1}", rate as f64 / 1000.0))
+            "{}  {} kHz",
+            caption("RATE"),
+            span(BLUE, &format!("{:.1}", rate as f64 / 1000.0))
         ));
     }
-    let summary = input_latency_summary(latency);
-    if latency.live {
-        parts.push(format!("DSP {}", accent(&summary)));
-    } else {
-        parts.push(format!("EST. DSP {}", accent(&summary)));
-    }
-    parts.join("  <span foreground='#3a3a3e'>│</span>  ")
+    let summary = escape(&input_latency_summary(latency));
+    parts.push(format!(
+        "{}  {}",
+        caption(if latency.live { "DSP" } else { "EST. DSP" }),
+        span(GREEN, &summary)
+    ));
+    parts.join("     ")
 }
 
 fn input_latency_tooltip(latency: &InputLatency) -> String {
@@ -955,7 +957,11 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");
     header_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    header.set_title_widget(Some(&header_status));
+    header_status.set_xalign(0.0);
+    header_status.set_hexpand(true);
+    header_status.set_margin_start(10);
+    // No centred title: the start side may then use the full width.
+    header.set_show_title(false);
     let engine = gtk::ToggleButton::new();
     engine.set_icon_name("system-shutdown-symbolic");
     engine.add_css_class("power");
@@ -1194,7 +1200,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         service_status: Cell::new(ServiceStatus::Off),
         runtime_latency: RefCell::new(None),
         ui: Widgets {
-            header_status,
+            header_status: header_status.clone(),
             profiles,
             name,
             sources,
@@ -1306,6 +1312,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     InputView {
         root,
         header,
+        status: header_status.clone(),
         state,
     }
 }
@@ -1997,7 +2004,7 @@ mod tests {
         assert!(live.live);
         assert_eq!(input_latency_summary(&live), "~15 ms");
         assert!(input_header_markup(&live).contains("48.0</span> kHz"));
-        assert!(input_header_markup(&live).contains("DSP <span"));
+        assert!(input_header_markup(&live).contains("DSP</span>"));
         assert!(input_latency_tooltip(&live).contains("Input DSP adds roughly ~15 ms"));
     }
 }

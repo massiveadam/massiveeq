@@ -9,6 +9,7 @@ mod input_ui;
 mod knob;
 mod live_client;
 mod measurements;
+mod theme;
 mod update;
 
 use adw::prelude::*;
@@ -186,6 +187,11 @@ fn build_ui(app: &adw::Application) {
         return;
     }
     install_css();
+    // Measure text with the same hinted metrics it is drawn with, so labels
+    // set in Inter are not ellipsized a few pixels short of their own width.
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_hint_font_metrics(true);
+    }
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     accent::install();
     let client = match Client::connect() {
@@ -293,7 +299,13 @@ fn build_ui(app: &adw::Application) {
     let header_status = gtk::Label::new(None);
     header_status.add_css_class("header-status");
     header_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    header.set_title_widget(Some(&header_status));
+    header_status.set_xalign(0.0);
+    header_status.set_hexpand(true);
+    header_status.set_margin_start(10);
+    // Left-aligned after A/B rather than centred, so it uses all the room
+    // between the preset bar and the output controls.
+    // No centred title: the start side may then use the full width.
+    header.set_show_title(false);
 
     let profile_popover = gtk::Popover::new();
     let profile_popover_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -412,7 +424,7 @@ fn build_ui(app: &adw::Application) {
     let device_drop = gtk::DropDown::new(Some(device_strings.clone()), gtk::Expression::NONE);
     device_drop.set_size_request(1, -1);
     device_drop.add_css_class("output-dropdown");
-    device_drop.set_factory(Some(&ellipsized_string_factory(24)));
+    device_drop.set_factory(Some(&ellipsized_string_factory(40)));
     device_drop.set_list_factory(Some(&ellipsized_string_factory(48)));
     let device_state = gtk::Label::new(Some("Not applied"));
     device_state.set_xalign(0.0);
@@ -573,6 +585,7 @@ fn build_ui(app: &adw::Application) {
     header.pack_start(&history_box);
     comparison_ui.menu.set_valign(gtk::Align::Center);
     header.pack_start(&comparison_ui.menu);
+    header.pack_start(&header_status);
     header.pack_end(&assign_button);
     assign_button.set_valign(gtk::Align::Center);
     header.pack_end(&device_drop);
@@ -625,7 +638,6 @@ fn build_ui(app: &adw::Application) {
     graph_overlay.set_child(Some(&graph));
     let analysis_label = gtk::Label::new(Some("AUTO PREAMP —"));
     analysis_label.add_css_class("readouts");
-    analysis_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     analysis_label.set_halign(gtk::Align::End);
     let compact_latency = gtk::Label::new(None);
     compact_latency.add_css_class("readouts");
@@ -922,6 +934,7 @@ fn build_ui(app: &adw::Application) {
     let input_switcher = workspace_switcher();
     input_switcher.set_stack(Some(&workspaces));
     input_view.header.pack_start(&input_switcher);
+    input_view.header.pack_start(&input_view.status);
     workspaces.connect_visible_child_name_notify({
         let model = model.clone();
         move |stack| {
@@ -5028,7 +5041,7 @@ fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         let label = gtk::Label::new(None);
         label.set_xalign(0.0);
         label.set_hexpand(true);
-        label.set_width_chars(1);
+        label.set_width_chars(8);
         label.set_max_width_chars(max_chars);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         item.set_child(Some(&label));
@@ -6145,12 +6158,43 @@ fn output_latency_tooltip(latency: &OutputLatency) -> String {
     )
 }
 
+/// What plays on the system output, for the status tooltip.
+fn system_route(model: &Model) -> String {
+    let devices = model.devices.borrow();
+    let comparisons = model.comparisons.borrow();
+    devices
+        .iter()
+        .find(|device| device.connected && device.is_default)
+        .map(|device| {
+            let profile = (!model.engine_off.get())
+                .then(|| device.playing_profile_id(&comparisons))
+                .flatten()
+                .and_then(|id| {
+                    model
+                        .profiles
+                        .borrow()
+                        .iter()
+                        .find(|profile| profile.id == id)
+                        .map(|profile| profile.name.clone())
+                });
+            match profile {
+                Some(profile) => format!("{profile} on {}", device.description),
+                None => format!("Direct on {}", device.description),
+            }
+        })
+        .unwrap_or_else(|| "No output".to_owned())
+}
+
 fn engine_tooltip_for(status: &serde_json::Value, model: &Model) -> String {
     let default_key = default_device_key(model);
     let latency = (!model.engine_off.get())
         .then(|| output_dsp_latency(status, default_key.as_deref()))
         .flatten();
-    engine_tooltip_with_latency(status, latency.as_ref())
+    format!(
+        "{}\n{}",
+        system_route(model),
+        engine_tooltip_with_latency(status, latency.as_ref())
+    )
 }
 
 #[cfg(test)]
@@ -6221,43 +6265,115 @@ fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
         r#"
+        /* MassiveEQ display. Black ground, hairline rules, Inter throughout,
+           four signal colours (see theme.rs) and the accent for state. */
+        @define-color ink #f2f2ee;
+        @define-color dim #8a8a90;
+        @define-color faint #55555b;
+        @define-color rule #232327;
+        @define-color edge #34343a;
+        @define-color ground #000000;
+        @define-color surface #0b0b0d;
+        @define-color signal_blue #6f82ff;
+        @define-color signal_green #35e08f;
+        @define-color signal_red #ff4f5e;
+
+        * {
+            font-family: "Inter", "Adwaita Sans", sans-serif;
+        }
+
+        /* Tabular figures where numbers change in place. */
+        .knob-value,
+        .tone-value,
+        .readouts {
+            font-feature-settings: "tnum";
+        }
+
+        /* Plain buttons are outlined; classed buttons style themselves. */
+        button {
+            background: none;
+            border: 1px solid @edge;
+            box-shadow: none;
+        }
+
+        button:hover {
+            background-color: alpha(@ink, 0.06);
+        }
+
+        button.flat,
+        windowcontrols button,
+        menubutton.flat > button,
+        .brand-menu > button {
+            border-color: transparent;
+        }
+
         window,
         .instrument-root {
-            background-color: #0b0b0c;
-            color: #ecebe6;
+            background-color: @ground;
+            color: @ink;
             font-size: 13px;
         }
 
-        .brand,
-        .header-status,
+        /* Small tracked capitals: the captions of the display. Labels that
+           can ellipsize get no tracking: GTK measures them without it and
+           cuts their last characters. */
         .panel-title,
         .section-label,
+        .knob-caption,
+        .comparison-mark {
+            font-size: 10px;
+            font-weight: 500;
+            letter-spacing: 1px;
+        }
+
+        .header-status,
         .readouts,
         .console-status,
         .level-code,
-        .knob-value,
-        .knob-caption {
-            font-family: monospace;
+        .device-state {
+            font-size: 10.5px;
+            font-weight: 500;
         }
 
-        /* Header: the preset bar */
+        /* Header */
         .instrument-header {
-            background-color: #0b0b0c;
-            border-bottom: 1px solid #222225;
+            background-color: @ground;
+            border-bottom: 1px solid @rule;
             box-shadow: none;
-            min-height: 50px;
+            min-height: 52px;
+        }
+
+        .workspace-switcher {
+            border: 1px solid @edge;
+            border-radius: 4px;
+            padding: 0;
         }
 
         .workspace-switcher button {
+            background: none;
+            border: none;
+            border-radius: 3px;
+            box-shadow: none;
+            color: @dim;
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.4px;
+            min-height: 26px;
             min-width: 0;
-            padding-left: 12px;
-            padding-right: 12px;
+            padding: 0 12px;
+        }
+
+        .workspace-switcher button:checked {
+            background-color: @ink;
+            color: @ground;
         }
 
         .brand {
-            font-weight: 800;
-            letter-spacing: 1px;
-            margin: 0 10px 0 4px;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+            margin: 0 14px 0 4px;
         }
 
         .brand-menu > button {
@@ -6281,134 +6397,128 @@ fn install_css() {
         }
 
         .accent-swatch:checked {
-            box-shadow: inset 0 0 0 2px #ecebe6;
+            box-shadow: inset 0 0 0 1.5px @ink;
         }
 
         .header-status {
-            color: #8b8b90;
-            font-size: 11px;
-            letter-spacing: 0.4px;
+            color: @dim;
         }
 
         .preset button,
         .preset menubutton > button {
-            background-color: #1b1b1d;
-            border: none;
+            background: none;
+            border: 1px solid @edge;
             box-shadow: none;
-            min-height: 32px;
+            min-height: 30px;
         }
 
         .preset > button {
-            color: #8b8b90;
+            color: @dim;
             padding: 0 8px;
         }
 
+        .preset > button:first-child {
+            border-radius: 4px 0 0 4px;
+            border-right: none;
+        }
+
+        .preset > button:last-child {
+            border-radius: 0 4px 4px 0;
+            border-left: none;
+        }
+
         .preset-menu > button {
-            font-family: monospace;
-            font-weight: 700;
-            min-width: 140px;
+            border-radius: 0;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 14px;
+            font-weight: 500;
+            min-width: 150px;
             padding: 0 12px;
         }
 
         .preset.live .preset-menu > button {
-            color: @accent_color;
+            color: @ink;
         }
 
         button.bar-icon {
             background: transparent;
             border: none;
             box-shadow: none;
-            color: #8b8b90;
-            min-height: 32px;
-            min-width: 32px;
+            color: @dim;
+            min-height: 30px;
+            min-width: 30px;
             padding: 0;
         }
 
         button.bar-icon:hover {
-            color: #ecebe6;
+            color: @ink;
+        }
+
+        .bar-menu > button,
+        dropdown.output-dropdown > button,
+        button.assign-button {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @ink;
+            font-size: 11.5px;
+            font-weight: 500;
+            min-height: 30px;
+            padding: 0 11px;
         }
 
         .bar-menu > button {
-            background-color: #1b1b1d;
-            border: none;
-            border-radius: 10px;
-            box-shadow: none;
-            font-family: monospace;
-            font-size: 11px;
-            font-weight: 700;
-            min-height: 32px;
-            padding: 0 12px;
             margin-left: 6px;
-        }
-
-        dropdown.output-dropdown > button {
-            background-color: #1b1b1d;
-            border: none;
-            border-radius: 10px;
-            box-shadow: none;
-            font-family: monospace;
-            font-size: 11.5px;
-            min-height: 32px;
-            padding: 0 10px;
-        }
-
-        button.assign-button {
-            background-color: #1b1b1d;
-            border: none;
-            border-radius: 10px;
-            box-shadow: none;
-            color: #ecebe6;
-            font-family: monospace;
-            font-size: 11px;
-            font-weight: 700;
-            min-height: 32px;
-            padding: 0 12px;
         }
 
         button.assign-button.primary {
             background-color: @accent_bg_color;
+            border-color: @accent_bg_color;
             color: @accent_fg_color;
         }
 
         button.power {
-            background-color: #242426;
-            border: none;
+            background: none;
+            border: 1px solid @edge;
             border-radius: 999px;
             box-shadow: none;
-            color: #8b8b90;
-            min-height: 32px;
-            min-width: 32px;
+            color: @dim;
+            min-height: 30px;
+            min-width: 30px;
             padding: 0;
             margin-left: 4px;
         }
 
         button.power:checked {
-            background-color: @accent_bg_color;
-            color: #fff;
+            border-color: @accent_bg_color;
+            color: @accent_color;
+            box-shadow: inset 0 0 0 1px @accent_bg_color, 0 0 12px alpha(@accent_bg_color, 0.35);
         }
 
         .update-button {
             background-color: transparent;
-            border: 1px solid alpha(@accent_bg_color, 0.6);
-            border-radius: 10px;
+            border: 1px solid @accent_bg_color;
+            border-radius: 4px;
             color: @accent_color;
-            font-family: monospace;
-            font-size: 9px;
-            font-weight: 800;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 1px;
             padding: 5px 10px;
         }
 
         /* Preset popover */
         entry.preset-name {
-            font-family: monospace;
             background: transparent;
             border: none;
-            border-bottom: 1px solid #2a2a2d;
+            border-bottom: 1px solid @edge;
             border-radius: 0;
             box-shadow: none;
-            font-size: 14px;
-            font-weight: 700;
-            padding: 2px 0;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 22px;
+            font-weight: 500;
+            letter-spacing: -0.3px;
+            padding: 2px 0 6px 0;
         }
 
         entry.preset-name:focus-within {
@@ -6417,8 +6527,8 @@ fn install_css() {
         }
 
         .tile-subtitle {
-            color: #8b8b90;
-            font-size: 12px;
+            color: @dim;
+            font-size: 11.5px;
         }
 
         list.profile-bank,
@@ -6427,48 +6537,50 @@ fn install_css() {
         }
 
         list.profile-bank > row {
-            border-radius: 6px;
-            margin-bottom: 2px;
-            font-family: monospace;
-            font-size: 12px;
+            border-radius: 0;
+            border-bottom: 1px solid @rule;
+            margin-bottom: 0;
+            font-size: 12.5px;
         }
 
         .graph-stage .response-graph.bypassed {
-            opacity: 0.4;
+            opacity: 0.35;
         }
 
         list.profile-bank > row:hover {
-            background-color: #1f1f22;
+            background-color: @surface;
         }
 
         list.profile-bank > row:selected {
-            background-color: #2a2a2d;
+            background-color: alpha(@ink, 0.07);
+            box-shadow: inset 2px 0 0 @ink;
         }
 
         list.profile-bank > row.playing .subtitle {
-            color: @accent_color;
+            color: @signal_green;
             opacity: 1;
         }
 
         .bank-actions button {
-            background-color: #1f1f22;
-            border: none;
-            border-radius: 10px;
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
             box-shadow: none;
-            min-height: 32px;
+            min-height: 30px;
         }
 
         button.popover-action {
             background: transparent;
             border: none;
             box-shadow: none;
-            color: #8b8b90;
-            font-family: monospace;
+            color: @dim;
             font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.6px;
         }
 
         button.popover-action:hover {
-            color: #ecebe6;
+            color: @ink;
         }
 
         /* The graph stage */
@@ -6477,26 +6589,23 @@ fn install_css() {
         }
 
         .readouts {
-            background-color: rgba(11, 11, 12, 0.82);
-            border-radius: 8px;
-            color: #8b8b90;
-            font-size: 10.5px;
+            background-color: alpha(@ground, 0.85);
+            border-radius: 0;
+            color: @dim;
             padding: 3px 8px;
         }
 
         .device-state,
         .console-status {
-            color: #6e6e73;
-            font-family: monospace;
-            font-size: 10.5px;
+            color: @faint;
         }
 
         /* The selected band's floating panel */
         .band-panel {
-            background-color: rgba(24, 24, 27, 0.97);
-            border: 1px solid #3a3a3e;
-            border-radius: 16px;
-            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+            background-color: alpha(@surface, 0.97);
+            border: 1px solid @edge;
+            border-radius: 6px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
             padding: 10px 12px 8px 12px;
         }
 
@@ -6506,78 +6615,105 @@ fn install_css() {
 
         .kind-picker button,
         .ear-picker button {
-            background-color: #242427;
-            border: none;
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 0;
             box-shadow: none;
-            color: #8b8b90;
+            color: @dim;
             min-height: 26px;
             padding: 0 6px;
         }
 
+        .kind-picker button:first-child,
+        .ear-picker button:first-child {
+            border-radius: 4px 0 0 4px;
+        }
+
+        .kind-picker button:last-child,
+        .ear-picker button:last-child {
+            border-radius: 0 4px 4px 0;
+        }
+
         .kind-picker button:checked,
         .ear-picker button:checked {
-            background-color: #3a3a3e;
-            color: #ecebe6;
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
         }
 
         .ear-picker button {
-            font-family: monospace;
             font-size: 10px;
-            font-weight: 700;
+            font-weight: 600;
+            letter-spacing: 0.6px;
         }
 
         button.band-power,
         button.band-remove {
-            background-color: #242427;
-            border: none;
-            border-radius: 8px;
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
             box-shadow: none;
-            color: #8b8b90;
+            color: @dim;
             min-height: 26px;
             min-width: 26px;
             padding: 0;
         }
 
         button.band-power:checked {
-            background-color: @accent_bg_color;
-            color: @accent_fg_color;
+            border-color: @accent_bg_color;
+            color: @accent_color;
         }
 
         button.band-remove:hover {
-            color: #ecebe6;
+            border-color: @signal_red;
+            color: @signal_red;
         }
 
         knob {
-            min-width: 40px;
-            min-height: 40px;
+            min-width: 42px;
+            min-height: 42px;
         }
 
         .knob-value {
-            font-size: 11.5px;
-            font-weight: 600;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 15px;
+            font-weight: 300;
+            letter-spacing: -0.2px;
+        }
+
+        .knob-value.signal-blue {
+            color: @signal_blue;
+        }
+
+        .knob-value.signal-green {
+            color: @signal_green;
+        }
+
+        .knob-value.signal-red {
+            color: @signal_red;
         }
 
         entry.knob-value {
             min-height: 0;
             padding: 0;
             border-radius: 3px;
-            background-color: #242427;
+            background-color: @surface;
         }
 
         .knob-caption {
-            color: #56565b;
+            color: @dim;
             font-size: 9px;
-            letter-spacing: 0.6px;
+            letter-spacing: 1.2px;
         }
 
         /* Footer: bypass and listening, bands, macros, editors */
         .footer {
-            background-color: #0b0b0c;
-            padding: 8px 14px;
+            background-color: @ground;
+            padding: 10px 14px;
         }
 
         paned.footer-split > separator {
-            background-color: #222225;
+            background-color: @rule;
             min-height: 1px;
         }
 
@@ -6588,28 +6724,29 @@ fn install_css() {
         button.footer-toggle,
         menubutton.footer-toggle > button,
         .listen-group button {
-            background-color: #1b1b1d;
-            border: none;
+            background: none;
+            border: 1px solid @edge;
             box-shadow: none;
-            color: #ecebe6;
-            font-family: monospace;
-            font-size: 11px;
-            font-weight: 700;
-            min-height: 34px;
+            color: @ink;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            min-height: 32px;
             padding: 0 12px;
         }
 
         button.footer-toggle,
         menubutton.footer-toggle > button {
-            border-radius: 10px;
+            border-radius: 4px;
         }
 
         menubutton.footer-toggle > button:checked {
-            background-color: #2a2a2d;
+            background-color: alpha(@ink, 0.08);
         }
 
         menubutton.volume-on > button {
-            color: @accent_bg_color;
+            border-color: @signal_green;
+            color: @signal_green;
         }
 
         .listen-group button {
@@ -6617,18 +6754,25 @@ fn install_css() {
         }
 
         .listen-group button:first-child {
-            border-radius: 10px 0 0 10px;
+            border-radius: 4px 0 0 4px;
         }
 
         .listen-group menubutton > button {
-            border-radius: 0 10px 10px 0;
-            border-left: 1px solid #0b0b0c;
+            border-radius: 0 4px 4px 0;
+            border-left: none;
             padding: 0 8px;
         }
 
         button.footer-toggle:checked {
-            background-color: @accent_bg_color;
-            color: @accent_fg_color;
+            background-color: alpha(@accent_bg_color, 0.14);
+            border-color: @accent_bg_color;
+            color: @accent_color;
+        }
+
+        .listen-group button.footer-toggle:checked {
+            background-color: alpha(@signal_red, 0.14);
+            border-color: @signal_red;
+            color: @signal_red;
         }
 
         .band-chips,
@@ -6639,55 +6783,51 @@ fn install_css() {
 
         button.band-chip,
         label.band-chip {
-            background-color: #1b1b1d;
-            border: none;
-            border-radius: 9px;
+            background: none;
+            border: 1px solid @rule;
+            border-radius: 4px;
             box-shadow: none;
-            color: #8b8b90;
-            font-family: monospace;
-            font-size: 10.5px;
+            color: @dim;
+            font-size: 11px;
+            font-weight: 400;
             min-height: 30px;
             padding: 0 9px;
         }
 
+        button.band-chip:hover {
+            border-color: @edge;
+            color: @ink;
+        }
+
         button.band-chip:checked {
-            background-color: #ecebe6;
-            color: #111;
+            background: none;
+            border-color: @ink;
+            color: @ink;
         }
 
         /* Band numbers take their node's ear colour. */
         label.band-number {
-            color: #b8bdbd;
-            font-weight: 700;
+            color: @ink;
+            font-weight: 600;
         }
 
-        label.band-number.left {
-            color: #54adf0;
-        }
-
-        label.band-number.right {
-            color: #ed4f2e;
-        }
-
-        button.band-chip:checked label.band-number {
-            color: #111;
-        }
-
+        label.band-number.left,
         button.band-chip:checked label.band-number.left {
-            color: #1c6fae;
+            color: @signal_blue;
         }
 
+        label.band-number.right,
         button.band-chip:checked label.band-number.right {
-            color: #c23718;
+            color: @signal_red;
         }
 
         button.band-chip.disabled-band {
-            opacity: 0.45;
+            opacity: 0.4;
         }
 
         button.band-chip.add {
             background: transparent;
-            border: 1px dashed #3a3a3e;
+            border: 1px dashed @edge;
             padding: 0 6px;
         }
 
@@ -6695,19 +6835,19 @@ fn install_css() {
         button.footer-flat {
             background: transparent;
             border: none;
-            border-radius: 10px;
+            border-radius: 4px;
             box-shadow: none;
-            color: #8b8b90;
-            font-family: monospace;
-            font-size: 11px;
-            font-weight: 700;
-            min-height: 32px;
+            color: @dim;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            min-height: 30px;
             padding: 0 10px;
         }
 
         .footer-menu > button:hover,
         button.footer-flat:hover {
-            color: #ecebe6;
+            color: @ink;
         }
 
         button.footer-flat:checked,
@@ -6720,59 +6860,58 @@ fn install_css() {
         }
 
         .code-editor {
-            background-color: #121213;
-            border: 1px solid #2a2a2d;
-            border-radius: 14px;
+            background-color: @surface;
+            border: 1px solid @rule;
+            border-radius: 6px;
         }
 
         textview {
-            background-color: #121213;
-            color: #e7e7e2;
-            font-family: monospace;
+            background-color: @surface;
+            color: @ink;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-feature-settings: normal;
             padding: 14px;
         }
 
         textview.invalid-draft {
-            color: #ff9b88;
+            color: @signal_red;
         }
 
         /* Shared */
         .panel-title {
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.7px;
+            color: @ink;
+            font-weight: 600;
         }
 
         .section-label {
+            color: @dim;
             font-size: 9px;
-            font-weight: 700;
-            letter-spacing: 0.6px;
-            opacity: 0.46;
+            letter-spacing: 1.2px;
         }
 
         .level-code {
-            color: #8b8b90;
-            font-size: 10px;
+            color: @dim;
+            font-weight: 400;
+            letter-spacing: 0.2px;
         }
 
         .comparison-candidate,
         .comparison-listen {
-            background-color: #1b1b1d;
-            border: 1px solid #2a2a2d;
-            border-radius: 10px;
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
             box-shadow: none;
-            font-family: monospace;
             padding: 6px 8px;
         }
 
         .comparison-candidate:checked {
             background-color: alpha(@accent_bg_color, 0.10);
-            border-color: alpha(@accent_bg_color, 0.72);
+            border-color: @accent_bg_color;
         }
 
         .comparison-listen.active {
             background-color: @accent_bg_color;
-            border-color: @accent_color;
+            border-color: @accent_bg_color;
             color: @accent_fg_color;
         }
 
@@ -6782,44 +6921,64 @@ fn install_css() {
 
         .comparison-mark {
             color: @accent_color;
-            font-family: monospace;
             font-size: 9px;
-            font-weight: 700;
+            font-weight: 600;
         }
 
         entry,
         spinbutton,
         dropdown > button {
-            background-color: #1b1b1d;
-            border: 1px solid #2a2a2d;
-            border-radius: 10px;
+            background-color: transparent;
+            border: 1px solid @edge;
+            border-radius: 4px;
             box-shadow: none;
-            color: #ecebe6;
+            color: @ink;
         }
 
         entry:focus,
         spinbutton:focus-within,
         dropdown > button:focus {
             border-color: @accent_bg_color;
-            box-shadow: 0 0 0 1px alpha(@accent_bg_color, 0.4);
+            box-shadow: none;
         }
 
         button {
-            border-radius: 10px;
+            border-radius: 4px;
         }
 
-        button.suggested-action {
+        popover button {
+            font-size: 11.5px;
+            font-weight: 500;
+        }
+
+        button.suggested-action,
+        popover button.suggested-action {
             background-color: @accent_bg_color;
-            border-color: @accent_color;
+            border-color: @accent_bg_color;
             color: @accent_fg_color;
-            font-family: monospace;
-            font-weight: 700;
+            font-weight: 600;
         }
 
         button.suggested-action:disabled {
-            background-color: #242426;
-            border-color: #2a2a2d;
-            color: #8b8b90;
+            background: none;
+            border-color: @edge;
+            color: @dim;
+        }
+
+        checkbutton check {
+            border: 1px solid @faint;
+            border-radius: 3px;
+            background: none;
+        }
+
+        checkbutton check:checked {
+            background-color: @accent_bg_color;
+            border-color: @accent_bg_color;
+            color: @accent_fg_color;
+        }
+
+        switch {
+            background-color: @rule;
         }
 
         switch:checked {
@@ -6827,7 +6986,7 @@ fn install_css() {
         }
 
         separator {
-            background-color: #222225;
+            background-color: @rule;
         }
 
         .convolution-card {
@@ -6836,14 +6995,14 @@ fn install_css() {
         }
 
         .convolution-name {
-            font-family: monospace;
-            font-size: 15px;
-            font-weight: 600;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 16px;
+            font-weight: 500;
         }
 
         .tone-play {
-            background-color: #242426;
-            border: none;
+            background: none;
+            border: 1px solid @edge;
             border-radius: 999px;
             min-height: 56px;
             min-width: 56px;
@@ -6851,85 +7010,86 @@ fn install_css() {
         }
 
         .tone-play:checked {
-            background-color: @accent_bg_color;
-            color: @accent_fg_color;
+            border-color: @signal_red;
+            color: @signal_red;
         }
 
         .tone-readout {
-            background-color: #1f1f22;
-            border-radius: 14px;
+            background: none;
+            border: 1px solid @rule;
+            border-radius: 4px;
             min-width: 130px;
             padding: 8px 14px;
         }
 
         .tone-value {
-            font-family: monospace;
-            font-size: 20px;
-            font-weight: 600;
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 26px;
+            font-weight: 200;
+            letter-spacing: -0.5px;
         }
 
         .segmented button {
-            background-color: #1b1b1d;
-            border: 1px solid #2a2a2d;
+            background: none;
+            border: 1px solid @edge;
             box-shadow: none;
-            color: #8b8b90;
-            font-family: monospace;
+            color: @dim;
             font-size: 10px;
-            font-weight: 700;
+            font-weight: 600;
+            letter-spacing: 1px;
             padding: 6px 10px;
         }
 
         .segmented button:checked {
-            background-color: #2b2b2e;
-            border-color: #3a3a3e;
-            color: #ecebe6;
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
         }
 
         .tone-fix {
-            background-color: #1f1f22;
-            border: none;
-            border-radius: 12px;
-            font-family: monospace;
-            font-weight: 700;
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
+            font-weight: 600;
             min-width: 70px;
             padding: 8px 12px;
         }
 
         .graph-listen button,
         .graph-listen dropdown > button {
-            font-family: monospace;
             font-size: 11px;
         }
 
         popover > contents {
-            background-color: #151516;
-            border: 1px solid #2a2a2d;
-            border-radius: 16px;
-            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+            background-color: @surface;
+            border: 1px solid @edge;
+            border-radius: 6px;
+            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.7);
             padding: 10px;
         }
 
         scale trough {
-            background-color: #242426;
-            border-radius: 3px;
-            min-height: 6px;
+            background-color: @rule;
+            border-radius: 1px;
+            min-height: 2px;
         }
 
         scale highlight {
             background-color: @accent_bg_color;
-            border-radius: 3px;
+            border-radius: 1px;
         }
 
         scale slider {
-            background-color: #ecebe6;
+            background-color: @ground;
+            border: 1.5px solid @ink;
             border-radius: 999px;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-            min-height: 18px;
-            min-width: 18px;
+            box-shadow: none;
+            min-height: 14px;
+            min-width: 14px;
         }
 
         scrollbar slider {
-            background-color: #3a3a3e;
+            background-color: @edge;
             border-radius: 999px;
             min-height: 4px;
             min-width: 4px;
@@ -7040,32 +7200,36 @@ fn signed_db(value: f64, digits: usize) -> String {
 fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
     let left_preamp = analysis.left.preamp_db + analysis.effective_gain_db;
     let right_preamp = analysis.right.preamp_db + analysis.effective_gain_db;
-    let color = accent::hex();
-    let value = |text: String| format!("<span foreground='{color}'>{text}</span>");
+    use theme::{BLUE, GREEN, RED, WHITE, caption, span};
     let preamp = if (left_preamp - right_preamp).abs() < 0.01 {
-        value(signed_db(left_preamp, 2))
+        span(BLUE, &signed_db(left_preamp, 2))
     } else {
         format!(
-            "L {}  R {}",
-            value(signed_db(left_preamp, 2)),
-            value(signed_db(right_preamp, 2))
+            "{} {}  {} {}",
+            caption("L"),
+            span(BLUE, &signed_db(left_preamp, 2)),
+            caption("R"),
+            span(RED, &signed_db(right_preamp, 2))
         )
     };
     let levels = if LEVEL_HELD.with(Cell::get) {
-        "LEVEL HELD FOR TONE GEN".to_owned()
+        span(RED, "LEVEL HELD FOR TONE GEN")
     } else {
         format!(
-            "MATCH {}     SAFETY {}",
-            value(signed_db(analysis.match_gain_db, 2)),
-            value(signed_db(analysis.safety_attenuation_db, 2))
+            "{}  {}     {}  {}",
+            caption("MATCH"),
+            span(GREEN, &signed_db(analysis.match_gain_db, 2)),
+            caption("SAFETY"),
+            span(WHITE, &signed_db(analysis.safety_attenuation_db, 2))
         )
     };
     label.set_markup(&format!(
-        "PREAMP {preamp}     {levels}{}",
+        "{}  {preamp}     {levels}{}",
+        caption("PREAMP"),
         if analysis.headroom_limited {
-            "     <span foreground='#ecebe6'>HEADROOM LIMITED</span>"
+            format!("     {}", span(RED, "HEADROOM LIMITED"))
         } else {
-            ""
+            String::new()
         }
     ));
     label.set_tooltip_text(Some(&label.text()));
@@ -7082,60 +7246,45 @@ fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
 /// The header's status strip: what plays on the system output, then the
 /// engine's rate and rough added DSP latency.
 fn header_markup(status: &serde_json::Value, model: &Model) -> String {
+    use theme::{BLUE, GREEN, RED, caption, span};
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
-    let color = accent::hex();
-    let accent = |text: &str| format!("<span foreground='{color}'>{}</span>", escape(text));
     let devices = model.devices.borrow();
-    let comparisons = model.comparisons.borrow();
     let default_device = devices
         .iter()
         .find(|device| device.connected && device.is_default);
     let default_key = default_device.map(|device| device.key.as_storage_key());
-    let route = default_device
-        .map(|device| {
-            let profile = (!model.engine_off.get())
-                .then(|| device.playing_profile_id(&comparisons))
-                .flatten()
-                .and_then(|id| {
-                    model
-                        .profiles
-                        .borrow()
-                        .iter()
-                        .find(|profile| profile.id == id)
-                        .map(|profile| profile.name.clone())
-                });
-            match profile {
-                Some(profile) => format!(
-                    "{}  ▸  {}",
-                    accent(&profile.to_uppercase()),
-                    escape(&device.description.to_uppercase())
-                ),
-                None => format!("DIRECT  ▸  {}", escape(&device.description.to_uppercase())),
-            }
-        })
-        .unwrap_or_else(|| "NO OUTPUT".to_owned());
-    let mut parts = vec![route];
+    let mut parts = Vec::new();
     if model.engine_off.get() {
-        parts.push("ENGINE OFF".to_owned());
+        parts.push(span(RED, "ENGINE OFF"));
     } else if let Some(active) = active_output_engine(status, default_key.as_deref()) {
         let number = |key: &str| active.get(key).and_then(serde_json::Value::as_f64);
         if let Some(rate) = number("sample_rate") {
-            parts.push(format!("{} kHz", accent(&format!("{:.1}", rate / 1000.0))));
+            parts.push(format!(
+                "{}  {} kHz",
+                caption("RATE"),
+                span(BLUE, &format!("{:.1}", rate / 1000.0))
+            ));
         }
         if let Some(latency) = output_dsp_latency(status, default_key.as_deref()) {
             parts.push(format!(
-                "DSP {}",
-                accent(&format_rough_latency_ms(latency.added_ms, false))
+                "{}  {}",
+                caption("DSP"),
+                span(
+                    GREEN,
+                    &escape(&format_rough_latency_ms(latency.added_ms, false))
+                )
             ));
         }
     }
     if let Some(SourceRate::Resampled { source, .. }) = source_rate(status) {
         parts.push(format!(
-            "SOURCE {} kHz RESAMPLED",
-            accent(&format!("{:.1}", source as f64 / 1000.0))
+            "{}  {} kHz  {}",
+            caption("SOURCE"),
+            span(RED, &format!("{:.1}", source as f64 / 1000.0)),
+            caption("RESAMPLED")
         ));
     }
-    parts.join("  <span foreground='#3a3a3e'>│</span>  ")
+    parts.join("     ")
 }
 
 fn update_compact_output_latency(label: &gtk::Label, status: &serde_json::Value, model: &Model) {
@@ -7150,8 +7299,9 @@ fn update_compact_output_latency(label: &gtk::Label, status: &serde_json::Value,
     };
     let rough = gtk::glib::markup_escape_text(&format_rough_latency_ms(latency.added_ms, false));
     label.set_markup(&format!(
-        "OUT DSP <span foreground='{}'>{rough}</span>",
-        accent::hex()
+        "{}  {}",
+        theme::caption("OUT DSP"),
+        theme::span(theme::GREEN, &rough)
     ));
     label.set_visible(true);
 }

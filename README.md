@@ -75,8 +75,6 @@ the output it is playing on, with no per-app setup.
   1 kHz, where it holds from head to head, and leaves the treble for tuning
   by ear. **Show curves** hides them while you listen. The
   [personal EQ guide](docs/personal-eq.md) walks through the whole process.
-- Against a range, every stretch where the corrected curve leaves it is
-  shaded and listed with how far out it goes.
 - **Import several measurement takes** at once, average them per ear or merge
   both ears, and add **placements** (re-seated measurements) drawn as a spread
   around their median.
@@ -128,13 +126,13 @@ the output it is playing on, with no per-app setup.
     </td>
     <td width="50%">
       <a href="docs/screenshots/preference-bounds.png">
-        <img src="docs/screenshots/preference-bounds.png" alt="Corrected measurement against a target range, with stretches outside the range shaded and four placements drawn as a spread" width="100%">
+        <img src="docs/screenshots/preference-bounds.png" alt="Corrected measurement against a target range, with four placements drawn as a spread" width="100%">
       </a>
     </td>
   </tr>
   <tr>
     <td align="center"><em>TONE GEN: tune by ear with a sweep or tone</em></td>
-    <td align="center"><em>Target range, placements, and what falls outside</em></td>
+    <td align="center"><em>Target range and placements</em></td>
   </tr>
   <tr>
     <td width="50%">
@@ -249,7 +247,7 @@ installation, use either AUR method above so all desktop and service files are
 installed together.
 
 ```sh
-sudo pacman -S --needed base-devel git clang rust gtk4 libadwaita \
+sudo pacman -S --needed base-devel git clang rust gtk4 libadwaita inter-font \
   pipewire libpipewire wireplumber libsndfile libsamplerate curl
 git clone https://github.com/massiveadam/massiveeq.git
 cd massiveeq
@@ -314,8 +312,7 @@ allow its measurement data to be copied into other graphing tools.
 
 Credit where it is due:
 
-- How MassiveEQ judges a corrected curve against a range rather than a single
-  line was informed by
+- Treating targets as ranges rather than single lines was informed by
   [Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like),
   which found that listeners rated several quite different responses nearly
   as highly as the Harman target.
@@ -405,11 +402,10 @@ line up the way they were published. The measurement is drawn twice:
 as measured, and with the profile's current EQ applied (per ear when the ears
 differ).
 
-Against a range, the corrected curve is judged by where it leaves the range,
-not by its distance from a single line. Each stretch outside is shaded in
-magenta and listed above the graph with how far out it goes, for example
-`2.1k–3.4k +2.3`. Anything inside the range is a defensible tuning. This
-approach was informed by
+A range is drawn as a faint band with dotted edges. It is a reference, not a
+pass/fail test: listeners prefer quite different responses, and tuning
+outside a range is a perfectly good choice. Treating targets as ranges was
+informed by
 [Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like);
 see [MassiveEQ and other projects](#massiveeq-and-other-projects).
 
@@ -574,11 +570,18 @@ clicking a slider far above the current volume counts as a jump.
 
 ## Appearance
 
-Click the **MASSIVE/EQ** wordmark in the header to choose the accent color.
-**Match desktop** (the default) uses the accent your desktop shares through
-the settings portal, as GNOME and KDE Plasma do, and falls back to the
-original orange when it shares none. Pick a preset or **Custom…** to choose
-your own. The choice is stored in `~/.config/massiveeq/appearance.json`.
+MassiveEQ looks like an instrument display: black, with hairline rules, a
+dotted grid, and type set in Inter. Four signal colors keep one meaning
+each: **blue** for the left ear and frequency, **green** for what you hear
+(the corrected measurement) and gain, **red** for the right ear, Q, and the
+test tone, and **white** for the EQ itself.
+
+The accent color marks what is on or selected. Click the **MASSIVE/EQ**
+wordmark to choose it. **Match desktop** (the default) uses the accent your
+desktop shares through the settings portal, as GNOME and KDE Plasma do, and
+falls back to the display green when it shares none. Pick a preset (including
+the amber and cyan of a fluorescent hi-fi display, and the original orange)
+or **Custom…** to choose your own. The choice is stored in `~/.config/massiveeq/appearance.json`.
 
 ## Microphone processing
 

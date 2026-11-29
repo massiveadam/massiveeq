@@ -1,7 +1,8 @@
+use crate::theme::{self, BLUE, DIM, GREEN, RED, RULE, WHITE};
 use gtk4::{DrawingArea, cairo, prelude::*};
 use massiveeq_core::{
-    ChannelSelection, CurvePoint, Excursion, Filter, MeasurementField, ProfileAnalysis,
-    ProfileDocument, alignment_level, analysis::ResponsePoint, curve_at, is_range,
+    ChannelSelection, CurvePoint, Filter, MeasurementField, ProfileAnalysis, ProfileDocument,
+    alignment_level, analysis::ResponsePoint, curve_at, is_range,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -115,7 +116,7 @@ pub fn response_graph(
                     &result.left.response,
                     width,
                     height,
-                    (0.92, 0.92, 0.89, 0.96),
+                    (WHITE.0, WHITE.1, WHITE.2, 0.96),
                 );
             } else {
                 draw_curve(
@@ -123,14 +124,14 @@ pub fn response_graph(
                     &result.left.response,
                     width,
                     height,
-                    (0.33, 0.68, 0.94, 0.96),
+                    (BLUE.0, BLUE.1, BLUE.2, 0.96),
                 );
                 draw_curve(
                     context,
                     &result.right.response,
                     width,
                     height,
-                    (0.93, 0.31, 0.18, 0.96),
+                    (RED.0, RED.1, RED.2, 0.96),
                 );
             }
             let _ = context.save();
@@ -155,15 +156,11 @@ pub fn response_graph(
     area
 }
 
-fn draw_background(cr: &cairo::Context, width: f64, height: f64, foreground: (f64, f64, f64)) {
+/// A dotted grid: faint hairlines at the labelled frequencies and levels,
+/// with a dot where they cross, as on an instrument display.
+fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f64, f64, f64)) {
     let (plot_width, plot_height) = plot_size(width, height);
-    cr.set_line_width(1.0);
-    cr.set_font_size(10.0);
-    cr.select_font_face(
-        "Monospace",
-        cairo::FontSlant::Normal,
-        cairo::FontWeight::Normal,
-    );
+    theme::label_font(cr, 10.0);
 
     let frequencies: &[f64] = if plot_width < 640.0 {
         &[20.0, 100.0, 500.0, 1000.0, 5000.0, 20000.0]
@@ -172,9 +169,12 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, foreground: (f6
             20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0,
         ]
     };
+    let range = range_db();
+    let levels = [-range, -range / 2.0, 0.0, range / 2.0, range];
+    cr.set_line_width(1.0);
     for frequency in frequencies {
-        let x = x_for(*frequency, width);
-        cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 0.085);
+        let x = x_for(*frequency, width).round() + 0.5;
+        theme::source(cr, RULE, 0.55);
         cr.move_to(x, TOP);
         cr.line_to(x, TOP + plot_height);
         let _ = cr.stroke();
@@ -183,31 +183,58 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, foreground: (f6
         let extents = cr.text_extents(label).ok();
         let label_width = extents.map_or(0.0, |value| value.width());
         let label_x = (x - label_width / 2.0).clamp(LEFT, LEFT + plot_width - label_width);
-        cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 0.48);
+        theme::source(cr, DIM, 0.9);
         cr.move_to(label_x, height - 14.0);
         let _ = cr.show_text(label);
     }
 
-    let range = range_db();
-    for db in [-range, -range / 2.0, 0.0, range / 2.0, range] {
-        let y = y_for(db, height);
-        let alpha = if db == 0.0 { 0.25 } else { 0.085 };
-        cr.set_source_rgba(foreground.0, foreground.1, foreground.2, alpha);
-        cr.set_line_width(if db == 0.0 { 1.3 } else { 1.0 });
+    for db in levels {
+        let y = y_for(db, height).round() + 0.5;
+        if db == 0.0 {
+            theme::source(cr, WHITE, 0.22);
+        } else {
+            theme::source(cr, RULE, 0.55);
+        }
         cr.move_to(LEFT, y);
         cr.line_to(LEFT + plot_width, y);
         let _ = cr.stroke();
 
-        let label = format!("{db:+.0}");
+        let label = if db == 0.0 {
+            "0".to_owned()
+        } else {
+            format!("{db:+.0}").replace('-', "−")
+        };
         let extents = cr.text_extents(&label).ok();
         let label_width = extents.map_or(0.0, |value| value.width());
-        cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 0.48);
-        cr.move_to(LEFT - label_width - 12.0, y + 4.0);
+        theme::source(cr, DIM, 0.9);
+        cr.move_to(LEFT - label_width - 12.0, y + 3.5);
         let _ = cr.show_text(&label);
     }
 
-    cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 0.48);
-    cr.move_to(14.0, TOP + 3.0);
+    // Dots where the grid crosses, and a finer row of dots between levels.
+    for frequency in frequencies {
+        let x = x_for(*frequency, width).round() + 0.5;
+        for index in 0..=8 {
+            let db = -range + range * index as f64 / 4.0;
+            let y = y_for(db, height).round() + 0.5;
+            let on_level = index % 2 == 0;
+            theme::source(cr, WHITE, if on_level { 0.42 } else { 0.16 });
+            cr.new_sub_path();
+            cr.arc(
+                x,
+                y,
+                if on_level { 1.3 } else { 0.9 },
+                0.0,
+                std::f64::consts::TAU,
+            );
+            let _ = cr.fill();
+        }
+    }
+
+    theme::source(cr, DIM, 0.9);
+    theme::label_font(cr, 9.0);
+    let db_width = cr.text_extents("dB").map_or(10.0, |e| e.width());
+    cr.move_to(LEFT - db_width - 12.0, TOP - 14.0);
     let _ = cr.show_text("dB");
 }
 
@@ -240,8 +267,7 @@ fn draw_combined(
     cr.line_to(last_x, zero);
     cr.line_to(first_x, zero);
     cr.close_path();
-    let accent = crate::accent::current();
-    cr.set_source_rgba(accent.0, accent.1, accent.2, 0.07);
+    theme::source(cr, WHITE, 0.035);
     let _ = cr.fill();
 }
 
@@ -254,7 +280,8 @@ fn draw_curve(
 ) {
     cr.new_path();
     cr.set_source_rgba(color.0, color.1, color.2, color.3);
-    cr.set_line_width(1.8);
+    cr.set_line_width(2.0);
+    cr.set_line_join(cairo::LineJoin::Round);
     for (index, point) in points.iter().enumerate() {
         let x = x_for(point.frequency, width);
         let y = y_for(point.gain_db, height);
@@ -267,6 +294,8 @@ fn draw_curve(
     let _ = cr.stroke();
 }
 
+/// Band nodes: hollow rings in their ear's colour, numbered. The selected
+/// band is a solid disc with a fine outer ring.
 fn draw_filter_points(
     cr: &cairo::Context,
     profile: &ProfileDocument,
@@ -280,53 +309,46 @@ fn draw_filter_points(
         }
         let (x, y) = filter_point_position(filter.frequency, filter.gain_db, width, height);
         let is_selected = selected == Some(index);
+        let ear = match filter.channels {
+            ChannelSelection::Left => BLUE,
+            ChannelSelection::Right => RED,
+            ChannelSelection::All => WHITE,
+        };
+        let radius = if is_selected { 9.5 } else { 8.0 };
         if is_selected {
             cr.new_sub_path();
-            cr.set_source_rgba(0.93, 0.92, 0.90, 0.12);
-            cr.arc(x, y, 17.0, 0.0, std::f64::consts::TAU);
-            let _ = cr.fill();
+            theme::source(cr, ear, 0.55);
+            cr.set_line_width(1.0);
+            cr.arc(x, y, radius + 4.5, 0.0, std::f64::consts::TAU);
+            let _ = cr.stroke();
         }
 
         // Start every point as a fresh sub-path. Without this, Cairo joins the
         // previous text position to the next arc with a visible diagonal line.
         cr.new_sub_path();
-        cr.set_source_rgba(0.07, 0.08, 0.09, 0.96);
-        cr.arc(
-            x,
-            y,
-            if is_selected { 10.0 } else { 8.0 },
-            0.0,
-            std::f64::consts::TAU,
-        );
-        let _ = cr.fill_preserve();
-        let ear = match filter.channels {
-            ChannelSelection::Left => (0.33, 0.68, 0.94),
-            ChannelSelection::Right => (0.93, 0.31, 0.18),
-            ChannelSelection::All => (0.93, 0.92, 0.90),
-        };
-        let outline = if is_selected {
-            (0.93, 0.92, 0.90)
-        } else if filter.channels == ChannelSelection::All {
-            (0.72, 0.74, 0.74)
+        cr.arc(x, y, radius, 0.0, std::f64::consts::TAU);
+        if is_selected {
+            theme::source(cr, ear, 1.0);
+            let _ = cr.fill();
         } else {
-            ear
-        };
-        cr.set_source_rgba(outline.0, outline.1, outline.2, 0.98);
-        cr.set_line_width(if is_selected { 2.3 } else { 1.5 });
-        let _ = cr.stroke();
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.92);
+            let _ = cr.fill_preserve();
+            theme::source(cr, ear, 0.95);
+            cr.set_line_width(1.4);
+            let _ = cr.stroke();
+        }
 
-        // The number takes the band's ear colour, as its chip does.
-        cr.set_source_rgba(ear.0, ear.1, ear.2, 0.98);
-        cr.set_font_size(10.0);
-        cr.select_font_face(
-            "Monospace",
-            cairo::FontSlant::Normal,
-            cairo::FontWeight::Bold,
-        );
+        if is_selected {
+            cr.set_source_rgba(0.0, 0.0, 0.0, 1.0);
+        } else {
+            theme::source(cr, ear, 0.98);
+        }
+        theme::strong_font(cr, 9.5);
         let label = (index + 1).to_string();
         let extents = cr.text_extents(&label).ok();
-        let label_width = extents.map_or(0.0, |value| value.width());
-        cr.move_to(x - label_width / 2.0, y + 3.5);
+        let (label_width, x_bearing) =
+            extents.map_or((0.0, 0.0), |value| (value.width(), value.x_bearing()));
+        cr.move_to(x - label_width / 2.0 - x_bearing, y + 3.4);
         let _ = cr.show_text(&label);
     }
 }
@@ -340,21 +362,16 @@ fn responses_match(left: &[ResponsePoint], right: &[ResponsePoint]) -> bool {
 }
 
 fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
-    cr.select_font_face(
-        "Monospace",
-        cairo::FontSlant::Normal,
-        cairo::FontWeight::Bold,
-    );
-    cr.set_font_size(10.0);
+    theme::label_font(cr, 9.5);
     if stereo {
-        cr.set_source_rgba(0.76, 0.77, 0.76, 0.70);
-        cr.move_to(width - RIGHT - 48.0, 18.0);
+        theme::source(cr, DIM, 0.95);
+        cr.move_to(width - RIGHT - 44.0, 18.0);
         let _ = cr.show_text("STEREO");
     } else {
-        cr.set_source_rgba(0.33, 0.68, 0.94, 0.92);
+        theme::source(cr, BLUE, 1.0);
         cr.move_to(width - RIGHT - 62.0, 18.0);
         let _ = cr.show_text("L");
-        cr.set_source_rgba(0.93, 0.31, 0.18, 0.92);
+        theme::source(cr, RED, 1.0);
         cr.move_to(width - RIGHT - 22.0, 18.0);
         let _ = cr.show_text("R");
     }
@@ -379,8 +396,7 @@ pub(crate) fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
 /// Target (range or line), the measurement (a band when placements were
 /// added), and the measurement with the current EQ applied. Each is aligned
 /// to 0 dB at 630 Hz ± one octave, a common normalisation window, so
-/// imported curves line up the way they were published. The corrected curve turns red where it leaves a
-/// target range.
+/// imported curves line up the way they were published.
 fn draw_curves(
     cr: &cairo::Context,
     overlay: &Overlay,
@@ -443,38 +459,54 @@ fn draw_curves(
             (low + high) / 2.0
         };
         if bounds.is_some() {
-            band(target, alignment_level(&center), (0.80, 0.78, 0.72, 0.10));
+            // A range: a faint body with fine dotted edges.
+            let offset = alignment_level(&center);
+            band(target, offset, (WHITE.0, WHITE.1, WHITE.2, 0.045));
+            cr.set_dash(&[1.0, 3.0], 0.0);
+            cr.set_line_cap(cairo::LineCap::Round);
+            stroke_at(
+                &|f| curve_at(target, f).0,
+                offset,
+                (WHITE.0, WHITE.1, WHITE.2, 0.5),
+                1.1,
+            );
+            stroke_at(
+                &|f| curve_at(target, f).1,
+                offset,
+                (WHITE.0, WHITE.1, WHITE.2, 0.5),
+                1.1,
+            );
+            cr.set_line_cap(cairo::LineCap::Butt);
+        } else {
+            cr.set_dash(&[6.0, 4.0], 0.0);
+            stroke(&center, (WHITE.0, WHITE.1, WHITE.2, 0.55), 1.2);
         }
-        cr.set_dash(&[6.0, 4.0], 0.0);
-        stroke(&center, (0.80, 0.78, 0.72, 0.6), 1.3);
         cr.set_dash(&[], 0.0);
     }
 
-    // Where each ear's corrected curve leaves the bounds, for the readout.
-    let mut outside: Vec<(&str, Excursion)> = Vec::new();
     if let Some(measurement) = &overlay.measurement {
         let raw = |frequency: f64| curve_at(measurement, frequency).0;
         if let Some(field) = &overlay.field {
             let offset = alignment_level(&raw);
-            band(&field.outer, offset, (0.62, 0.64, 0.64, 0.10));
-            band(&field.inner, offset, (0.62, 0.64, 0.64, 0.16));
+            band(&field.outer, offset, (DIM.0, DIM.1, DIM.2, 0.10));
+            band(&field.inner, offset, (DIM.0, DIM.1, DIM.2, 0.16));
         }
         if let Some(channels) = &overlay.measurement_channels {
             let offset = alignment_level(&raw);
             stroke_at(
                 &|f| curve_at(&channels.left, f).0,
                 offset,
-                (0.45, 0.72, 0.86, 0.55),
-                1.3,
+                (BLUE.0, BLUE.1, BLUE.2, 0.45),
+                1.2,
             );
             stroke_at(
                 &|f| curve_at(&channels.right, f).0,
                 offset,
-                (0.86, 0.52, 0.42, 0.55),
-                1.3,
+                (RED.0, RED.1, RED.2, 0.45),
+                1.2,
             );
         } else {
-            stroke(&raw, (0.62, 0.64, 0.64, 0.55), 1.3);
+            stroke(&raw, (DIM.0, DIM.1, DIM.2, 0.85), 1.2);
         }
         if let Some(analysis) = analysis {
             let ears = if overlay.measurement_channels.is_none()
@@ -483,12 +515,16 @@ fn draw_curves(
                 vec![(
                     "",
                     &analysis.left.response,
-                    crate::accent::current().rgba(0.95),
+                    (GREEN.0, GREEN.1, GREEN.2, 0.95),
                 )]
             } else {
                 vec![
-                    ("L ", &analysis.left.response, (0.45, 0.72, 0.86, 0.95)),
-                    ("R ", &analysis.right.response, (0.86, 0.52, 0.42, 0.95)),
+                    (
+                        "L ",
+                        &analysis.left.response,
+                        (BLUE.0, BLUE.1, BLUE.2, 0.95),
+                    ),
+                    ("R ", &analysis.right.response, (RED.0, RED.1, RED.2, 0.95)),
                 ]
             };
             let common_offset = overlay.measurement_channels.as_ref().map(|channels| {
@@ -516,146 +552,73 @@ fn draw_curves(
                     |frequency: f64| curve_at(source, frequency).0 + eq_at(response, frequency);
                 let offset = common_offset.unwrap_or_else(|| alignment_level(&corrected));
                 stroke_at(&corrected, offset, color, 2.0);
-                let Some(target) = bounds else {
-                    continue;
-                };
-                // Shade the gap between the curve and the bound it crosses.
-                let target_offset = alignment_level(&|frequency| {
-                    let (low, high) = curve_at(target, frequency);
-                    (low + high) / 2.0
-                });
-                for excursion in
-                    massiveeq_core::curve::excursions_at_level(&corrected, target, offset)
-                {
-                    let within = (excursion.start, excursion.end);
-                    trace(&corrected, offset, within);
-                    for frequency in frequencies
-                        .iter()
-                        .rev()
-                        .filter(|frequency| (within.0..=within.1).contains(*frequency))
-                    {
-                        let (low, high) = curve_at(target, *frequency);
-                        let edge = if excursion.worst_db > 0.0 { high } else { low };
-                        cr.line_to(
-                            x_for(*frequency, width),
-                            y_for(edge - target_offset, height),
-                        );
-                    }
-                    cr.close_path();
-                    cr.set_source_rgba(OUTSIDE.0, OUTSIDE.1, OUTSIDE.2, 0.42);
-                    let _ = cr.fill();
-                    outside.push((ear, excursion));
-                }
             }
         }
     }
 
-    // Legend, above the plot on the left.
-    cr.select_font_face(
-        "Monospace",
-        cairo::FontSlant::Normal,
-        cairo::FontWeight::Bold,
-    );
-    cr.set_font_size(10.0);
+    // Legend, above the plot on the left: a short line, then its name.
+    theme::label_font(cr, if width < 330.0 { 8.5 } else { 9.5 });
     let mut x = if width < 330.0 { LEFT } else { LEFT + 8.0 };
-    if width < 330.0 {
-        cr.set_font_size(8.5);
-    }
-    let mut key = |label: &str, rgba: (f64, f64, f64)| {
-        cr.set_source_rgba(rgba.0, rgba.1, rgba.2, 0.9);
-        cr.rectangle(x, 11.0, 14.0, 3.0);
-        let _ = cr.fill();
-        cr.move_to(x + 20.0, 16.0);
+    let mut key = |label: &str, rgb: theme::Rgb, dotted: bool| {
+        theme::source(cr, rgb, 0.95);
+        cr.set_line_width(if dotted { 1.4 } else { 2.0 });
+        if dotted {
+            cr.set_dash(&[1.0, 3.0], 0.0);
+            cr.set_line_cap(cairo::LineCap::Round);
+        }
+        cr.move_to(x, 13.5);
+        cr.line_to(x + 14.0, 13.5);
+        let _ = cr.stroke();
+        cr.set_dash(&[], 0.0);
+        cr.set_line_cap(cairo::LineCap::Butt);
+        theme::source(cr, DIM, 1.0);
+        cr.move_to(x + 20.0, 17.0);
         let _ = cr.show_text(label);
-        x += 32.0
+        x += 34.0
             + cr.text_extents(label)
                 .map(|extents| extents.width())
                 .unwrap_or(60.0);
     };
     if overlay.measurement.is_some() {
         match &overlay.field {
-            Some(field) => key(
-                &format!("MEASURED ×{} PLACEMENTS", field.count),
-                (0.62, 0.64, 0.64),
-            ),
+            Some(field) => key(&format!("MEASURED ×{}", field.count), DIM, false),
             None => key(
                 if overlay.measurement_channels.is_some() {
                     "MEASURED L/R"
                 } else {
                     "MEASURED"
                 },
-                (0.62, 0.64, 0.64),
+                DIM,
+                false,
             ),
         }
-        key("PREDICTED", {
-            let accent = crate::accent::current();
-            (accent.0, accent.1, accent.2)
-        });
+        key("PREDICTED", GREEN, false);
     }
     if overlay.target.is_some() {
         key(
-            if bounds.is_some() { "BOUNDS" } else { "TARGET" },
-            (0.80, 0.78, 0.72),
+            if bounds.is_some() {
+                "TARGET RANGE"
+            } else {
+                "TARGET"
+            },
+            WHITE,
+            bounds.is_some(),
         );
     }
-    if !outside.is_empty() {
-        key("OUTSIDE BOUNDS", OUTSIDE);
-        // The widest excursions first, as a short readout under the legend.
-        outside.sort_by(|a, b| b.1.worst_db.abs().total_cmp(&a.1.worst_db.abs()));
-        let shown = outside
-            .iter()
-            .take(4)
-            .map(|(ear, excursion)| {
-                format!(
-                    "{ear}{}–{} {:+.1}",
-                    compact_hz(excursion.start),
-                    compact_hz(excursion.end),
-                    excursion.worst_db
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("  ·  ");
-        let more = outside.len().saturating_sub(4);
-        cr.set_font_size(9.5);
-        cr.set_source_rgba(OUTSIDE.0, OUTSIDE.1, OUTSIDE.2, 0.95);
-        cr.move_to(LEFT + 8.0, 31.0);
-        let _ = cr.show_text(&if more > 0 {
-            format!("{shown}  · +{more} more")
-        } else {
-            shown
-        });
-    }
 }
 
-/// Where a corrected curve leaves the bounds: magenta, clear of the orange
-/// prediction and the red right ear.
-const OUTSIDE: (f64, f64, f64) = (0.93, 0.24, 0.62);
-
-/// "850" or "2.1k", for the bounds readout.
-fn compact_hz(frequency: f64) -> String {
-    if frequency >= 1000.0 {
-        format!("{:.1}k", frequency / 1000.0)
-    } else {
-        format!("{frequency:.0}")
-    }
-}
-
+/// The test tone: a red playhead with its frequency.
 fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64) {
-    let x = x_for(frequency, width);
-    let accent = crate::accent::current();
-    cr.set_source_rgba(accent.0, accent.1, accent.2, 0.9);
-    cr.set_line_width(1.5);
-    cr.set_dash(&[4.0, 4.0], 0.0);
+    let x = x_for(frequency, width).round() + 0.5;
+    theme::source(cr, RED, 0.95);
+    cr.set_line_width(1.0);
     cr.move_to(x, TOP);
     cr.line_to(x, height - BOTTOM);
     let _ = cr.stroke();
-    cr.set_dash(&[], 0.0);
-    cr.select_font_face(
-        "Monospace",
-        cairo::FontSlant::Normal,
-        cairo::FontWeight::Bold,
-    );
-    cr.set_font_size(10.0);
+    cr.new_sub_path();
+    cr.arc(x, TOP, 3.0, 0.0, std::f64::consts::TAU);
+    let _ = cr.fill();
+    theme::label_font(cr, 10.0);
     let label = if frequency >= 1000.0 {
         format!("TONE {:.2} kHz", frequency / 1000.0)
     } else {
@@ -665,8 +628,8 @@ fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64
         .text_extents(&label)
         .map(|extents| extents.width())
         .unwrap_or(60.0);
-    let left = (x + 6.0).min(width - RIGHT - text_width);
-    cr.move_to(left, TOP + 12.0);
+    let left = (x + 8.0).min(width - RIGHT - text_width);
+    cr.move_to(left, TOP + 14.0);
     let _ = cr.show_text(&label);
 }
 

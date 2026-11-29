@@ -26,7 +26,7 @@ section explains what it does and does not use.
   treble by ear with TONE GEN, overall balance with Tilt, then taste.
 - Accent color: follow the desktop's accent (GNOME, KDE Plasma, and others
   through the settings portal), or pick a preset or custom color from the
-  MASSIVE/EQ wordmark. Falls back to the original orange.
+  MASSIVE/EQ wordmark. Falls back to the display green.
 - Show the rough latency MassiveEQ adds, separately for Output and Input.
 - Double-click a knob's readout to type an exact value.
 - The tray icon opens quick controls on click; a Waybar tray example is
@@ -43,7 +43,6 @@ section explains what it does and does not use.
   average takes per ear, or merge both ears with equal weight. Preview and
   revise ear assignments, remove takes, and optionally match levels before
   applying. Original takes remain stored for later changes.
-- Show where the corrected measurement leaves a target range: each stretch outside is shaded and listed with how far out it goes.
 - Add placements: more measurements of the same headphone after putting it on
   again, drawn as a median with 50% and 90% bands; the median is corrected.
 - Choose the measurement fixture from a list (B&K 5128, GRAS KB50xx, B&K 4128,
@@ -99,6 +98,16 @@ section explains what it does and does not use.
 
 ### Changed
 
+- A new look: an instrument display in black with hairline rules, a dotted
+  graph grid, Inter type with thin display numerals, outlined controls, and
+  four signal colours with fixed meanings (blue left ear and frequency, green
+  the corrected curve and gain, red right ear, Q and the test tone, white the
+  EQ). Knobs are drawn as coloured encoders.
+- Target ranges are drawn as a reference band with dotted edges; the shading
+  and list of stretches outside the range are gone, since tuning outside a
+  range is a valid choice.
+- The header's status strip shows only the rate and added latency; what plays
+  where moved to its tooltip, as the preset bar and output menu show it.
 - Leave beta: drop the beta label from the package, desktop metadata, and
   README, which is reorganized around a feature overview, refreshed
   screenshots, and supported systems.

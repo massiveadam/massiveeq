@@ -34,6 +34,8 @@ mod imp {
         /// Pointer height in window coordinates when the drag began.
         pub drag_origin: Cell<Option<f64>>,
         pub drag_watchers: RefCell<Vec<DragWatcher>>,
+        /// The knob's signal colour; the accent when unset.
+        pub color: Cell<Option<crate::theme::Rgb>>,
     }
 
     #[glib::object_subclass]
@@ -348,51 +350,66 @@ pub fn from_fraction(fraction: f64, lower: f64, upper: f64, taper: Taper) -> f64
 const START: f64 = 0.75 * PI;
 const SWEEP: f64 = 1.5 * PI;
 
+/// An encoder on a display: a fine track, the value as a coloured arc with a
+/// dot at its end, and a thin pointer.
 fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
+    use crate::theme::{self, RULE, WHITE};
     let imp = knob.imp();
     let size = width.min(height);
     let (cx, cy) = (width / 2.0, height / 2.0);
     let radius = size / 2.0 - 3.0;
     let fraction = knob.fraction();
     let disabled = !knob.is_sensitive();
+    let color = if disabled {
+        theme::DIM
+    } else {
+        imp.color.get().unwrap_or_else(|| {
+            let accent = crate::accent::current();
+            (accent.0, accent.1, accent.2)
+        })
+    };
     cr.set_line_cap(cairo::LineCap::Round);
-    cr.set_line_width(3.5);
     // Track
-    cr.set_source_rgb(0.17, 0.17, 0.19);
+    cr.set_line_width(2.0);
+    theme::source(cr, RULE, 1.0);
     cr.arc(cx, cy, radius, START, START + SWEEP);
     let _ = cr.stroke();
     // Value arc, from the minimum or from the centre.
     let origin = if imp.bipolar.get() { 0.5 } else { 0.0 };
+    let angle = START + fraction * SWEEP;
     if (fraction - origin).abs() > 0.002 {
         let (from, to) = if fraction > origin {
             (origin, fraction)
         } else {
             (fraction, origin)
         };
-        if disabled {
-            cr.set_source_rgb(0.34, 0.34, 0.36);
-        } else {
-            let accent = crate::accent::current();
-            cr.set_source_rgb(accent.0, accent.1, accent.2);
-        }
+        cr.set_line_width(2.5);
+        theme::source(cr, color, 1.0);
         cr.arc(cx, cy, radius, START + from * SWEEP, START + to * SWEEP);
         let _ = cr.stroke();
     }
-    // Cap and pointer
-    cr.set_source_rgb(0.125, 0.125, 0.137);
-    cr.arc(cx, cy, radius - 6.0, 0.0, 2.0 * PI);
+    cr.new_sub_path();
+    theme::source(cr, color, 1.0);
+    cr.arc(
+        cx + radius * angle.cos(),
+        cy + radius * angle.sin(),
+        3.0,
+        0.0,
+        2.0 * PI,
+    );
     let _ = cr.fill();
-    if knob.has_focus() {
-        let accent = crate::accent::current();
-        cr.set_source_rgba(accent.0, accent.1, accent.2, 0.6);
-        cr.set_line_width(1.0);
-        cr.arc(cx, cy, radius - 6.0, 0.0, 2.0 * PI);
-        let _ = cr.stroke();
-    }
-    let angle = START + fraction * SWEEP;
-    cr.set_line_width(2.0);
-    cr.set_source_rgb(0.925, 0.92, 0.90);
-    cr.move_to(cx, cy);
+    // Body and pointer
+    cr.new_sub_path();
+    cr.set_line_width(1.0);
+    theme::source(cr, WHITE, if knob.has_focus() { 0.7 } else { 0.22 });
+    cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
+    let _ = cr.stroke();
+    cr.set_line_width(1.6);
+    theme::source(cr, WHITE, if disabled { 0.4 } else { 0.95 });
+    cr.move_to(
+        cx + (radius - 15.0).max(2.0) * angle.cos(),
+        cy + (radius - 15.0).max(2.0) * angle.sin(),
+    );
     cr.line_to(
         cx + (radius - 8.0) * angle.cos(),
         cy + (radius - 8.0) * angle.sin(),
@@ -415,8 +432,24 @@ impl LabeledKnob {
         root.add_css_class("labeled-knob");
         knob.set_halign(gtk::Align::Center);
         knob.update_property(&[gtk::accessible::Property::Label(caption)]);
+        // Each parameter keeps one colour everywhere it appears.
+        knob.imp().color.set(match caption {
+            "Freq" | "Frequency" | "Bass" => Some(crate::theme::BLUE),
+            "Gain" | "Tilt" => Some(crate::theme::GREEN),
+            "Q" => Some(crate::theme::RED),
+            "Output" => Some(crate::theme::WHITE),
+            _ => None,
+        });
         let value = gtk::Label::new(Some(&format(knob.value())));
         value.add_css_class("knob-value");
+        if let Some(signal) = match caption {
+            "Freq" | "Frequency" | "Bass" => Some("signal-blue"),
+            "Gain" | "Tilt" => Some("signal-green"),
+            "Q" => Some("signal-red"),
+            _ => None,
+        } {
+            value.add_css_class(signal);
+        }
         // A fixed width, so "-12.0" does not widen the column and shift the
         // footer under a knob being dragged.
         value.set_width_chars(6);

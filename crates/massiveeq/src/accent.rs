@@ -7,21 +7,26 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use std::cell::{Cell, RefCell};
 
-/// MassiveEQ's original orange, used when the desktop has no accent color.
-pub const CLASSIC: Rgb = Rgb(1.0, 0x7a as f64 / 255.0, 0x1a as f64 / 255.0);
+/// The display's green, used when the desktop has no accent color.
+pub const DEFAULT: Rgb = Rgb(
+    crate::theme::GREEN.0,
+    crate::theme::GREEN.1,
+    crate::theme::GREEN.2,
+);
 
-/// The choices offered in the menu: libadwaita's accent palette plus the
-/// original orange.
+/// The choices offered in the menu: the display's signal colours, the
+/// amber and cyan of a fluorescent hi-fi display, and the original orange.
 const PRESETS: &[(&str, &str)] = &[
+    ("Green", "#35e08f"),
+    ("Blue", "#6f82ff"),
+    ("Red", "#ff4f5e"),
+    ("White", "#f2f2ee"),
+    ("Amber", "#ffb000"),
+    ("Cyan", "#3fd8d0"),
     ("Orange", "#ff7a1a"),
-    ("Blue", "#3584e4"),
-    ("Teal", "#2190a4"),
-    ("Green", "#3a944a"),
-    ("Yellow", "#c88800"),
-    ("Red", "#e62d42"),
-    ("Pink", "#d56199"),
-    ("Purple", "#9141ac"),
-    ("Slate", "#6f8396"),
+    ("Purple", "#b07cff"),
+    ("Pink", "#ff6fb5"),
+    ("Slate", "#8a9bb0"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,14 +93,10 @@ impl Rgb {
             light
         }
     }
-
-    pub fn rgba(self, alpha: f64) -> (f64, f64, f64, f64) {
-        (self.0, self.1, self.2, alpha)
-    }
 }
 
 thread_local! {
-    static CURRENT: Cell<Rgb> = const { Cell::new(CLASSIC) };
+    static CURRENT: Cell<Rgb> = const { Cell::new(DEFAULT) };
     static CHOICE: RefCell<String> = RefCell::new(load_choice());
     static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
@@ -103,11 +104,6 @@ thread_local! {
 /// The accent color in effect.
 pub fn current() -> Rgb {
     CURRENT.with(Cell::get)
-}
-
-/// The accent as `#rrggbb`, for Pango markup.
-pub fn hex() -> String {
-    current().hex()
 }
 
 fn settings_path() -> Option<std::path::PathBuf> {
@@ -151,9 +147,9 @@ fn system_accent() -> Option<Rgb> {
 
 fn resolve(choice: &str) -> Rgb {
     if choice == "system" {
-        system_accent().unwrap_or(CLASSIC)
+        system_accent().unwrap_or(DEFAULT)
     } else {
-        Rgb::parse(choice).unwrap_or(CLASSIC)
+        Rgb::parse(choice).unwrap_or(DEFAULT)
     }
 }
 
@@ -252,7 +248,7 @@ pub fn brand_menu() -> gtk::MenuButton {
     let system = gtk::CheckButton::with_label("Match desktop");
     system.set_tooltip_text(Some(
         "Use the accent color your desktop shares (GNOME, KDE Plasma, and others \
-         through the settings portal). Falls back to orange when there is none.",
+         through the settings portal). Falls back to the display green when there is none.",
     ));
     content.append(&system);
 
@@ -272,7 +268,7 @@ pub fn brand_menu() -> gtk::MenuButton {
             let area = gtk::DrawingArea::new();
             area.set_content_width(18);
             area.set_content_height(18);
-            let rgb = Rgb::parse(color).unwrap_or(CLASSIC);
+            let rgb = Rgb::parse(color).unwrap_or(DEFAULT);
             area.set_draw_func(move |_, cr, width, height| {
                 let radius = f64::from(width.min(height)) / 2.0;
                 cr.arc(
@@ -323,7 +319,7 @@ pub fn brand_menu() -> gtk::MenuButton {
             status.set_text(&if choice == "system" {
                 match system_accent() {
                     Some(color) => format!("Desktop accent {}", color.hex()),
-                    None => "Your desktop shares no accent color; using orange.".to_owned(),
+                    None => "Your desktop shares no accent color; using green.".to_owned(),
                 }
             } else {
                 choice.clone()
@@ -398,6 +394,8 @@ pub fn brand_menu() -> gtk::MenuButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const CLASSIC: Rgb = Rgb(1.0, 0x7a as f64 / 255.0, 0x1a as f64 / 255.0);
 
     #[test]
     fn parses_and_prints_hex() {

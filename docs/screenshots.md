@@ -3,7 +3,7 @@
 The editor screenshots come from MassiveEQ 1.0 in a headless Arch Linux
 session (sway, PipeWire, WirePlumber, GTK4/libadwaita) driving the real app.
 The headphone measurement, target range, microphone, and impulse response are
-synthetic fixtures, not real measurements. The accent is the default orange,
+synthetic fixtures, not real measurements. The accent is the default green,
 since the headless session shares no desktop accent. The Noctalia and tray views were captured on
 a niri desktop with Noctalia 4.7.7.
 
@@ -49,9 +49,9 @@ placements, and records where each came from.
 
 ![Corrected measurement against a target range, with placements](screenshots/preference-bounds.png)
 
-Against a target range, the stretches where the corrected curve leaves the
-range are shaded magenta and listed above the graph. Four placements of the
-measurement are drawn as a band around their median.
+A target range is drawn as a faint band with dotted edges, and the corrected
+measurement in green. Four placements of the measurement are drawn as a
+spread around their median.
 
 ![FIT BASS TO TARGET applied](screenshots/fit-bass.png)
 
