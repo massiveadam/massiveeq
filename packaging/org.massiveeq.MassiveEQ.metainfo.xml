@@ -2,13 +2,14 @@
 <component type="desktop-application">
   <id>org.massiveeq.MassiveEQ</id>
   <name>MassiveEQ</name>
-  <summary>Beta device-aware equalizer for PipeWire</summary>
+  <summary>Device-aware system equalizer for PipeWire</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <developer id="org.massiveeq"><name>MassiveEQ contributors</name></developer>
   <url type="homepage">https://github.com/massiveadam/massiveeq</url>
   <description>
-    <p>MassiveEQ is beta software providing parametric, graphic, per-ear, and convolution equalization for Arch Linux playback devices.</p>
+    <p>MassiveEQ is a system-wide equalizer for PipeWire. It applies parametric, graphic, per-ear, and convolution equalization to each playback device, and optional EQ, noise reduction, gate, and compression to a microphone.</p>
+    <p>MassiveEQ is an independent project and is not affiliated with Headphones.com or GraphWorks.</p>
   </description>
   <launchable type="desktop-id">org.massiveeq.MassiveEQ.desktop</launchable>
   <provides>
@@ -17,6 +18,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.0" date="2026-11-29" type="stable">
+      <description>
+        <p>First stable release: a microphone Input workspace, a bass fit from measurements, a personal EQ guide, desktop accent colors, volume control in MassiveEQ, measurement averaging and placements, and Equalizer APO-exact filter design.</p>
+      </description>
+    </release>
     <release version="0.3.0-beta.2" date="2026-07-15" type="development">
       <description>
         <p>Beta 2 adds click-to-create graph bands, precise keyboard editing, responsive filter switches, and additional editor safety checks.</p>

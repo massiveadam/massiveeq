@@ -1,8 +1,10 @@
 # AUR publishing
 
 The repository root `PKGBUILD` defines the rolling `massiveeq-git` package.
-MassiveEQ 0.3.0-beta.2 is a public beta. The package description and upstream README
-must retain that designation until the project is declared stable.
+MassiveEQ 1.0 is the first stable release. Releases are tagged `vX.Y.Z`; push a
+release tag together with (or before) the `main` commit it points at, so the
+first AUR version for it is computed from the tag rather than the fallback
+commit count.
 
 ## Automatic updates
 

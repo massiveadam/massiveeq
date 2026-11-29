@@ -1,8 +1,8 @@
 # Maintainer: massiveadam <massiveadam@users.noreply.github.com>
 pkgname=massiveeq-git
-pkgver=0.3.0.beta.2
+pkgver=1.0.0
 pkgrel=1
-pkgdesc='Beta device-aware equalizer for PipeWire and Wayland desktops'
+pkgdesc='Device-aware system equalizer for PipeWire and Wayland desktops'
 arch=('x86_64')
 url='https://github.com/massiveadam/massiveeq'
 license=('MIT')
@@ -22,7 +22,7 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd "$pkgname"
-  local _base_pkgver='0.3.0.beta.2'
+  local _base_pkgver='1.0.0'
   local _described
   _described=$(git describe --long --tags 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g') || true
 
@@ -61,6 +61,7 @@ package() {
   install -Dm644 packaging/massiveeq-input.service "$pkgdir/usr/lib/systemd/user/massiveeq-input.service"
   install -Dm644 packaging/input/input.json "$pkgdir/usr/share/massiveeq/input/input.json"
   install -Dm644 docs/microphone-plugins.md "$pkgdir/usr/share/doc/$pkgname/microphone-plugins.md"
+  install -Dm644 docs/personal-eq.md "$pkgdir/usr/share/doc/$pkgname/personal-eq.md"
   install -Dm644 packaging/massiveeq.service "$pkgdir/usr/lib/systemd/user/massiveeq.service"
   install -Dm644 packaging/massiveeq-tray.service "$pkgdir/usr/lib/systemd/user/massiveeq-tray.service"
   install -Dm644 packaging/org.massiveeq.Service1.service "$pkgdir/usr/share/dbus-1/services/org.massiveeq.Service1.service"

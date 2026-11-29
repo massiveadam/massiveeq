@@ -345,7 +345,7 @@ pub fn curve_at(points: &[CurvePoint], frequency: f64) -> (f64, f64) {
 }
 
 /// The level curves are aligned to: the average over 630 Hz ± one octave,
-/// as GraphWorks normalises, so imported bounds line up the same way.
+/// a common normalisation window, so imported curves line up as published.
 pub fn alignment_level(value: &dyn Fn(f64) -> f64) -> f64 {
     const STEPS: usize = 25;
     (0..STEPS)

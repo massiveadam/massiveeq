@@ -1,98 +1,121 @@
 # MassiveEQ
 
-MassiveEQ is a system-wide playback equalizer for Arch Linux audio sessions.
-It combines a GTK4/libadwaita profile editor with a user-level service that
-places PipeWire smart filters in front of assigned output devices.
+MassiveEQ is a system-wide equalizer for Linux desktops running PipeWire. It
+pairs a GTK4/libadwaita editor with a small user service that puts native DSP
+filters in front of your playback devices and, optionally, behind your
+microphone. Every app you play audio from goes through the profile assigned to
+the output it is playing on, with no per-app setup.
 
-**Recommended installation:** `yay -S massiveeq-git` ·
-[View the AUR package](https://aur.archlinux.org/packages/massiveeq-git)
+**Install:** `yay -S massiveeq-git` ·
+[AUR package](https://aur.archlinux.org/packages/massiveeq-git) ·
+[Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="docs/screenshots/editor-overview.png">
     <img src="docs/screenshots/editor-overview.png" alt="MassiveEQ editor: a headphone measurement, target range, and EQ curve on the graph, with the selected band's panel floating beside its node" width="100%">
   </a>
   <br>
-  <em>The graph is the editor: drag bands, edit the selected one beside its node, and see the corrected measurement against the target.</em>
+  <em>The graph is the editor: drag bands, edit the selected one beside its node, and see the corrected measurement against a target.</em>
 </p>
 
-> [!WARNING]
-> **Beta 2 software:** MassiveEQ is ready for testing, but its audio routing and
-> profile format may still change. Keep an easy way to select the original
-> hardware output while testing it.
+## Contents
 
-## Tested on
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Install](#install)
+- [Supported systems](#supported-systems)
+- [MassiveEQ and other projects](#massiveeq-and-other-projects)
+- Guides: [personal EQ in four steps](docs/personal-eq.md) ·
+  [editing bands](#editing-bands) ·
+  [tone finder](#tuning-by-ear-the-tone-finder) ·
+  [measurements and targets](#measurement-and-target-curves) ·
+  [comparing profiles](#comparing-profiles) ·
+  [text and Equalizer APO compatibility](#text-compatibility) ·
+  [volume](#volume) · [appearance](#appearance) ·
+  [microphone](#microphone-processing) ·
+  [tray, Waybar, and Noctalia](#desktop-integration) ·
+  [diagnostics](#diagnostics)
 
-The current beta has been validated on:
+## Features
 
-- Arch Linux x86_64 with the niri Wayland compositor
-- PipeWire 1.6.8, WirePlumber 0.5.15, GTK 4.22.4, and libadwaita 1.9.2
-- Apple AirPods over Bluetooth A2DP and a built-in analog stereo output
-- Noctalia/Quickshell StatusNotifier tray registration and live menu state
-- Omarchy 4.5 with a Quickshell bar: tray registration, menu export, and cleanup
-- PipeWire hotplug/reconnect, simultaneous outputs, service restart/fail-open,
-  live filter edits, bypass, and device assignment restoration
-- Automated DSP reference tests at 44.1, 48, 96, and 192 kHz
+### Output: playback EQ
 
-It has **not yet been manually validated** on GNOME, KDE Plasma, surround
-outputs, professional multichannel interfaces, or ARM systems. Version
-0.3.0-beta.2 should therefore be treated as a public beta, not a
-production-stable release. Fully updated Arch Linux x86_64 is the supported
-packaging target; partial upgrades and Arch Linux ARM are outside this beta's
-support contract.
+- **Edit on the graph**, like a plugin EQ. Double-click to add a band, drag it
+  for frequency and gain, scroll for Q. The selected band's controls float
+  beside its node and move out of the way of the curves you are tuning.
+- **Low shelf, peak, and high shelf bands**, each per ear (left, both, right)
+  with its own on/off switch. Double-click any readout to type an exact value.
+  Full undo and redo.
+- **Bass, Tilt, and Output knobs.** Bass is a 105 Hz shelf, Tilt is a
+  whole-range slope in dB per octave around 1 kHz, and Output is a trim.
+- **Text view** (`TEXT`, `Ctrl+E`): the same profile as Equalizer APO text,
+  validated as you type.
+- **Profiles per output.** Unlimited saved profiles, assigned automatically
+  to Bluetooth and ALSA devices by stable identifiers, with several outputs
+  running at once.
+- **Safe levels.** Automatic headroom, loudness matching between edits, and a
+  −1 dBFS output limiter keep every profile from clipping.
 
-## Current features
-
-- In-app multi-file measurement imports with separate left/right averages,
-  an ear-balanced merged view, and retained original takes. See the
-  [measurement import workflow](docs/measurement-imports.md).
-**A plugin-style editor**
-
-- The graph is the editor, as in Pro-Q and other audio plugins: double-click
-  to add a band, drag it for frequency and gain, scroll over it for Q
-- Low shelf, peak, and high shelf bands, as on Squiglink, each drawn as its
-  curve shape; the selected band's knobs float beside its node
-- Double-click a frequency, gain, or Q readout to type an exact value. Enter
-  applies it; Escape or clicking elsewhere cancels. Frequency is entered in Hz.
-  Double-clicking the knob itself still resets it.
-- Per-ear bands (left, both, right), on/off per band, and undo/redo
-- **Bass** (a 105 Hz shelf), **Tilt** (a whole-range slope in dB per octave
-  around 1 kHz), and **Output** knobs
-- A synchronized Equalizer APO text view (**TEXT**, `Ctrl+E`) with live
-  validation
-- Resizes down to narrow windows; controls fold into the footer
-
-**Listening and comparing**
+### Listening and comparing
 
 - **TONE GEN**: sweep a sine or band of pink noise through the current EQ and
-  cut or boost what jumps out, by ear; the output level holds while it plays,
-  so each change sounds like exactly that change
-- **A/B**: audition the starting sound against your edit, or level-matched
-  comparison banks of 2–9 profiles plus dry playback
-- Headphone measurement and target (or preference-bounds) curves behind the
-  EQ, with the measurement shown as corrected by the current filters, where it
-  leaves the bounds highlighted, and repeat placements shown as a band
-- Per-output **FILTERS** bypass; the graph dims while you hear unprocessed audio
+  cut or boost what jumps out, by ear. The output level holds while it plays,
+  so each change sounds like exactly that change.
+- **A/B**: hear the starting sound against your edit, or build level-matched
+  comparison banks of 2–9 profiles plus dry playback, switched with
+  `Alt+1`…`Alt+9`.
+- **FILTERS** bypass per output, and an engine switch for true dry audio. The
+  graph dims whenever what you hear is unprocessed.
 
-**Profiles and routing**
+### Measurements and targets
 
-- Squiglink, AutoEQ, and common Equalizer APO text profile import
-- Parametric EQ, GraphicEQ, preamp, includes, and convolution
-- Optional true-stereo (4-channel) and 7.1 virtual-surround (14-channel
-  HeSuVi) convolution for speaker and room simulation on headphones; the
-  graph shows impulse responses smoothed to a sixth of an octave
-- Automatic profile assignment using stable Bluetooth and ALSA identifiers
-- Unlimited saved profiles with per-output assignment or an explicit unassigned state
-- Multiple simultaneous output devices, bypass, headroom, and level analysis
-- A readout of whether playing audio is resampled, and how to avoid it
+- Load a headphone **measurement** and a **target** line or target range
+  behind the EQ, and see the measurement as corrected by your filters.
+- **FIT BASS TO TARGET** adds a few bands that correct the measurement below
+  1 kHz, where it holds from head to head, and leaves the treble for tuning
+  by ear. **Show curves** hides them while you listen. The
+  [personal EQ guide](docs/personal-eq.md) walks through the whole process.
+- Against a range, every stretch where the corrected curve leaves it is
+  shaded and listed with how far out it goes.
+- **Import several measurement takes** at once, average them per ear or merge
+  both ears, and add **placements** (re-seated measurements) drawn as a spread
+  around their median.
+- Record each curve's source and measurement fixture; mismatched fixtures are
+  flagged instead of compared silently.
 
-**Engine**
+### Profiles, imports, and convolution
 
-- Native 32-bit floating-point DSP with allocation-free live processing
-- Eight-millisecond click-safe chain changes without removing the audio endpoint
-- Rate-aware compilation, high-quality IR resampling, and reported latency
-- Wayland-native GTK4 interface and systemd user service
-- Optional StatusNotifier tray controls for Noctalia, Waybar, KDE Plasma, and other compatible bars
-- Optional native Noctalia 4 and 5 quick-controls panels anchored to the bar
+- Imports AutoEQ, Squiglink, REW, and Equalizer APO profiles: parametric EQ,
+  GraphicEQ, preamp, `Include`, and `Convolution`. Filters are designed the way
+  Equalizer APO designs them, so a preset sounds the same.
+- **Impulse responses** (`IR`) with EQ on top, including opt-in true-stereo
+  (4-channel) and HeSuVi 7.1 virtual surround (14-channel) files for speaker
+  and room simulation on headphones.
+
+### Input: microphone processing
+
+- A separate **Input** workspace with its own profiles and power switch.
+- Microphone EQ on the same graph editor (peak, shelves, high and low pass),
+  plus **RNNoise** noise reduction, a **noise gate**, and a **compressor**.
+- Publishes a **MassiveEQ Microphone** source that calling and recording apps
+  can select. Advanced users can load a custom native VST3 or LV2 rack.
+
+### Volume, desktop, and engine
+
+- **Volume in MassiveEQ**: volume keys on an even decibel scale, with the
+  device's volume as a fixed ceiling. **Block volume jumps** stops apps or
+  Bluetooth headphones from suddenly raising the volume.
+- Follows your desktop's accent color (GNOME, KDE Plasma, and others), or
+  one you pick from the MASSIVE/EQ menu.
+- Tray controls for Waybar, Omarchy, KDE Plasma, and other StatusNotifier bars,
+  native Noctalia 4 and 5 panels, and a `massiveeqctl` command for scripts.
+- The header shows the graph sample rate, whether playing audio is resampled
+  (and how to avoid it), and the rough latency MassiveEQ adds.
+- Native 32-bit floating-point DSP in Rust: no allocation or locking on the
+  audio thread, 8 ms click-free crossfades on every change, and automatic
+  rebuilds when the output's sample rate changes.
+- In-app update notice, and services that restart themselves after an
+  upgrade.
 
 ## Screenshots
 
@@ -104,14 +127,30 @@ support contract.
       </a>
     </td>
     <td width="50%">
-      <a href="docs/screenshots/ab-comparison.png">
-        <img src="docs/screenshots/ab-comparison.png" alt="A/B menu with the starting-sound audition and level-matched profile comparison" width="100%">
+      <a href="docs/screenshots/preference-bounds.png">
+        <img src="docs/screenshots/preference-bounds.png" alt="Corrected measurement against a target range, with stretches outside the range shaded and four placements drawn as a spread" width="100%">
       </a>
     </td>
   </tr>
   <tr>
     <td align="center"><em>TONE GEN: tune by ear with a sweep or tone</em></td>
+    <td align="center"><em>Target range, placements, and what falls outside</em></td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <a href="docs/screenshots/ab-comparison.png">
+        <img src="docs/screenshots/ab-comparison.png" alt="A/B menu with the starting-sound audition and level-matched profile comparison" width="100%">
+      </a>
+    </td>
+    <td width="50%">
+      <a href="docs/screenshots/input-workspace.png">
+        <img src="docs/screenshots/input-workspace.png" alt="Input workspace with a microphone EQ curve and voice processing controls" width="100%">
+      </a>
+    </td>
+  </tr>
+  <tr>
     <td align="center"><em>A/B: starting sound and level-matched banks</em></td>
+    <td align="center"><em>Input: microphone EQ and voice processing</em></td>
   </tr>
   <tr>
     <td width="50%">
@@ -131,8 +170,9 @@ support contract.
   </tr>
 </table>
 
-More views, including the text editor, curves, narrow windows, and the
-Noctalia panel, are in the [screenshot gallery](docs/screenshots.md).
+More views, including the bass fit, the text editor, the curves and accent
+menus, narrow windows, and the Noctalia panel, are in the
+[screenshot gallery](docs/screenshots.md).
 
 ## Install
 
@@ -224,96 +264,82 @@ The rolling `massiveeq-git` AUR package follows new upstream commits whenever
 it is rebuilt. Maintainer automation for safely synchronizing packaging changes
 is documented in [`packaging/aur/README.md`](packaging/aur/README.md).
 
-The tray companion shows the active profile for each output, switches or
-unassigns profiles, controls the per-output Filters switch and master engine,
-and opens the full editor. It is a separate process, so stopping it never
-changes audio routing.
+## Supported systems
 
-## Waybar and Omarchy quick controls
+MassiveEQ targets fully updated **Arch Linux x86_64** with PipeWire 1.4 or
+newer and WirePlumber 0.5 or newer. Partial upgrades and Arch Linux ARM are not
+supported. Version 1.0 has been tested on:
 
-Enable the packaged companion once with
-`systemctl --user enable --now massiveeq-tray.service`. It appears in Waybar's
-standard tray, including Omarchy's tray drawer. Click the icon to switch
-profiles, toggle Filters or the engine, and open the editor for settings.
-No custom module or menu script is needed. The
-[Waybar and Omarchy guide](docs/waybar-omarchy.md) covers tray setup, keeping
-the icon visible, and troubleshooting. A tray configuration example is
-installed at `/usr/share/massiveeq/waybar/tray.jsonc`.
+- Arch Linux x86_64 with the niri Wayland compositor, and Omarchy 4.5
+- PipeWire 1.6.8, WirePlumber 0.5.15, GTK 4.22.4, and libadwaita 1.9.2
+- Apple AirPods over Bluetooth A2DP and built-in analog stereo output
+- Noctalia 4.7 and Quickshell StatusNotifier tray registration, and the
+  Omarchy Quickshell bar
+- Hotplug and reconnect, several outputs at once, service restart, live
+  filter edits, bypass, and assignment restoration
+- Automated DSP reference tests at 44.1, 48, 96, and 192 kHz, including a
+  match with Equalizer APO's filter design within 0.0002 dB
 
-## Microphone DSP and native Linux plugins
-
-Use the **Input** view for microphone EQ, RNNoise, gate, and compressor controls.
-It has its own profiles and power switch, independent of **Output** processing.
-Changes apply to a **MassiveEQ Microphone** source that calling and recording
-apps can select. Normal setup stays inside MassiveEQ; **Advanced plugins**
-accepts a custom native Linux VST3 or LV2 rack when needed.
-
-The Input page guides installation of the optional Carla host and effects.
-See the [microphone setup guide](docs/microphone-plugins.md).
-
-## Noctalia quick controls
-
-Noctalia 4.7.x and Noctalia 5 can use an optional native MassiveEQ widget
-instead of the generic tray icon. It opens a themed, bar-anchored panel with the
-master Engine switch, the currently routed output, profile assignment,
-per-output Filters, active comparison candidates, and compact frequency, gain,
-and Q controls for the active parametric profile. Advanced profile editing
-remains in the full application.
-
-The two Noctalia generations have different plugin systems. After installing
-the Arch package, use the matching adapter.
-
-For Noctalia 5:
-
-```sh
-mkdir -p ~/.local/share/noctalia/plugins/massiveeq
-cp -a /usr/share/massiveeq/noctalia-v5/massiveeq/. ~/.local/share/noctalia/plugins/massiveeq/
-noctalia msg plugins enable massiveeq/massiveeq
-```
-
-Add **MassiveEQ** to the bar in Noctalia settings. The v5 panel uses native
-host placement, scaling, click-away dismissal, Escape handling, and monitor/bar
-orientation behavior. It displays one connected playback output at a time; if
-several are connected, the selector defaults to WirePlumber's current playback
-sink and keeps the others available without rendering duplicate cards.
-
-For Noctalia 4.7.x:
-
-```sh
-mkdir -p ~/.config/noctalia/plugins/massiveeq
-cp -a /usr/share/massiveeq/noctalia-v4/massiveeq/. ~/.config/noctalia/plugins/massiveeq/
-```
-
-Restart Noctalia, enable **MassiveEQ** under **Settings → Plugins**, and add its
-widget to the bar. Once it is working, avoid duplicate icons by disabling only
-the generic tray companion:
-
-```sh
-systemctl --user disable --now massiveeq-tray.service
-```
-
-The audio engine remains in `massiveeq.service` and is not stopped by this
-command. Installation, version selection, complete control behavior, updates,
-and troubleshooting are covered in the
-[`Noctalia widget guide`](docs/noctalia-widget.md), with concise adapter notes
-in the [`Noctalia 5 README`](packaging/noctalia-v5/massiveeq/README.md) and
-[`Noctalia 4 README`](packaging/noctalia-v4/massiveeq/README.md). See the
-[`screenshot gallery`](docs/screenshots.md) for the widget and full editor.
-
-The desktop-neutral `massiveeqctl` helper used by the widget is also available
-for scripts and other bars. Run `massiveeqctl status` for a versioned JSON
-snapshot or `massiveeqctl status --watch` for line-delimited live updates.
+GNOME, KDE Plasma, surround and professional multichannel interfaces, and ARM
+systems have not been tested by hand yet. They are expected to work wherever
+PipeWire does; please [open an issue](https://github.com/massiveadam/massiveeq/issues)
+with what you find. MassiveEQ never intercepts an output that has no profile
+assigned, so the original device is always one click away.
 
 Profiles live in `~/.local/share/massiveeq/profiles/`; assignments and manual
-trims live in `~/.config/massiveeq/state.json`. Unassigned and unsupported
-multichannel devices are never intercepted.
+trims live in `~/.config/massiveeq/state.json`; microphone profiles live in
+`~/.config/massiveeq/input.json`. From 1.0 on, later versions keep reading
+these files, migrating them where needed.
+
+## MassiveEQ and other projects
+
+MassiveEQ is an independent, personal open-source project. It is **not
+affiliated with, endorsed by, or derived from** Headphones.com, GraphWorks, or
+GraphWorks EQ, and it is not a port or clone of any of them. If you are
+looking for Headphones.com's own equalizer for Windows or macOS, that is
+[GraphWorks EQ](https://graph.headphones.com/eq), which is a separate product.
+
+What sets MassiveEQ apart is where it lives: it is a Linux system service that
+sits in the PipeWire graph in front of each output device (and behind your
+microphone), so it equalizes everything the desktop plays. It has no
+measurement database, account, or website, and it does not download, scrape,
+or import anything from GraphWorks or any other online database.
+
+MassiveEQ contains no code, data, or artwork from Headphones.com or
+GraphWorks, and bundles no third-party measurements, targets, or ranges. You
+load curves and profiles from your own files: your own
+measurements, AutoEQ results, or data you otherwise have the rights to use.
+Please respect each source's terms; for example, GraphWorks' terms do not
+allow its measurement data to be copied into other graphing tools.
+
+Credit where it is due:
+
+- How MassiveEQ judges a corrected curve against a range rather than a single
+  line was informed by
+  [Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like),
+  which found that listeners rated several quite different responses nearly
+  as highly as the Harman target.
+- The [personal EQ guide](docs/personal-eq.md) follows the order Golden Sound
+  demonstrates in [Headphones.com's EQ tutorial](https://www.youtube.com/watch?v=zZjmd0we3hE):
+  bass from the measurement, treble by ear, then tilt and taste.
+- Filter design follows [Equalizer APO](https://sourceforge.net/projects/equalizerapo/)
+  so existing presets sound the same, and its profile text format is supported
+  for compatibility.
+- Imports read the text exported by [AutoEQ](https://github.com/jaakkopasanen/AutoEq),
+  Squiglink, and [Room EQ Wizard](https://www.roomeqwizard.com/); multichannel
+  impulse responses use [HeSuVi](https://sourceforge.net/projects/hesuvi/)'s
+  channel order.
+
+GraphWorks, GraphWorks EQ, and other product names are trademarks of their
+respective owners and are mentioned only to describe compatibility and
+credit.
 
 ## Editing bands
 
 The graph is the editor, as in plugin EQs. Double-click empty space to add a
 band and drag a band's node to set its frequency and gain; scroll over it to
 change Q. A single click on empty space closes the band panel. The selected band opens a panel beside its node: the filter type,
-drawn as its curve shape (low shelf, peak, or high shelf, as on Squiglink),
+drawn as its curve shape (low shelf, peak, or high shelf),
 left/both/right ears, frequency, gain, and Q knobs, an on/off switch, and
 delete. Knobs follow the mouse vertically (Shift is finer), take the mouse
 wheel, and reset on double-click; the panel holds still while you work in it.
@@ -373,20 +399,29 @@ research that informed them.
 behind the EQ for the open profile. Files are plain text or CSV with one
 `frequency, dB` pair per line, as exported by AutoEQ, Squiglink, and REW;
 headers and comments are skipped. A target with exactly three numbers per
-line (`frequency, low, high`) is drawn as a range, such as preference
-bounds. Curves are aligned to 0 dB at 630 Hz ± one octave, as
-[GraphWorks](https://graph.headphones.com) aligns them, so bounds and
-measurements from there line up the same way. The measurement is drawn twice:
+line (`frequency, low, high`) is drawn as a target range. Curves are aligned
+to 0 dB over 630 Hz ± one octave, a common normalisation window, so curves
+line up the way they were published. The measurement is drawn twice:
 as measured, and with the profile's current EQ applied (per ear when the ears
 differ).
 
-Against a range, the corrected curve is judged by where it leaves the bounds,
+Against a range, the corrected curve is judged by where it leaves the range,
 not by its distance from a single line. Each stretch outside is shaded in
 magenta and listed above the graph with how far out it goes, for example
-`2.1k–3.4k +2.3`. Anything inside the bounds is a defensible tuning; following
-[Headphones.com's re-analysis of Harman's research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like),
-listeners in the dominant group rated several quite different responses nearly
-as highly as the Harman target.
+`2.1k–3.4k +2.3`. Anything inside the range is a defensible tuning. This
+approach was informed by
+[Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like);
+see [MassiveEQ and other projects](#massiveeq-and-other-projects).
+
+**FIT BASS TO TARGET** adds up to four bands (a low shelf and peaks) that
+bring the measurement, with the current EQ, to the target below 1 kHz, or to
+the middle of a range. Bass is consistent between heads once a headphone
+seals, so the measurement is a reliable guide there; above 1 kHz the fit
+changes nothing, and the treble is better tuned by ear with **TONE GEN**. The
+bands are ordinary bands, and **Undo** removes them in one step. **Show
+curves** hides the measurement and target, so they don't sway your ears while
+you tune. See the [personal EQ guide](docs/personal-eq.md) for the full
+workflow.
 
 **Add placement** adds more measurements of the same headphone, taken after
 putting it on again. The graph then shows the median with bands holding the
@@ -397,10 +432,10 @@ measurement clears its placements.
 Curve details record where each curve came from. The fixture is chosen from a
 list (B&K 5128, GRAS 43AG/45CA with the KB50xx pinna, B&K 4128, the IEC 711
 coupler) or typed in, and fixtures are recognised however they were written.
-Targets and bounds are made for one fixture's ears, so a measurement from
-another fixture, say a 711 coupler against 5128 bounds, is flagged rather than
-quietly compared. MassiveEQ does not bundle third-party targets or bounds;
-import the ones you have rights to use.
+Targets and ranges are made for one fixture's ears, so a measurement from
+another fixture, say a 711 coupler against a 5128 range, is flagged rather than
+quietly compared. MassiveEQ does not bundle third-party targets, ranges, or
+measurements; import the ones you have rights to use.
 
 Curves are saved with the profile in its `curves/` folder; they are not part
 of exported profile text.
@@ -536,6 +571,96 @@ Volume-key presses still go through. It watches the volume that is in charge:
 the device's, and MassiveEQ's sink when Volume in MassiveEQ is on. The menu shows
 the last jump it blocked. Dragging a slider moves in small steps and passes;
 clicking a slider far above the current volume counts as a jump.
+
+## Appearance
+
+Click the **MASSIVE/EQ** wordmark in the header to choose the accent color.
+**Match desktop** (the default) uses the accent your desktop shares through
+the settings portal, as GNOME and KDE Plasma do, and falls back to the
+original orange when it shares none. Pick a preset or **Custom…** to choose
+your own. The choice is stored in `~/.config/massiveeq/appearance.json`.
+
+## Microphone processing
+
+Use the **Input** view for microphone EQ, RNNoise, gate, and compressor controls.
+It has its own profiles and power switch, independent of **Output** processing.
+Changes apply to a **MassiveEQ Microphone** source that calling and recording
+apps can select. Normal setup stays inside MassiveEQ; **Advanced plugins**
+accepts a custom native Linux VST3 or LV2 rack when needed.
+
+The Input page guides installation of the optional Carla host and effects.
+See the [microphone setup guide](docs/microphone-plugins.md).
+
+## Desktop integration
+
+The tray companion shows the active profile for each output, switches or
+unassigns profiles, controls the per-output Filters switch and master engine,
+and opens the full editor. It is a separate process, so stopping it never
+changes audio routing.
+
+### Waybar and Omarchy quick controls
+
+Enable the packaged companion once with
+`systemctl --user enable --now massiveeq-tray.service`. It appears in Waybar's
+standard tray, including Omarchy's tray drawer. Click the icon to switch
+profiles, toggle Filters or the engine, and open the editor for settings.
+No custom module or menu script is needed. The
+[Waybar and Omarchy guide](docs/waybar-omarchy.md) covers tray setup, keeping
+the icon visible, and troubleshooting. A tray configuration example is
+installed at `/usr/share/massiveeq/waybar/tray.jsonc`.
+
+### Noctalia quick controls
+
+Noctalia 4.7.x and Noctalia 5 can use an optional native MassiveEQ widget
+instead of the generic tray icon. It opens a themed, bar-anchored panel with the
+master Engine switch, the currently routed output, profile assignment,
+per-output Filters, active comparison candidates, and compact frequency, gain,
+and Q controls for the active parametric profile. Advanced profile editing
+remains in the full application.
+
+The two Noctalia generations have different plugin systems. After installing
+the Arch package, use the matching adapter.
+
+For Noctalia 5:
+
+```sh
+mkdir -p ~/.local/share/noctalia/plugins/massiveeq
+cp -a /usr/share/massiveeq/noctalia-v5/massiveeq/. ~/.local/share/noctalia/plugins/massiveeq/
+noctalia msg plugins enable massiveeq/massiveeq
+```
+
+Add **MassiveEQ** to the bar in Noctalia settings. The v5 panel uses native
+host placement, scaling, click-away dismissal, Escape handling, and monitor/bar
+orientation behavior. It displays one connected playback output at a time; if
+several are connected, the selector defaults to WirePlumber's current playback
+sink and keeps the others available without rendering duplicate cards.
+
+For Noctalia 4.7.x:
+
+```sh
+mkdir -p ~/.config/noctalia/plugins/massiveeq
+cp -a /usr/share/massiveeq/noctalia-v4/massiveeq/. ~/.config/noctalia/plugins/massiveeq/
+```
+
+Restart Noctalia, enable **MassiveEQ** under **Settings → Plugins**, and add its
+widget to the bar. Once it is working, avoid duplicate icons by disabling only
+the generic tray companion:
+
+```sh
+systemctl --user disable --now massiveeq-tray.service
+```
+
+The audio engine remains in `massiveeq.service` and is not stopped by this
+command. Installation, version selection, complete control behavior, updates,
+and troubleshooting are covered in the
+[`Noctalia widget guide`](docs/noctalia-widget.md), with concise adapter notes
+in the [`Noctalia 5 README`](packaging/noctalia-v5/massiveeq/README.md) and
+[`Noctalia 4 README`](packaging/noctalia-v4/massiveeq/README.md). See the
+[`screenshot gallery`](docs/screenshots.md) for the widget and full editor.
+
+The desktop-neutral `massiveeqctl` helper used by the widget is also available
+for scripts and other bars. Run `massiveeqctl status` for a versioned JSON
+snapshot or `massiveeqctl status --watch` for line-delimited live updates.
 
 ## Diagnostics
 

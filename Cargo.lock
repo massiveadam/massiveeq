@@ -957,7 +957,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "massiveeq"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "gtk4",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-core"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "dirs",
  "regex",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-dsp"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "fft-convolver",
  "massiveeq-core",
@@ -997,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-tray"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "ksni",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeqctl"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeqd"
-version = "0.3.0-beta.2"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bytemuck",

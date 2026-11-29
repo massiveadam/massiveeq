@@ -1,3 +1,4 @@
+mod accent;
 mod band_panel;
 mod client;
 mod editing;
@@ -186,6 +187,7 @@ fn build_ui(app: &adw::Application) {
     }
     install_css();
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    accent::install();
     let client = match Client::connect() {
         Ok(client) => client,
         Err(error) => {
@@ -281,8 +283,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.add_css_class("instrument-root");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let brand = gtk::Label::new(Some("MASSIVE/EQ"));
-    brand.add_css_class("brand");
+    let brand = accent::brand_menu();
     header.pack_start(&brand);
     // Primary navigation comes before profile/history controls so it cannot
     // be clipped behind the output selector when the header gets crowded.
@@ -1195,6 +1196,15 @@ fn build_ui(app: &adw::Application) {
         &trim,
     );
     wire_curves(&window, &model, &curves_ui, &graph, &status);
+    wire_bass_fit(
+        &model,
+        &curves_ui,
+        &filter_list,
+        &text_view,
+        &analysis_label,
+        &graph,
+        &status,
+    );
     wire_tone(
         &window,
         &model,
@@ -2708,14 +2718,9 @@ fn show_curve_details(
     content.append(&note);
     let link = gtk::LinkButton::with_label(
         "https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like",
-        "Headphones.com research and context",
+        "Research on listener preferences (Headphones.com)",
     );
     content.append(&link);
-    let graphworks = gtk::LinkButton::with_label(
-        "https://graph.headphones.com",
-        "GraphWorks measurements and preference bounds",
-    );
-    content.append(&graphworks);
     let error = gtk::Label::new(None);
     error.set_wrap(true);
     error.set_xalign(0.0);
@@ -2832,6 +2837,8 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
                 && count < massiveeq_core::MAX_PLACEMENTS,
         );
         ui.clear_placements.set_visible(count > 0);
+        ui.fit_bass
+            .set_sensitive(curves.measurement.is_some() && curves.target.is_some());
         ui.clear_placements.set_label(&format!(
             "CLEAR {count} PLACEMENT{}",
             if count == 1 { "" } else { "S" }
@@ -2861,6 +2868,10 @@ struct CurvesUi {
     clear_target: gtk::Button,
     measurement_details: gtk::Button,
     target_details: gtk::Button,
+    /// Fit bands below 1 kHz from the measurement to the target.
+    fit_bass: gtk::Button,
+    /// Show or hide the curves, as for tuning by ear.
+    show_curves: gtk::CheckButton,
 }
 
 fn build_curves_menu() -> Rc<CurvesUi> {
@@ -2876,7 +2887,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     content.set_margin_start(8);
     content.set_margin_end(8);
     let note = gtk::Label::new(Some(
-        "Frequency and dB per line, as AutoEQ, Squiglink,\nand REW export. Three columns make a range,\nsuch as preference bounds. Curves align at\n630 Hz ± 1 octave, as on GraphWorks.",
+        "Frequency and dB per line, as AutoEQ, Squiglink,\nand REW export. Three columns (Hz, low, high)\nmake a target range. Curves align at\n630 Hz ± 1 octave.",
     ));
     note.set_xalign(0.0);
     note.add_css_class("level-code");
@@ -2898,8 +2909,21 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     let clear_target = button("CLEAR TARGET");
     let clear_placements = button("CLEAR PLACEMENTS");
     clear_placements.set_visible(false);
+    let fit_bass = button("FIT BASS TO TARGET");
+    fit_bass.set_sensitive(false);
+    fit_bass.set_tooltip_text(Some(
+        "Add a few bands that bring the measurement to the target (or the middle of \
+         the range) below 1 kHz. Bass is consistent from head to head, so a \
+         measurement is a good guide there; tune the treble by ear with TONE GEN.",
+    ));
     let measurement_details = button("Measurement details…");
     let target_details = button("Target details…");
+    let show_curves = gtk::CheckButton::with_label("Show curves");
+    show_curves.set_active(true);
+    show_curves.set_tooltip_text(Some(
+        "Hide the measurement and target to tune by ear without them",
+    ));
+    content.append(&show_curves);
     let popover = gtk::Popover::new();
     popover.set_child(Some(&content));
     menu.set_popover(Some(&popover));
@@ -2913,7 +2937,112 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         clear_target,
         measurement_details,
         target_details,
+        fit_bass,
+        show_curves,
     })
+}
+
+/// FIT BASS TO TARGET and Show curves in the curves menu.
+fn wire_bass_fit(
+    model: &Rc<Model>,
+    ui: &Rc<CurvesUi>,
+    filter_list: &gtk::FlowBox,
+    text_view: &gtk::TextView,
+    analysis_label: &gtk::Label,
+    graph: &gtk::DrawingArea,
+    status: &gtk::Label,
+) {
+    ui.show_curves.connect_toggled({
+        let model = model.clone();
+        let graph = graph.clone();
+        move |button| {
+            model.overlay.borrow_mut().hidden = !button.is_active();
+            graph.queue_draw();
+        }
+    });
+    ui.fit_bass.connect_clicked({
+        let model = model.clone();
+        let menu = ui.menu.clone();
+        let filter_list = filter_list.clone();
+        let buffer = text_view.buffer();
+        let analysis_label = analysis_label.clone();
+        let graph = graph.clone();
+        let status = status.clone();
+        move |_| {
+            menu.popdown();
+            let (measurement, target) = {
+                let overlay = model.overlay.borrow();
+                match (overlay.measurement.clone(), overlay.target.clone()) {
+                    (Some(measurement), Some(target)) => (measurement, target),
+                    _ => return,
+                }
+            };
+            let changed = {
+                let mut document = model.document.borrow_mut();
+                let Some(document) = document.as_mut() else {
+                    return;
+                };
+                let current = preview_analysis(&model, document);
+                let existing = |f: f64| {
+                    (graph::eq_at(&current.left.response, f)
+                        + graph::eq_at(&current.right.response, f))
+                        / 2.0
+                };
+                const CUTOFF_HZ: f64 = 1_000.0;
+                let fit =
+                    massiveeq_core::fit::fit_below(&measurement, &target, &existing, CUTOFF_HZ, 4);
+                let room = MAX_FILTERS_PER_CHANNEL.saturating_sub(
+                    document
+                        .filters
+                        .iter()
+                        .filter(|f| f.channels != ChannelSelection::Right)
+                        .count()
+                        .max(
+                            document
+                                .filters
+                                .iter()
+                                .filter(|f| f.channels != ChannelSelection::Left)
+                                .count(),
+                        ),
+                );
+                if fit.filters.is_empty() || room < fit.filters.len() {
+                    Err(fit)
+                } else {
+                    document.graphic_eqs.clear();
+                    document.filters.extend(fit.filters.iter().cloned());
+                    Ok((
+                        fit,
+                        serialize_profile(document),
+                        document.clone(),
+                        preview_analysis(&model, document),
+                    ))
+                }
+            };
+            match changed {
+                Ok((fit, text, snapshot, preview)) => {
+                    model.selected_filter.set(None);
+                    set_editor_text(&model, &buffer, &text);
+                    rebuild_filter_list(&filter_list, &snapshot, &model, &buffer, &graph);
+                    set_analysis_label(&analysis_label, &preview);
+                    *model.analysis.borrow_mut() = Some(preview);
+                    graph.queue_draw();
+                    status.set_text(&format!(
+                        "Added {} band{} below 1 kHz: {:.1} dB from the target, was {:.1} dB. \
+                         Now tune the treble by ear with TONE GEN.",
+                        fit.filters.len(),
+                        if fit.filters.len() == 1 { "" } else { "s" },
+                        fit.rms_after_db,
+                        fit.rms_before_db,
+                    ));
+                }
+                Err(fit) if fit.filters.is_empty() => status.set_text(&format!(
+                    "The bass is already within {:.1} dB of the target; nothing to add",
+                    fit.rms_before_db
+                )),
+                Err(_) => status.set_text("This profile has no room for more bands"),
+            }
+        }
+    });
 }
 
 fn wire_curves(
@@ -6092,10 +6221,6 @@ fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
         r#"
-        @define-color accent_bg_color #ff7a1a;
-        @define-color accent_color #ff8c33;
-        @define-color accent_fg_color #1a0d03;
-
         window,
         .instrument-root {
             background-color: #0b0b0c;
@@ -6135,6 +6260,30 @@ fn install_css() {
             margin: 0 10px 0 4px;
         }
 
+        .brand-menu > button {
+            background: none;
+            box-shadow: none;
+            min-height: 0;
+            padding: 4px 0;
+        }
+
+        .brand-menu > button:hover .brand {
+            color: @accent_color;
+        }
+
+        .accent-swatch {
+            border-radius: 999px;
+            min-width: 0;
+            min-height: 0;
+            padding: 5px;
+            background: none;
+            box-shadow: none;
+        }
+
+        .accent-swatch:checked {
+            box-shadow: inset 0 0 0 2px #ecebe6;
+        }
+
         .header-status {
             color: #8b8b90;
             font-size: 11px;
@@ -6162,7 +6311,7 @@ fn install_css() {
         }
 
         .preset.live .preset-menu > button {
-            color: #ff8c33;
+            color: @accent_color;
         }
 
         button.bar-icon {
@@ -6217,8 +6366,8 @@ fn install_css() {
         }
 
         button.assign-button.primary {
-            background-color: #ff7a1a;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            color: @accent_fg_color;
         }
 
         button.power {
@@ -6234,15 +6383,15 @@ fn install_css() {
         }
 
         button.power:checked {
-            background-color: #ff7a1a;
+            background-color: @accent_bg_color;
             color: #fff;
         }
 
         .update-button {
             background-color: transparent;
-            border: 1px solid rgba(255, 122, 26, 0.6);
+            border: 1px solid alpha(@accent_bg_color, 0.6);
             border-radius: 10px;
-            color: #ff8c33;
+            color: @accent_color;
             font-family: monospace;
             font-size: 9px;
             font-weight: 800;
@@ -6263,7 +6412,7 @@ fn install_css() {
         }
 
         entry.preset-name:focus-within {
-            border-bottom-color: #ff7a1a;
+            border-bottom-color: @accent_bg_color;
             box-shadow: none;
         }
 
@@ -6297,7 +6446,7 @@ fn install_css() {
         }
 
         list.profile-bank > row.playing .subtitle {
-            color: #ff8c33;
+            color: @accent_color;
             opacity: 1;
         }
 
@@ -6390,8 +6539,8 @@ fn install_css() {
         }
 
         button.band-power:checked {
-            background-color: #ff7a1a;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            color: @accent_fg_color;
         }
 
         button.band-remove:hover {
@@ -6433,7 +6582,7 @@ fn install_css() {
         }
 
         paned.footer-split > separator:hover {
-            background-color: #ff7a1a;
+            background-color: @accent_bg_color;
         }
 
         button.footer-toggle,
@@ -6460,7 +6609,7 @@ fn install_css() {
         }
 
         menubutton.volume-on > button {
-            color: #ff7a1a;
+            color: @accent_bg_color;
         }
 
         .listen-group button {
@@ -6478,8 +6627,8 @@ fn install_css() {
         }
 
         button.footer-toggle:checked {
-            background-color: #ff7a1a;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            color: @accent_fg_color;
         }
 
         .band-chips,
@@ -6563,7 +6712,7 @@ fn install_css() {
 
         button.footer-flat:checked,
         .footer-menu.on > button {
-            color: #ff8c33;
+            color: @accent_color;
         }
 
         .text-page {
@@ -6617,22 +6766,22 @@ fn install_css() {
         }
 
         .comparison-candidate:checked {
-            background-color: rgba(255, 122, 26, 0.10);
-            border-color: rgba(255, 122, 26, 0.72);
+            background-color: alpha(@accent_bg_color, 0.10);
+            border-color: alpha(@accent_bg_color, 0.72);
         }
 
         .comparison-listen.active {
-            background-color: #ff7a1a;
-            border-color: #ff8c33;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            border-color: @accent_color;
+            color: @accent_fg_color;
         }
 
         .comparison-listen.active .comparison-mark {
-            color: #1a0d03;
+            color: @accent_fg_color;
         }
 
         .comparison-mark {
-            color: #ff8c33;
+            color: @accent_color;
             font-family: monospace;
             font-size: 9px;
             font-weight: 700;
@@ -6651,8 +6800,8 @@ fn install_css() {
         entry:focus,
         spinbutton:focus-within,
         dropdown > button:focus {
-            border-color: #ff7a1a;
-            box-shadow: 0 0 0 1px rgba(255, 122, 26, 0.4);
+            border-color: @accent_bg_color;
+            box-shadow: 0 0 0 1px alpha(@accent_bg_color, 0.4);
         }
 
         button {
@@ -6660,9 +6809,9 @@ fn install_css() {
         }
 
         button.suggested-action {
-            background-color: #ff7a1a;
-            border-color: #ff8c33;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            border-color: @accent_color;
+            color: @accent_fg_color;
             font-family: monospace;
             font-weight: 700;
         }
@@ -6674,7 +6823,7 @@ fn install_css() {
         }
 
         switch:checked {
-            background-color: #ff7a1a;
+            background-color: @accent_bg_color;
         }
 
         separator {
@@ -6702,8 +6851,8 @@ fn install_css() {
         }
 
         .tone-play:checked {
-            background-color: #ff7a1a;
-            color: #1a0d03;
+            background-color: @accent_bg_color;
+            color: @accent_fg_color;
         }
 
         .tone-readout {
@@ -6767,7 +6916,7 @@ fn install_css() {
         }
 
         scale highlight {
-            background-color: #ff7a1a;
+            background-color: @accent_bg_color;
             border-radius: 3px;
         }
 
@@ -6883,8 +7032,6 @@ thread_local! {
     static LEVEL_HELD: Cell<bool> = const { Cell::new(false) };
 }
 
-const ACCENT: &str = "#ff7a1a";
-
 /// A signed decibel value with a typographic minus.
 fn signed_db(value: f64, digits: usize) -> String {
     format!("{value:+.digits$}").replace('-', "−")
@@ -6893,7 +7040,8 @@ fn signed_db(value: f64, digits: usize) -> String {
 fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
     let left_preamp = analysis.left.preamp_db + analysis.effective_gain_db;
     let right_preamp = analysis.right.preamp_db + analysis.effective_gain_db;
-    let value = |text: String| format!("<span foreground='{ACCENT}'>{text}</span>");
+    let color = accent::hex();
+    let value = |text: String| format!("<span foreground='{color}'>{text}</span>");
     let preamp = if (left_preamp - right_preamp).abs() < 0.01 {
         value(signed_db(left_preamp, 2))
     } else {
@@ -6935,7 +7083,8 @@ fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
 /// engine's rate and rough added DSP latency.
 fn header_markup(status: &serde_json::Value, model: &Model) -> String {
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
-    let accent = |text: &str| format!("<span foreground='{ACCENT}'>{}</span>", escape(text));
+    let color = accent::hex();
+    let accent = |text: &str| format!("<span foreground='{color}'>{}</span>", escape(text));
     let devices = model.devices.borrow();
     let comparisons = model.comparisons.borrow();
     let default_device = devices
@@ -7001,7 +7150,8 @@ fn update_compact_output_latency(label: &gtk::Label, status: &serde_json::Value,
     };
     let rough = gtk::glib::markup_escape_text(&format_rough_latency_ms(latency.added_ms, false));
     label.set_markup(&format!(
-        "OUT DSP <span foreground='{ACCENT}'>{rough}</span>"
+        "OUT DSP <span foreground='{}'>{rough}</span>",
+        accent::hex()
     ));
     label.set_visible(true);
 }

@@ -1,9 +1,36 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-11-29
+
+First stable release. Profiles, assignments, and microphone settings stored by
+1.0 will keep loading in later versions. Tested on Arch Linux x86_64 with niri
+and Omarchy, PipeWire 1.6.8, and WirePlumber 0.5.15; see the README's
+Supported systems for details.
+
+MassiveEQ is an independent project and is not affiliated with Headphones.com,
+GraphWorks, or GraphWorks EQ. The README's "MassiveEQ and other projects"
+section explains what it does and does not use.
 
 ### Added
 
+- Input workspace for microphones, independent of playback: its own
+  profiles and power switch, EQ on the same graph editor (peak, shelves, high
+  and low pass, up to 16 bands), RNNoise noise reduction, a noise gate, and a
+  compressor, published as a **MassiveEQ Microphone** source. An optional
+  native VST3 or LV2 rack can replace the built-in chain.
+- FIT BASS TO TARGET (Curves): add up to four bands that bring the measurement
+  to the target, or the middle of a range, below 1 kHz, leaving the treble for
+  tuning by ear. One undo step removes them.
+- Show curves (Curves): hide the measurement and target while tuning by ear.
+- A personal EQ guide (`docs/personal-eq.md`): bass from the measurement,
+  treble by ear with TONE GEN, overall balance with Tilt, then taste.
+- Accent color: follow the desktop's accent (GNOME, KDE Plasma, and others
+  through the settings portal), or pick a preset or custom color from the
+  MASSIVE/EQ wordmark. Falls back to the original orange.
+- Show the rough latency MassiveEQ adds, separately for Output and Input.
+- Double-click a knob's readout to type an exact value.
+- The tray icon opens quick controls on click; a Waybar tray example is
+  packaged.
 - Volume in MassiveEQ (footer → VOLUME, per output): the volume keys set
   MassiveEQ's volume on an even decibel scale, 0.5 dB per 1%, while the
   device keeps its own volume as the ceiling. The level survives restarts, and
@@ -16,8 +43,7 @@
   average takes per ear, or merge both ears with equal weight. Preview and
   revise ear assignments, remove takes, and optionally match levels before
   applying. Original takes remain stored for later changes.
-- Show where the corrected measurement leaves a target range (preference
-  bounds): each stretch outside is shaded and listed with how far out it goes.
+- Show where the corrected measurement leaves a target range: each stretch outside is shaded and listed with how far out it goes.
 - Add placements: more measurements of the same headphone after putting it on
   again, drawn as a median with 50% and 90% bands; the median is corrected.
 - Choose the measurement fixture from a list (B&K 5128, GRAS KB50xx, B&K 4128,
@@ -25,91 +51,6 @@
   from another fixture than its target or bounds is named in the note.
 - Drag the line above the footer to make it taller and see more rows of
   band chips; drag it back down to return the room to the graph.
-
-### Changed
-
-- Filters read the way Equalizer APO reads them, so a preset sounds the same.
-  `BW Oct` is a digital bandwidth, designed at each sample rate (it was turned
-  into one Q, which made bands above about 5 kHz up to 1.6 dB narrower).
-  `LS`/`HS` with a Q or a slope (`LS 6dB`, `HS 12dB`) take Fc as the corner
-  rather than the centre, a shelf with neither has APO's slope of 0.9, a
-  slope after the type (`LSC 12dB`) sets it, and shelves ignore `BW`. A notch
-  without a Q has APO's Q of 30 (it was 0.71, a 32 dB difference at Fc).
-  Room EQ Wizard's `Modal` filters load as peaking filters, and `Fc 1.500 Hz`
-  is 1500 Hz, as REW writes it. Measured through the service, a nine-band
-  preset now matches APO within 0.0002 dB at 44.1, 48 and 96 kHz.
-- The graph, headroom and level match hold a GraphicEQ's end gains outside
-  its points, as the audio and Equalizer APO do; they used 0 dB there.
-- Profile text keeps every value to six decimals instead of rounding gains
-  and frequencies to 0.01 and Q to 0.0001, so saving never changes the sound.
-- Tone generator: pink noise no longer clips. It used to hit the −12 dBFS
-  limit on about one sample in six at full level; noise now stops at
-  −22 dBFS, where its peaks reach the same limit cleanly, and the level
-  slider follows when Pink noise is picked.
-- Tone generator: the Octave and ⅓ octave noise bands are now that wide.
-  They were about 0.65 and 0.21 octaves.
-- Tone generator: the service runs the sweep itself, so it glides at an even
-  rate instead of stepping every 25 ms and stalling while the editor is
-  busy. Moving the frequency by hand also glides instead of jumping.
-- Tone generator: while the level is held for the tone, a −1 dBFS safety
-  limiter guards the output, so music or a notification playing alongside
-  cannot clip. The tone itself always stays below it and is never touched.
-- Tone generator: the tone has its own connection in the editor and its own
-  lock in the service, so moving it never waits behind a profile preview
-  and starting it never holds up other requests.
-- The selected band's panel moves to whichever side of its node hides the
-  least of the curves near that band, using the empty top or bottom of the
-  graph when the space beside the node is busy, so it no longer covers the
-  region being tuned. It holds its place while the node is dragged.
-- Tilt is now a real tilt: a constant slope in dB per octave (±1.5) that
-  pivots at 1 kHz and turns the whole 20 Hz–20 kHz response, instead of a
-  step between two shelves at 1 kHz. It is one setting on the profile, not
-  extra bands, and saves as five ordinary shelf filters so exported profiles
-  play the same in Equalizer APO. Profiles with the old 1 kHz shelf pair keep
-  it as two normal bands.
-- Align curves at 630 Hz ± one octave, as GraphWorks does, instead of across
-  300 Hz–3 kHz.
-
-- Rename LISTEN to TONE GEN. While the tone plays, the output level holds
-  where it was when the tone started, for the edit and the A/B starting
-  sound alike, so a band change sounds like exactly that change instead of
-  also re-matching the whole output's loudness. Clipping protection still
-  applies to the tone, and matching resumes when it stops.
-- Delete a band by double-clicking its node, right-clicking its node or
-  chip, or pressing Delete or Backspace; Ctrl+Z restores it.
-- Band chips wrap onto a second row, then scroll, instead of running off the
-  footer; ＋ follows the last chip.
-- Band numbers on the graph and chips take their ear's colour.
-- Arrow keys on the selected band: Up/Down change gain by 0.1 dB, Shift+Up/Down
-  by 1 dB, Left/Right move frequency, and Shift+Left/Right change Q. Held keys
-  speed up. Clicking a band chip or a panel knob keeps these keys on the band.
-- Double-click empty graph space to add a band; a single click there now
-  closes the band panel instead of adding a stray band.
-- Dim the graph while an output's Filters or the engine is off.
-- Draw impulse responses on the graph smoothed to a sixth of an octave, so a
-  room or binaural IR no longer buries the EQ curve. Headroom and level
-  matching still use the exact response.
-- Open the preset menu on the profile list rather than the selected name,
-  so a stray keypress cannot rename the profile.
-- Show the curve-context note only when measurement and target contexts
-  conflict.
-- Outputs whose channels are listed as `FL,FR`, such as the Easy Effects
-  Sink, are read as stereo. MassiveEQ counted one channel and put a mono
-  filter in front of them, so a profile could not sit before EasyEffects.
-- `Alt+1`…`Alt+9` pick comparison candidates on any keyboard layout,
-  including AZERTY, whose digit row types symbols, and while a slider or
-  field has focus.
-- Music plays at its own sample rate again when PipeWire is allowed to
-  switch (`default.clock.allowed-rates`). MassiveEQ pinned the output to the
-  default rate, so 44.1 kHz music was resampled to 48 kHz, and 96 kHz music,
-  which PipeWire did switch to, came out silent. MassiveEQ now follows the
-  output's rate and rebuilds the chain for it. Parametric EQ switches with
-  no audible gap; with an impulse response, about the first 100 ms of the
-  track stays silent while it is resampled. The header and status show the
-  rate the output really runs at, and the test tone joins at that rate.
-
-### Added
-
 - Add `massiveeqctl` for versioned JSON status, live D-Bus change streaming,
   and fast engine, profile, comparison, and per-output Filters controls.
 - Add an optional native Noctalia 4 bar widget with an anchored quick-controls
@@ -150,13 +91,97 @@
   with the measurement as corrected by the current filters.
 - Show whether playing audio is resampled, with the reason and the PipeWire
   setting that avoids it.
-
 - Edit bands on the graph, as in plugin EQs: the selected band opens a
-  floating panel beside its node with low shelf, peak, and high shelf (as on
-  Squiglink) drawn as symbols, ears, and frequency, gain, and Q knobs; scroll over a node for Q, Escape to close.
+  floating panel beside its node with low shelf, peak, and high shelf drawn as symbols, ears, and frequency, gain, and Q knobs; scroll over a node for Q, Escape to close.
   Band chips in the footer replace the fader bank. The header becomes a
   preset bar (profile bank, undo/redo, A/B, output) and the footer holds
   Filters, Listen, the bands, Bass/Tilt/Output knobs, and Text, IR, Curves.
+
+### Changed
+
+- Leave beta: drop the beta label from the package, desktop metadata, and
+  README, which is reorganized around a feature overview, refreshed
+  screenshots, and supported systems.
+- Remove the GraphWorks link and wording from the curves menu and curve
+  details; keep the credit to the published listener preference research.
+- Filters read the way Equalizer APO reads them, so a preset sounds the same.
+  `BW Oct` is a digital bandwidth, designed at each sample rate (it was turned
+  into one Q, which made bands above about 5 kHz up to 1.6 dB narrower).
+  `LS`/`HS` with a Q or a slope (`LS 6dB`, `HS 12dB`) take Fc as the corner
+  rather than the centre, a shelf with neither has APO's slope of 0.9, a
+  slope after the type (`LSC 12dB`) sets it, and shelves ignore `BW`. A notch
+  without a Q has APO's Q of 30 (it was 0.71, a 32 dB difference at Fc).
+  Room EQ Wizard's `Modal` filters load as peaking filters, and `Fc 1.500 Hz`
+  is 1500 Hz, as REW writes it. Measured through the service, a nine-band
+  preset now matches APO within 0.0002 dB at 44.1, 48 and 96 kHz.
+- The graph, headroom and level match hold a GraphicEQ's end gains outside
+  its points, as the audio and Equalizer APO do; they used 0 dB there.
+- Profile text keeps every value to six decimals instead of rounding gains
+  and frequencies to 0.01 and Q to 0.0001, so saving never changes the sound.
+- Tone generator: pink noise no longer clips. It used to hit the −12 dBFS
+  limit on about one sample in six at full level; noise now stops at
+  −22 dBFS, where its peaks reach the same limit cleanly, and the level
+  slider follows when Pink noise is picked.
+- Tone generator: the Octave and ⅓ octave noise bands are now that wide.
+  They were about 0.65 and 0.21 octaves.
+- Tone generator: the service runs the sweep itself, so it glides at an even
+  rate instead of stepping every 25 ms and stalling while the editor is
+  busy. Moving the frequency by hand also glides instead of jumping.
+- Tone generator: while the level is held for the tone, a −1 dBFS safety
+  limiter guards the output, so music or a notification playing alongside
+  cannot clip. The tone itself always stays below it and is never touched.
+- Tone generator: the tone has its own connection in the editor and its own
+  lock in the service, so moving it never waits behind a profile preview
+  and starting it never holds up other requests.
+- The selected band's panel moves to whichever side of its node hides the
+  least of the curves near that band, using the empty top or bottom of the
+  graph when the space beside the node is busy, so it no longer covers the
+  region being tuned. It holds its place while the node is dragged.
+- Tilt is now a real tilt: a constant slope in dB per octave (±1.5) that
+  pivots at 1 kHz and turns the whole 20 Hz–20 kHz response, instead of a
+  step between two shelves at 1 kHz. It is one setting on the profile, not
+  extra bands, and saves as five ordinary shelf filters so exported profiles
+  play the same in Equalizer APO. Profiles with the old 1 kHz shelf pair keep
+  it as two normal bands.
+- Align curves at 630 Hz ± one octave, a common normalisation window,
+  instead of across 300 Hz–3 kHz.
+- Rename LISTEN to TONE GEN. While the tone plays, the output level holds
+  where it was when the tone started, for the edit and the A/B starting
+  sound alike, so a band change sounds like exactly that change instead of
+  also re-matching the whole output's loudness. Clipping protection still
+  applies to the tone, and matching resumes when it stops.
+- Delete a band by double-clicking its node, right-clicking its node or
+  chip, or pressing Delete or Backspace; Ctrl+Z restores it.
+- Band chips wrap onto a second row, then scroll, instead of running off the
+  footer; ＋ follows the last chip.
+- Band numbers on the graph and chips take their ear's colour.
+- Arrow keys on the selected band: Up/Down change gain by 0.1 dB, Shift+Up/Down
+  by 1 dB, Left/Right move frequency, and Shift+Left/Right change Q. Held keys
+  speed up. Clicking a band chip or a panel knob keeps these keys on the band.
+- Double-click empty graph space to add a band; a single click there now
+  closes the band panel instead of adding a stray band.
+- Dim the graph while an output's Filters or the engine is off.
+- Draw impulse responses on the graph smoothed to a sixth of an octave, so a
+  room or binaural IR no longer buries the EQ curve. Headroom and level
+  matching still use the exact response.
+- Open the preset menu on the profile list rather than the selected name,
+  so a stray keypress cannot rename the profile.
+- Show the curve-context note only when measurement and target contexts
+  conflict.
+- Outputs whose channels are listed as `FL,FR`, such as the Easy Effects
+  Sink, are read as stereo. MassiveEQ counted one channel and put a mono
+  filter in front of them, so a profile could not sit before EasyEffects.
+- `Alt+1`…`Alt+9` pick comparison candidates on any keyboard layout,
+  including AZERTY, whose digit row types symbols, and while a slider or
+  field has focus.
+- Music plays at its own sample rate again when PipeWire is allowed to
+  switch (`default.clock.allowed-rates`). MassiveEQ pinned the output to the
+  default rate, so 44.1 kHz music was resampled to 48 kHz, and 96 kHz music,
+  which PipeWire did switch to, came out silent. MassiveEQ now follows the
+  output's rate and rebuilds the chain for it. Parametric EQ switches with
+  no audible gap; with an impulse response, about the first 100 ms of the
+  track stays silent while it is resampled. The header and status show the
+  rate the output really runs at, and the test tone joins at that rate.
 
 ### Fixed
 

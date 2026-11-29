@@ -831,7 +831,8 @@ fn input_latency_summary(latency: &InputLatency) -> String {
 
 fn input_header_markup(latency: &InputLatency) -> String {
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
-    let accent = |text: &str| format!("<span foreground='#ff7a1a'>{}</span>", escape(text));
+    let color = crate::accent::hex();
+    let accent = |text: &str| format!("<span foreground='{color}'>{}</span>", escape(text));
     let mut parts = vec!["MICROPHONE".to_owned()];
     if latency.live
         && let Some(rate) = latency.sample_rate
@@ -949,8 +950,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     root.add_css_class("instrument-root");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let brand = gtk::Label::new(Some("MASSIVE/EQ"));
-    brand.add_css_class("brand");
+    let brand = crate::accent::brand_menu();
     header.pack_start(&brand);
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");

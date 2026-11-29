@@ -1,9 +1,10 @@
 # MassiveEQ screenshot gallery
 
-The editor screenshots come from the current beta in a headless Arch Linux
+The editor screenshots come from MassiveEQ 1.0 in a headless Arch Linux
 session (sway, PipeWire, WirePlumber, GTK4/libadwaita) driving the real app.
-The headphone measurement, target, and impulse response are synthetic
-fixtures, not real measurements. The Noctalia and tray views were captured on
+The headphone measurement, target range, microphone, and impulse response are
+synthetic fixtures, not real measurements. The accent is the default orange,
+since the headless session shares no desktop accent. The Noctalia and tray views were captured on
 a niri desktop with Noctalia 4.7.7.
 
 ## Editor
@@ -46,11 +47,17 @@ export, delete, and flatten every band. ◀ and ▶ step through profiles.
 **CURVES** loads a headphone measurement and a target or target range, adds
 placements, and records where each came from.
 
-![Corrected measurement against preference bounds, with placements](screenshots/preference-bounds.png)
+![Corrected measurement against a target range, with placements](screenshots/preference-bounds.png)
 
-Against preference bounds, the stretches where the corrected curve leaves the
+Against a target range, the stretches where the corrected curve leaves the
 range are shaded magenta and listed above the graph. Four placements of the
 measurement are drawn as a band around their median.
+
+![FIT BASS TO TARGET applied](screenshots/fit-bass.png)
+
+**FIT BASS TO TARGET** added three bands (7–9) that bring the bass onto the
+middle of the range below 1 kHz and leave the treble untouched for tuning by
+ear. See the [personal EQ guide](personal-eq.md).
 
 ## Impulse responses
 
@@ -66,6 +73,21 @@ ear. The graph shows the impulse response smoothed to a sixth of an octave.
 **TEXT** (`Ctrl+E`) swaps the graph for the profile's Equalizer APO-style
 text. Both edit the same draft; invalid text stays visible while the last
 valid audio chain keeps playing.
+
+## Input: microphone processing
+
+![Input workspace with microphone EQ and voice processing](screenshots/input-workspace.png)
+
+The **Input** view has its own profiles and power switch: microphone EQ on the
+same graph editor, plus RNNoise, a noise gate, and a compressor. The header
+shows the estimated latency it adds.
+
+## Accent color
+
+![The accent color menu under the MASSIVE/EQ wordmark](screenshots/accent-menu.png)
+
+The wordmark opens the accent menu: match the desktop's accent, pick a preset,
+or choose a custom color.
 
 ## Narrow windows
 

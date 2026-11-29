@@ -44,11 +44,13 @@ pub struct Overlay {
     /// The spread of the measurement and its placements, when there are any.
     pub field: Option<MeasurementField>,
     pub measurement_channels: Option<massiveeq_core::MeasurementChannels>,
+    /// Curves are hidden, as while tuning by ear.
+    pub hidden: bool,
 }
 
 impl Overlay {
     fn has_curves(&self) -> bool {
-        self.measurement.is_some() || self.target.is_some()
+        !self.hidden && (self.measurement.is_some() || self.target.is_some())
     }
 }
 
@@ -88,13 +90,15 @@ pub fn response_graph(
             })
         });
         draw_background(context, width, height, foreground);
-        draw_curves(
-            context,
-            &overlay_state,
-            analysis.borrow().as_ref(),
-            width,
-            height,
-        );
+        if !overlay_state.hidden {
+            draw_curves(
+                context,
+                &overlay_state,
+                analysis.borrow().as_ref(),
+                width,
+                height,
+            );
+        }
 
         if let Some(result) = analysis.borrow().as_ref() {
             let stereo = responses_match(&result.left.response, &result.right.response);
@@ -236,7 +240,8 @@ fn draw_combined(
     cr.line_to(last_x, zero);
     cr.line_to(first_x, zero);
     cr.close_path();
-    cr.set_source_rgba(0.92, 0.28, 0.14, 0.07);
+    let accent = crate::accent::current();
+    cr.set_source_rgba(accent.0, accent.1, accent.2, 0.07);
     let _ = cr.fill();
 }
 
@@ -356,7 +361,7 @@ fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
 }
 
 /// Mean of a curve over 300 Hz–3 kHz, where curves are aligned for comparison.
-fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
+pub(crate) fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
     let index = response.partition_point(|point| point.frequency < frequency);
     match (
         index.checked_sub(1).and_then(|i| response.get(i)),
@@ -373,8 +378,8 @@ fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
 
 /// Target (range or line), the measurement (a band when placements were
 /// added), and the measurement with the current EQ applied. Each is aligned
-/// to 0 dB at 630 Hz ± one octave, as GraphWorks does, so imported bounds
-/// line up the same way. The corrected curve turns red where it leaves a
+/// to 0 dB at 630 Hz ± one octave, a common normalisation window, so
+/// imported curves line up the way they were published. The corrected curve turns red where it leaves a
 /// target range.
 fn draw_curves(
     cr: &cairo::Context,
@@ -475,7 +480,11 @@ fn draw_curves(
             let ears = if overlay.measurement_channels.is_none()
                 && responses_match(&analysis.left.response, &analysis.right.response)
             {
-                vec![("", &analysis.left.response, (1.0, 0.48, 0.10, 0.95))]
+                vec![(
+                    "",
+                    &analysis.left.response,
+                    crate::accent::current().rgba(0.95),
+                )]
             } else {
                 vec![
                     ("L ", &analysis.left.response, (0.45, 0.72, 0.86, 0.95)),
@@ -578,7 +587,10 @@ fn draw_curves(
                 (0.62, 0.64, 0.64),
             ),
         }
-        key("PREDICTED", (1.0, 0.48, 0.10));
+        key("PREDICTED", {
+            let accent = crate::accent::current();
+            (accent.0, accent.1, accent.2)
+        });
     }
     if overlay.target.is_some() {
         key(
@@ -630,7 +642,8 @@ fn compact_hz(frequency: f64) -> String {
 
 fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64) {
     let x = x_for(frequency, width);
-    cr.set_source_rgba(1.0, 0.48, 0.10, 0.9);
+    let accent = crate::accent::current();
+    cr.set_source_rgba(accent.0, accent.1, accent.2, 0.9);
     cr.set_line_width(1.5);
     cr.set_dash(&[4.0, 4.0], 0.0);
     cr.move_to(x, TOP);

@@ -372,7 +372,8 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
         if disabled {
             cr.set_source_rgb(0.34, 0.34, 0.36);
         } else {
-            cr.set_source_rgb(1.0, 0.48, 0.10);
+            let accent = crate::accent::current();
+            cr.set_source_rgb(accent.0, accent.1, accent.2);
         }
         cr.arc(cx, cy, radius, START + from * SWEEP, START + to * SWEEP);
         let _ = cr.stroke();
@@ -382,7 +383,8 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     cr.arc(cx, cy, radius - 6.0, 0.0, 2.0 * PI);
     let _ = cr.fill();
     if knob.has_focus() {
-        cr.set_source_rgba(1.0, 0.48, 0.10, 0.6);
+        let accent = crate::accent::current();
+        cr.set_source_rgba(accent.0, accent.1, accent.2, 0.6);
         cr.set_line_width(1.0);
         cr.arc(cx, cy, radius - 6.0, 0.0, 2.0 * PI);
         let _ = cr.stroke();
