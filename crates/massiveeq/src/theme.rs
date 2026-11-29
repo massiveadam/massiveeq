@@ -28,6 +28,79 @@ pub const DIM: Rgb = hex(0x8a8a90);
 /// Hairlines and the grid.
 pub const RULE: Rgb = hex(0x2a2a2f);
 
+/// The colours one surface draws with. The Output view is a black
+/// display; the Input view is the same instrument printed on paper, so the
+/// two can never be mistaken for each other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    pub ink: Rgb,
+    pub ground: Rgb,
+    pub blue: Rgb,
+    pub green: Rgb,
+    pub red: Rgb,
+    pub dim: Rgb,
+    pub rule: Rgb,
+}
+
+pub const DISPLAY: Palette = Palette {
+    ink: WHITE,
+    ground: hex(0x000000),
+    blue: BLUE,
+    green: GREEN,
+    red: RED,
+    dim: DIM,
+    rule: RULE,
+};
+
+/// Ink on off-white, with deeper signal colours that hold their contrast.
+pub const PAPER: Palette = Palette {
+    ink: hex(0x0b0b0c),
+    ground: hex(0xefeee9),
+    blue: hex(0x2f45d8),
+    green: hex(0x0a9a5a),
+    red: hex(0xdd2a3c),
+    dim: hex(0x6a6a70),
+    rule: hex(0xd3d2cc),
+};
+
+thread_local! {
+    static ACTIVE: std::cell::Cell<Palette> = const { std::cell::Cell::new(DISPLAY) };
+}
+
+/// The palette the current drawing uses.
+pub fn palette() -> Palette {
+    ACTIVE.with(std::cell::Cell::get)
+}
+
+/// Pick the palette for a widget about to draw: paper inside a `.paper`
+/// view, the display everywhere else.
+pub fn use_palette_for(widget: &impl gtk4::prelude::IsA<gtk4::Widget>) {
+    use gtk4::prelude::*;
+    let mut node = Some(widget.as_ref().clone());
+    let mut paper = false;
+    while let Some(current) = node {
+        if current.has_css_class("paper") {
+            paper = true;
+            break;
+        }
+        node = current.parent();
+    }
+    ACTIVE.with(|active| active.set(if paper { PAPER } else { DISPLAY }));
+}
+
+/// A display colour as the active palette draws it: the paper view uses
+/// deeper versions of the same signal colours.
+pub fn adapt(color: Rgb) -> Rgb {
+    let active = palette();
+    match color {
+        c if c == DISPLAY.blue => active.blue,
+        c if c == DISPLAY.green => active.green,
+        c if c == DISPLAY.red => active.red,
+        c if c == DISPLAY.ink => active.ink,
+        c => c,
+    }
+}
+
 pub fn source(cr: &cairo::Context, color: Rgb, alpha: f64) {
     cr.set_source_rgba(color.0, color.1, color.2, alpha);
 }

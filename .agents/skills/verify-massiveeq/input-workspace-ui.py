@@ -122,7 +122,7 @@ click('Undo input edit', 'button')
 assert saved()[1]['filters'][0]['q'] == 1.0
 click('Redo input edit', 'button')
 assert saved()[1]['filters'][0]['q'] == .72913
-click('Voice processing', 'button')
+click("Voice processing", "toggle button")
 click('RNNoise noise reduction', 'check box')
 click('Noise gate', 'check box')
 ui.main(['setnamedvalue', 'Gate threshold dB', '-38.5'])

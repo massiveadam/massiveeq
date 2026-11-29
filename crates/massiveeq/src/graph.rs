@@ -1,4 +1,4 @@
-use crate::theme::{self, BLUE, DIM, GREEN, RED, RULE, WHITE};
+use crate::theme;
 use gtk4::{DrawingArea, cairo, prelude::*};
 use massiveeq_core::{
     ChannelSelection, CurvePoint, Filter, MeasurementField, ProfileAnalysis, ProfileDocument,
@@ -74,6 +74,7 @@ pub fn response_graph(
         .hexpand(true)
         .build();
     area.set_draw_func(move |widget, context, width, height| {
+        theme::use_palette_for(widget);
         let width = width as f64;
         let height = height as f64;
         let foreground = widget.color();
@@ -116,7 +117,12 @@ pub fn response_graph(
                     &result.left.response,
                     width,
                     height,
-                    (WHITE.0, WHITE.1, WHITE.2, 0.96),
+                    (
+                        theme::palette().ink.0,
+                        theme::palette().ink.1,
+                        theme::palette().ink.2,
+                        0.96,
+                    ),
                 );
             } else {
                 draw_curve(
@@ -124,14 +130,24 @@ pub fn response_graph(
                     &result.left.response,
                     width,
                     height,
-                    (BLUE.0, BLUE.1, BLUE.2, 0.96),
+                    (
+                        theme::palette().blue.0,
+                        theme::palette().blue.1,
+                        theme::palette().blue.2,
+                        0.96,
+                    ),
                 );
                 draw_curve(
                     context,
                     &result.right.response,
                     width,
                     height,
-                    (RED.0, RED.1, RED.2, 0.96),
+                    (
+                        theme::palette().red.0,
+                        theme::palette().red.1,
+                        theme::palette().red.2,
+                        0.96,
+                    ),
                 );
             }
             let _ = context.save();
@@ -174,7 +190,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     cr.set_line_width(1.0);
     for frequency in frequencies {
         let x = x_for(*frequency, width).round() + 0.5;
-        theme::source(cr, RULE, 0.55);
+        theme::source(cr, theme::palette().rule, 0.55);
         cr.move_to(x, TOP);
         cr.line_to(x, TOP + plot_height);
         let _ = cr.stroke();
@@ -183,7 +199,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
         let extents = cr.text_extents(label).ok();
         let label_width = extents.map_or(0.0, |value| value.width());
         let label_x = (x - label_width / 2.0).clamp(LEFT, LEFT + plot_width - label_width);
-        theme::source(cr, DIM, 0.9);
+        theme::source(cr, theme::palette().dim, 0.9);
         cr.move_to(label_x, height - 14.0);
         let _ = cr.show_text(label);
     }
@@ -191,9 +207,9 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     for db in levels {
         let y = y_for(db, height).round() + 0.5;
         if db == 0.0 {
-            theme::source(cr, WHITE, 0.22);
+            theme::source(cr, theme::palette().ink, 0.22);
         } else {
-            theme::source(cr, RULE, 0.55);
+            theme::source(cr, theme::palette().rule, 0.55);
         }
         cr.move_to(LEFT, y);
         cr.line_to(LEFT + plot_width, y);
@@ -206,7 +222,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
         };
         let extents = cr.text_extents(&label).ok();
         let label_width = extents.map_or(0.0, |value| value.width());
-        theme::source(cr, DIM, 0.9);
+        theme::source(cr, theme::palette().dim, 0.9);
         cr.move_to(LEFT - label_width - 12.0, y + 3.5);
         let _ = cr.show_text(&label);
     }
@@ -218,7 +234,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
             let db = -range + range * index as f64 / 4.0;
             let y = y_for(db, height).round() + 0.5;
             let on_level = index % 2 == 0;
-            theme::source(cr, WHITE, if on_level { 0.42 } else { 0.16 });
+            theme::source(cr, theme::palette().ink, if on_level { 0.42 } else { 0.16 });
             cr.new_sub_path();
             cr.arc(
                 x,
@@ -231,7 +247,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
         }
     }
 
-    theme::source(cr, DIM, 0.9);
+    theme::source(cr, theme::palette().dim, 0.9);
     theme::label_font(cr, 9.0);
     let db_width = cr.text_extents("dB").map_or(10.0, |e| e.width());
     cr.move_to(LEFT - db_width - 12.0, TOP - 14.0);
@@ -267,7 +283,7 @@ fn draw_combined(
     cr.line_to(last_x, zero);
     cr.line_to(first_x, zero);
     cr.close_path();
-    theme::source(cr, WHITE, 0.035);
+    theme::source(cr, theme::palette().ink, 0.035);
     let _ = cr.fill();
 }
 
@@ -310,9 +326,9 @@ fn draw_filter_points(
         let (x, y) = filter_point_position(filter.frequency, filter.gain_db, width, height);
         let is_selected = selected == Some(index);
         let ear = match filter.channels {
-            ChannelSelection::Left => BLUE,
-            ChannelSelection::Right => RED,
-            ChannelSelection::All => WHITE,
+            ChannelSelection::Left => theme::palette().blue,
+            ChannelSelection::Right => theme::palette().red,
+            ChannelSelection::All => theme::palette().ink,
         };
         let radius = if is_selected { 9.5 } else { 8.0 };
         if is_selected {
@@ -331,7 +347,7 @@ fn draw_filter_points(
             theme::source(cr, ear, 1.0);
             let _ = cr.fill();
         } else {
-            cr.set_source_rgba(0.0, 0.0, 0.0, 0.92);
+            theme::source(cr, theme::palette().ground, 0.92);
             let _ = cr.fill_preserve();
             theme::source(cr, ear, 0.95);
             cr.set_line_width(1.4);
@@ -339,7 +355,7 @@ fn draw_filter_points(
         }
 
         if is_selected {
-            cr.set_source_rgba(0.0, 0.0, 0.0, 1.0);
+            theme::source(cr, theme::palette().ground, 1.0);
         } else {
             theme::source(cr, ear, 0.98);
         }
@@ -364,14 +380,14 @@ fn responses_match(left: &[ResponsePoint], right: &[ResponsePoint]) -> bool {
 fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
     theme::label_font(cr, 9.5);
     if stereo {
-        theme::source(cr, DIM, 0.95);
+        theme::source(cr, theme::palette().dim, 0.95);
         cr.move_to(width - RIGHT - 44.0, 18.0);
         let _ = cr.show_text("STEREO");
     } else {
-        theme::source(cr, BLUE, 1.0);
+        theme::source(cr, theme::palette().blue, 1.0);
         cr.move_to(width - RIGHT - 62.0, 18.0);
         let _ = cr.show_text("L");
-        theme::source(cr, RED, 1.0);
+        theme::source(cr, theme::palette().red, 1.0);
         cr.move_to(width - RIGHT - 22.0, 18.0);
         let _ = cr.show_text("R");
     }
@@ -461,25 +477,53 @@ fn draw_curves(
         if bounds.is_some() {
             // A range: a faint body with fine dotted edges.
             let offset = alignment_level(&center);
-            band(target, offset, (WHITE.0, WHITE.1, WHITE.2, 0.045));
+            band(
+                target,
+                offset,
+                (
+                    theme::palette().ink.0,
+                    theme::palette().ink.1,
+                    theme::palette().ink.2,
+                    0.045,
+                ),
+            );
             cr.set_dash(&[1.0, 3.0], 0.0);
             cr.set_line_cap(cairo::LineCap::Round);
             stroke_at(
                 &|f| curve_at(target, f).0,
                 offset,
-                (WHITE.0, WHITE.1, WHITE.2, 0.5),
+                (
+                    theme::palette().ink.0,
+                    theme::palette().ink.1,
+                    theme::palette().ink.2,
+                    0.5,
+                ),
                 1.1,
             );
             stroke_at(
                 &|f| curve_at(target, f).1,
                 offset,
-                (WHITE.0, WHITE.1, WHITE.2, 0.5),
+                (
+                    theme::palette().ink.0,
+                    theme::palette().ink.1,
+                    theme::palette().ink.2,
+                    0.5,
+                ),
                 1.1,
             );
             cr.set_line_cap(cairo::LineCap::Butt);
         } else {
             cr.set_dash(&[6.0, 4.0], 0.0);
-            stroke(&center, (WHITE.0, WHITE.1, WHITE.2, 0.55), 1.2);
+            stroke(
+                &center,
+                (
+                    theme::palette().ink.0,
+                    theme::palette().ink.1,
+                    theme::palette().ink.2,
+                    0.55,
+                ),
+                1.2,
+            );
         }
         cr.set_dash(&[], 0.0);
     }
@@ -488,25 +532,62 @@ fn draw_curves(
         let raw = |frequency: f64| curve_at(measurement, frequency).0;
         if let Some(field) = &overlay.field {
             let offset = alignment_level(&raw);
-            band(&field.outer, offset, (DIM.0, DIM.1, DIM.2, 0.10));
-            band(&field.inner, offset, (DIM.0, DIM.1, DIM.2, 0.16));
+            band(
+                &field.outer,
+                offset,
+                (
+                    theme::palette().dim.0,
+                    theme::palette().dim.1,
+                    theme::palette().dim.2,
+                    0.10,
+                ),
+            );
+            band(
+                &field.inner,
+                offset,
+                (
+                    theme::palette().dim.0,
+                    theme::palette().dim.1,
+                    theme::palette().dim.2,
+                    0.16,
+                ),
+            );
         }
         if let Some(channels) = &overlay.measurement_channels {
             let offset = alignment_level(&raw);
             stroke_at(
                 &|f| curve_at(&channels.left, f).0,
                 offset,
-                (BLUE.0, BLUE.1, BLUE.2, 0.45),
+                (
+                    theme::palette().blue.0,
+                    theme::palette().blue.1,
+                    theme::palette().blue.2,
+                    0.45,
+                ),
                 1.2,
             );
             stroke_at(
                 &|f| curve_at(&channels.right, f).0,
                 offset,
-                (RED.0, RED.1, RED.2, 0.45),
+                (
+                    theme::palette().red.0,
+                    theme::palette().red.1,
+                    theme::palette().red.2,
+                    0.45,
+                ),
                 1.2,
             );
         } else {
-            stroke(&raw, (DIM.0, DIM.1, DIM.2, 0.85), 1.2);
+            stroke(
+                &raw,
+                (
+                    theme::palette().dim.0,
+                    theme::palette().dim.1,
+                    theme::palette().dim.2,
+                    0.85,
+                ),
+                1.2,
+            );
         }
         if let Some(analysis) = analysis {
             let ears = if overlay.measurement_channels.is_none()
@@ -515,16 +596,35 @@ fn draw_curves(
                 vec![(
                     "",
                     &analysis.left.response,
-                    (GREEN.0, GREEN.1, GREEN.2, 0.95),
+                    (
+                        theme::palette().green.0,
+                        theme::palette().green.1,
+                        theme::palette().green.2,
+                        0.95,
+                    ),
                 )]
             } else {
                 vec![
                     (
                         "L ",
                         &analysis.left.response,
-                        (BLUE.0, BLUE.1, BLUE.2, 0.95),
+                        (
+                            theme::palette().blue.0,
+                            theme::palette().blue.1,
+                            theme::palette().blue.2,
+                            0.95,
+                        ),
                     ),
-                    ("R ", &analysis.right.response, (RED.0, RED.1, RED.2, 0.95)),
+                    (
+                        "R ",
+                        &analysis.right.response,
+                        (
+                            theme::palette().red.0,
+                            theme::palette().red.1,
+                            theme::palette().red.2,
+                            0.95,
+                        ),
+                    ),
                 ]
             };
             let common_offset = overlay.measurement_channels.as_ref().map(|channels| {
@@ -571,7 +671,7 @@ fn draw_curves(
         let _ = cr.stroke();
         cr.set_dash(&[], 0.0);
         cr.set_line_cap(cairo::LineCap::Butt);
-        theme::source(cr, DIM, 1.0);
+        theme::source(cr, theme::palette().dim, 1.0);
         cr.move_to(x + 20.0, 17.0);
         let _ = cr.show_text(label);
         x += 34.0
@@ -581,18 +681,22 @@ fn draw_curves(
     };
     if overlay.measurement.is_some() {
         match &overlay.field {
-            Some(field) => key(&format!("MEASURED ×{}", field.count), DIM, false),
+            Some(field) => key(
+                &format!("MEASURED ×{}", field.count),
+                theme::palette().dim,
+                false,
+            ),
             None => key(
                 if overlay.measurement_channels.is_some() {
                     "MEASURED L/R"
                 } else {
                     "MEASURED"
                 },
-                DIM,
+                theme::palette().dim,
                 false,
             ),
         }
-        key("PREDICTED", GREEN, false);
+        key("PREDICTED", theme::palette().green, false);
     }
     if overlay.target.is_some() {
         key(
@@ -601,7 +705,7 @@ fn draw_curves(
             } else {
                 "TARGET"
             },
-            WHITE,
+            theme::palette().ink,
             bounds.is_some(),
         );
     }
@@ -610,7 +714,7 @@ fn draw_curves(
 /// The test tone: a red playhead with its frequency.
 fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64) {
     let x = x_for(frequency, width).round() + 0.5;
-    theme::source(cr, RED, 0.95);
+    theme::source(cr, theme::palette().red, 0.95);
     cr.set_line_width(1.0);
     cr.move_to(x, TOP);
     cr.line_to(x, height - BOTTOM);

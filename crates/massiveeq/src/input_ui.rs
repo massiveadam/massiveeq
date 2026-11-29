@@ -832,7 +832,7 @@ fn input_latency_summary(latency: &InputLatency) -> String {
 }
 
 fn input_header_markup(latency: &InputLatency) -> String {
-    use crate::theme::{BLUE, GREEN, caption, span};
+    use crate::theme::{PAPER, caption, span};
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
     let mut parts = vec![caption("MICROPHONE")];
     if latency.live
@@ -841,14 +841,14 @@ fn input_header_markup(latency: &InputLatency) -> String {
         parts.push(format!(
             "{}  {} kHz",
             caption("RATE"),
-            span(BLUE, &format!("{:.1}", rate as f64 / 1000.0))
+            span(PAPER.blue, &format!("{:.1}", rate as f64 / 1000.0))
         ));
     }
     let summary = escape(&input_latency_summary(latency));
     parts.push(format!(
         "{}  {}",
         caption(if latency.live { "DSP" } else { "EST. DSP" }),
-        span(GREEN, &summary)
+        span(PAPER.green, &summary)
     ));
     parts.join("     ")
 }
@@ -950,6 +950,9 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     graph.update_property(&[gtk::accessible::Property::Label("Microphone EQ graph")]);
     let root = adw::ToolbarView::new();
     root.add_css_class("instrument-root");
+    // Input is the same instrument printed on paper: inverted, so it is
+    // never mistaken for the Output view.
+    root.add_css_class("paper");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
     let brand = crate::accent::brand_menu();
@@ -1036,13 +1039,26 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let add_band = gtk::Button::with_label("Add band");
     let eq_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     eq_row.append(&eq);
-    // The edit actions sit at the right edge, as in the Output view's footer.
-    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    eq_row.append(&spacer);
     eq_row.append(&undo);
     eq_row.append(&redo);
     eq_row.append(&add_band);
+    // Voice processing and plugins open as menus at the right, as TEXT, IR,
+    // and CURVES do in the Output view's footer.
+    let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    eq_row.append(&spacer);
+    let voice = gtk::MenuButton::new();
+    voice.set_label("VOICE");
+    voice.add_css_class("footer-menu");
+    voice.set_tooltip_text(Some("Noise reduction, gate, and compressor"));
+    voice.update_property(&[gtk::accessible::Property::Label("Voice processing")]);
+    let advanced = gtk::MenuButton::new();
+    advanced.set_label("PLUGINS");
+    advanced.add_css_class("footer-menu");
+    advanced.set_tooltip_text(Some("Use a custom VST3 or LV2 rack instead"));
+    advanced.update_property(&[gtk::accessible::Property::Label("Advanced plugins")]);
+    eq_row.append(&voice);
+    eq_row.append(&advanced);
     managed.append(&eq_row);
     let bands = gtk::FlowBox::new();
     bands.set_selection_mode(gtk::SelectionMode::None);
@@ -1119,13 +1135,13 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     selected_box.append(&knobs);
     selected_box.set_visible(false);
     graph_overlay.add_overlay(&selected_box);
-    let voice = gtk::Expander::new(Some("Voice processing"));
-    let voice_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    voice_box.set_margin_top(10);
-    let rnnoise = gtk::CheckButton::with_label("RNNoise noise reduction");
-    voice_box.append(&rnnoise);
+    let voice_box = crate::menu::panel("Voice processing", None);
+    let noise = crate::menu::section(&voice_box, "NOISE REDUCTION");
+    let rnnoise = gtk::CheckButton::with_label("RNNoise");
+    noise.append(&rnnoise);
+    let gate_section = crate::menu::section(&voice_box, "GATE");
     let gate = gtk::CheckButton::with_label("Noise gate");
-    voice_box.append(&gate);
+    gate_section.append(&gate);
     let gate_threshold = spin("Gate threshold dB", -80.0, 0.0, 1.0, 1);
     let gate_attack = spin("Gate attack ms", 0.1, 100.0, 1.0, 1);
     let gate_release = spin("Gate release ms", 10.0, 1000.0, 10.0, 0);
@@ -1135,9 +1151,10 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     field(&grid, "Threshold, dB", &gate_threshold, 0, 0);
     field(&grid, "Attack, ms", &gate_attack, 1, 0);
     field(&grid, "Release, ms", &gate_release, 0, 1);
-    voice_box.append(&grid);
+    gate_section.append(&grid);
+    let compressor_section = crate::menu::section(&voice_box, "COMPRESSOR");
     let compressor = gtk::CheckButton::with_label("Compressor");
-    voice_box.append(&compressor);
+    compressor_section.append(&compressor);
     let threshold = spin("Compressor threshold dB", -60.0, 0.0, 1.0, 1);
     let ratio = spin("Compressor ratio", 1.0, 20.0, 0.5, 1);
     let attack = spin("Compressor attack ms", 0.1, 100.0, 1.0, 1);
@@ -1151,23 +1168,25 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     field(&grid, "Attack, ms", &attack, 0, 1);
     field(&grid, "Release, ms", &release, 1, 1);
     field(&grid, "Makeup, dB", &makeup, 0, 2);
-    voice_box.append(&grid);
-    voice.set_child(Some(&voice_box));
-    managed.append(&voice);
+    compressor_section.append(&grid);
+    let voice_popover = gtk::Popover::new();
+    voice_popover.add_css_class("menu-popover");
+    voice_popover.set_child(Some(&voice_box));
+    voice.set_popover(Some(&voice_popover));
     body.append(&managed);
-    let advanced = gtk::Expander::new(Some("Advanced plugins"));
-    let advanced_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    advanced_box.set_margin_top(10);
-    let custom = gtk::Label::new(None);
-    custom.set_wrap(true);
-    custom.set_xalign(0.0);
-    advanced_box.append(&custom);
-    let choose = gtk::Button::with_label("Use custom Carla rack…");
-    let clear_custom = gtk::Button::with_label("Use built-in processing");
-    advanced_box.append(&choose);
-    advanced_box.append(&clear_custom);
-    advanced.set_child(Some(&advanced_box));
-    body.append(&advanced);
+    let advanced_box = crate::menu::panel("Advanced plugins", None);
+    let rack = crate::menu::section(&advanced_box, "RACK");
+    let custom = crate::menu::status(&rack);
+    let mut rack_actions = crate::menu::actions(&rack, &["Custom rack…", "Use built-in"]);
+    let clear_custom = rack_actions.pop().expect("two actions");
+    let choose = rack_actions.pop().expect("two actions");
+    choose.set_tooltip_text(Some(
+        "Use a Carla rack of native VST3 or LV2 plugins instead of the built-in chain",
+    ));
+    let advanced_popover = gtk::Popover::new();
+    advanced_popover.add_css_class("menu-popover");
+    advanced_popover.set_child(Some(&advanced_box));
+    advanced.set_popover(Some(&advanced_popover));
     let save_status = gtk::Label::new(None);
     save_status.set_xalign(0.0);
     save_status.set_wrap(true);

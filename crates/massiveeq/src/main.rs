@@ -9,6 +9,7 @@ mod input_ui;
 mod knob;
 mod live_client;
 mod measurements;
+mod menu;
 mod theme;
 mod update;
 
@@ -2853,9 +2854,45 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         ui.fit_bass
             .set_sensitive(curves.measurement.is_some() && curves.target.is_some());
         ui.clear_placements.set_label(&format!(
-            "CLEAR {count} PLACEMENT{}",
-            if count == 1 { "" } else { "S" }
+            "Clear {count} placement{}",
+            if count == 1 { "" } else { "s" }
         ));
+        let has_measurement = curves.measurement.is_some();
+        ui.measurement_details.set_sensitive(has_measurement);
+        ui.clear_measurement.set_sensitive(has_measurement);
+        let named = |metadata: Option<&massiveeq_core::CurveMetadata>, fallback: &str| {
+            metadata
+                .map(|metadata| metadata.source.trim().to_owned())
+                .filter(|source| !source.is_empty())
+                .unwrap_or_else(|| fallback.to_owned())
+        };
+        ui.measurement_status.set_text(&if has_measurement {
+            let mut parts = vec![named(curves.measurement_metadata.as_ref(), "Loaded")];
+            if curves.measurement_channels.is_some() {
+                parts.push("left and right".to_owned());
+            }
+            if count > 0 {
+                parts.push(format!("{} placements", count + 1));
+            }
+            parts.join(" · ")
+        } else {
+            "None loaded".to_owned()
+        });
+        let has_target = curves.target.is_some();
+        ui.target_details.set_sensitive(has_target);
+        ui.clear_target.set_sensitive(has_target);
+        ui.target_status.set_text(&match &curves.target {
+            Some(target) => format!(
+                "{} · {}",
+                named(curves.target_metadata.as_ref(), "Loaded"),
+                if massiveeq_core::is_range(target) {
+                    "range"
+                } else {
+                    "line"
+                }
+            ),
+            None => "None loaded".to_owned(),
+        });
     }
     let mut overlay = model.overlay.borrow_mut();
     // With placements, the curve to correct is the typical one: their median.
@@ -2884,7 +2921,10 @@ struct CurvesUi {
     /// Fit bands below 1 kHz from the measurement to the target.
     fit_bass: gtk::Button,
     /// Show or hide the curves, as for tuning by ear.
-    show_curves: gtk::CheckButton,
+    show_curves: gtk::Switch,
+    /// What is loaded, under each section's caption.
+    measurement_status: gtk::Label,
+    target_status: gtk::Label,
 }
 
 fn build_curves_menu() -> Rc<CurvesUi> {
@@ -2894,50 +2934,63 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     menu.set_tooltip_text(Some(
         "Show a headphone measurement and a target behind the EQ",
     ));
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.set_margin_top(8);
-    content.set_margin_bottom(8);
-    content.set_margin_start(8);
-    content.set_margin_end(8);
-    let note = gtk::Label::new(Some(
-        "Frequency and dB per line, as AutoEQ, Squiglink,\nand REW export. Three columns (Hz, low, high)\nmake a target range. Curves align at\n630 Hz ± 1 octave.",
+    let show_curves = gtk::Switch::new();
+    show_curves.set_active(true);
+    show_curves.set_tooltip_text(Some(
+        "Show the measurement and target. Turn off to tune by ear without them.",
     ));
-    note.set_xalign(0.0);
-    note.add_css_class("level-code");
-    content.append(&note);
-    let button = |label: &str| {
-        let button = gtk::Button::with_label(label);
-        content.append(&button);
-        button
-    };
-    let load_measurement = button("Measurements…");
-    let add_placement = button("ADD PLACEMENT…");
+    show_curves.update_property(&[gtk::accessible::Property::Label("Show curves")]);
+    let content = menu::panel("Curves", Some(show_curves.upcast_ref()));
+    let format_note = "Text or CSV with frequency and dB per line, as AutoEQ, \
+                       Squiglink, and REW export. Three columns (Hz, low, high) \
+                       make a target range. Curves align at 630 Hz ± 1 octave.";
+
+    let measurement = menu::section(&content, "MEASUREMENT");
+    let measurement_status = menu::status(&measurement);
+    let [
+        load_measurement,
+        add_placement,
+        measurement_details,
+        clear_measurement,
+    ] = <[gtk::Button; 4]>::try_from(menu::actions(
+        &measurement,
+        &["Load…", "Placement +", "Details", "Clear"],
+    ))
+    .expect("four actions");
+    load_measurement.set_tooltip_text(Some(format_note));
     add_placement.set_sensitive(false);
     add_placement.set_tooltip_text(Some(
         "Add another measurement of this headphone after putting it on again. \
          The graph shows how much its response moves between placements.",
     ));
-    let load_target = button("LOAD TARGET OR BOUNDS…");
-    let clear_measurement = button("CLEAR MEASUREMENT");
-    let clear_target = button("CLEAR TARGET");
-    let clear_placements = button("CLEAR PLACEMENTS");
+    let clear_placements = gtk::Button::with_label("Clear placements");
+    clear_placements.add_css_class("menu-action");
+    clear_placements.set_halign(gtk::Align::Start);
     clear_placements.set_visible(false);
-    let fit_bass = button("FIT BASS TO TARGET");
+    measurement.append(&clear_placements);
+
+    let target = menu::section(&content, "TARGET");
+    let target_status = menu::status(&target);
+    let [load_target, target_details, clear_target] =
+        <[gtk::Button; 3]>::try_from(menu::actions(&target, &["Load…", "Details", "Clear"]))
+            .expect("three actions");
+    load_target.set_tooltip_text(Some(format_note));
+
+    let tools = menu::section(&content, "CORRECT");
+    let fit_bass = menu::command(
+        &tools,
+        "Fit bass to target",
+        "Bands below 1 kHz from the measurement. Tune the treble by ear.",
+    );
     fit_bass.set_sensitive(false);
     fit_bass.set_tooltip_text(Some(
         "Add a few bands that bring the measurement to the target (or the middle of \
          the range) below 1 kHz. Bass is consistent from head to head, so a \
          measurement is a good guide there; tune the treble by ear with TONE GEN.",
     ));
-    let measurement_details = button("Measurement details…");
-    let target_details = button("Target details…");
-    let show_curves = gtk::CheckButton::with_label("Show curves");
-    show_curves.set_active(true);
-    show_curves.set_tooltip_text(Some(
-        "Hide the measurement and target to tune by ear without them",
-    ));
-    content.append(&show_curves);
+
     let popover = gtk::Popover::new();
+    popover.add_css_class("menu-popover");
     popover.set_child(Some(&content));
     menu.set_popover(Some(&popover));
     Rc::new(CurvesUi {
@@ -2952,6 +3005,8 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         target_details,
         fit_bass,
         show_curves,
+        measurement_status,
+        target_status,
     })
 }
 
@@ -2965,11 +3020,11 @@ fn wire_bass_fit(
     graph: &gtk::DrawingArea,
     status: &gtk::Label,
 ) {
-    ui.show_curves.connect_toggled({
+    ui.show_curves.connect_active_notify({
         let model = model.clone();
         let graph = graph.clone();
-        move |button| {
-            model.overlay.borrow_mut().hidden = !button.is_active();
+        move |switch| {
+            model.overlay.borrow_mut().hidden = !switch.is_active();
             graph.queue_draw();
         }
     });
@@ -7060,6 +7115,95 @@ fn install_css() {
             font-size: 11px;
         }
 
+        /* Menus built with menu.rs: a title, hairline-separated sections,
+           a status line, and small text actions. */
+        .menu-panel {
+            min-width: 300px;
+        }
+
+        .menu-head {
+            padding: 2px 2px 10px 2px;
+        }
+
+        .menu-title {
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 16px;
+            font-weight: 500;
+        }
+
+        .menu-section {
+            border-top: 1px solid @rule;
+            padding: 10px 2px 8px 2px;
+        }
+
+        .menu-caption {
+            color: @dim;
+            font-size: 9.5px;
+            font-weight: 500;
+            letter-spacing: 1.2px;
+        }
+
+        .menu-status {
+            color: @ink;
+            font-size: 12.5px;
+        }
+
+        .menu-actions {
+            margin-left: -6px;
+        }
+
+        button.menu-action,
+        popover button.menu-action {
+            background: none;
+            border: none;
+            box-shadow: none;
+            color: @dim;
+            font-size: 11.5px;
+            font-weight: 500;
+            min-height: 24px;
+            padding: 0 6px;
+        }
+
+        button.menu-action:hover {
+            color: @ink;
+        }
+
+        button.menu-action:disabled {
+            color: @faint;
+            opacity: 0.6;
+        }
+
+        button.menu-command,
+        popover button.menu-command {
+            border: 1px solid @edge;
+            border-radius: 4px;
+            margin-top: 4px;
+            padding: 9px 12px;
+        }
+
+        button.menu-command:hover {
+            border-color: @accent_bg_color;
+        }
+
+        button.menu-command:disabled {
+            opacity: 0.4;
+        }
+
+        .menu-command-title {
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .menu-command .menu-status {
+            color: @dim;
+            font-size: 11px;
+        }
+
+        .menu-arrow {
+            color: @dim;
+            font-size: 15px;
+        }
+
         popover > contents {
             background-color: @surface;
             border: 1px solid @edge;
@@ -7093,6 +7237,159 @@ fn install_css() {
             border-radius: 999px;
             min-height: 4px;
             min-width: 4px;
+        }
+        
+        /* The Input view: the same instrument printed on paper. Ink on
+           off-white, deeper signal colours (see theme::PAPER), and accent
+           text darkened so it holds its contrast. */
+        @define-color paper_ground #efeee9;
+        @define-color paper_raised #f7f6f2;
+        @define-color paper_ink #0b0b0c;
+        @define-color paper_dim #6a6a70;
+        @define-color paper_rule #dedcd6;
+        @define-color paper_edge #c9c8c2;
+
+        .paper,
+        .paper .instrument-header {
+            background-color: @paper_ground;
+            color: @paper_ink;
+        }
+
+        .paper .instrument-header {
+            border-bottom-color: @paper_rule;
+        }
+
+        .paper button,
+        .paper entry,
+        .paper spinbutton,
+        .paper dropdown > button,
+        .paper .workspace-switcher,
+        .paper button.power,
+        .paper button.band-power,
+        .paper button.band-remove,
+        .paper .kind-picker button,
+        .paper .ear-picker button {
+            border-color: @paper_edge;
+            color: @paper_ink;
+        }
+
+        .paper button:hover {
+            background-color: alpha(@paper_ink, 0.05);
+        }
+
+        .paper button.flat,
+        .paper windowcontrols button,
+        .paper .brand-menu > button,
+        .paper button.menu-action {
+            border-color: transparent;
+        }
+
+        .paper .workspace-switcher button {
+            color: @paper_dim;
+        }
+
+        .paper .workspace-switcher button:checked,
+        .paper .kind-picker button:checked,
+        .paper .ear-picker button:checked,
+        .paper .segmented button:checked {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper .header-status,
+        .paper .knob-caption,
+        .paper .menu-caption,
+        .paper .level-code,
+        .paper .tile-subtitle,
+        .paper button.menu-action,
+        .paper .menu-arrow,
+        .paper .footer-menu > button,
+        .paper button.band-chip {
+            color: @paper_dim;
+        }
+
+        .paper button.menu-action:hover,
+        .paper .footer-menu > button:hover,
+        .paper .menu-status {
+            color: @paper_ink;
+        }
+
+        .paper .menu-command .menu-status {
+            color: @paper_dim;
+        }
+
+        .paper .menu-section {
+            border-top-color: @paper_rule;
+        }
+
+        .paper button.band-chip {
+            border-color: @paper_rule;
+        }
+
+        .paper button.band-chip:checked {
+            border-color: @paper_ink;
+            color: @paper_ink;
+        }
+
+        .paper label.band-number {
+            color: @paper_ink;
+        }
+
+        .paper .band-panel {
+            background-color: alpha(@paper_raised, 0.97);
+            border-color: @paper_edge;
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+        }
+
+        .paper popover > contents {
+            background-color: @paper_raised;
+            border-color: @paper_edge;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+            color: @paper_ink;
+        }
+
+        .paper .knob-value {
+            color: @paper_ink;
+        }
+
+        .paper .knob-value.signal-blue {
+            color: #2f45d8;
+        }
+
+        .paper .knob-value.signal-green {
+            color: #0a9a5a;
+        }
+
+        .paper .knob-value.signal-red {
+            color: #dd2a3c;
+        }
+
+        .paper checkbutton check {
+            border-color: @paper_dim;
+        }
+
+        .paper button.power:checked,
+        .paper button.band-power:checked,
+        .paper .footer-menu.on > button,
+        .paper button.footer-flat:checked {
+            border-color: shade(@accent_bg_color, 0.7);
+            color: shade(@accent_bg_color, 0.7);
+            box-shadow: none;
+        }
+
+        .paper entry:focus,
+        .paper spinbutton:focus-within,
+        .paper dropdown > button:focus {
+            border-color: shade(@accent_bg_color, 0.7);
+        }
+
+        .paper scrollbar slider {
+            background-color: @paper_edge;
+        }
+
+        .paper separator {
+            background-color: @paper_rule;
         }
         "#,
     );

@@ -353,7 +353,8 @@ const SWEEP: f64 = 1.5 * PI;
 /// An encoder on a display: a fine track, the value as a coloured arc with a
 /// dot at its end, and a thin pointer.
 fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
-    use crate::theme::{self, RULE, WHITE};
+    use crate::theme;
+    theme::use_palette_for(knob);
     let imp = knob.imp();
     let size = width.min(height);
     let (cx, cy) = (width / 2.0, height / 2.0);
@@ -361,9 +362,9 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     let fraction = knob.fraction();
     let disabled = !knob.is_sensitive();
     let color = if disabled {
-        theme::DIM
+        theme::palette().dim
     } else {
-        imp.color.get().unwrap_or_else(|| {
+        imp.color.get().map(theme::adapt).unwrap_or_else(|| {
             let accent = crate::accent::current();
             (accent.0, accent.1, accent.2)
         })
@@ -371,7 +372,7 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     cr.set_line_cap(cairo::LineCap::Round);
     // Track
     cr.set_line_width(2.0);
-    theme::source(cr, RULE, 1.0);
+    theme::source(cr, theme::palette().rule, 1.0);
     cr.arc(cx, cy, radius, START, START + SWEEP);
     let _ = cr.stroke();
     // Value arc, from the minimum or from the centre.
@@ -401,11 +402,15 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     // Body and pointer
     cr.new_sub_path();
     cr.set_line_width(1.0);
-    theme::source(cr, WHITE, if knob.has_focus() { 0.7 } else { 0.22 });
+    theme::source(
+        cr,
+        theme::palette().ink,
+        if knob.has_focus() { 0.7 } else { 0.22 },
+    );
     cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
     let _ = cr.stroke();
     cr.set_line_width(1.6);
-    theme::source(cr, WHITE, if disabled { 0.4 } else { 0.95 });
+    theme::source(cr, theme::palette().ink, if disabled { 0.4 } else { 0.95 });
     cr.move_to(
         cx + (radius - 15.0).max(2.0) * angle.cos(),
         cy + (radius - 15.0).max(2.0) * angle.sin(),
