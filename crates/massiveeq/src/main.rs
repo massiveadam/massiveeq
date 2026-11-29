@@ -816,6 +816,8 @@ fn build_ui(app: &adw::Application) {
     ir_menu.set_label("IR");
     ir_menu.set_popover(Some(&ir_popover));
     ir_menu.add_css_class("footer-menu");
+    // Footer menus open upward; their arrows say so, as TONE GEN's does.
+    ir_menu.set_direction(gtk::ArrowType::Up);
     ir_menu.set_tooltip_text(Some("Impulse response"));
     let text_toggle = gtk::ToggleButton::with_label("TEXT");
     text_toggle.add_css_class("footer-flat");
@@ -827,6 +829,7 @@ fn build_ui(app: &adw::Application) {
         }
     });
     curves_ui.menu.add_css_class("footer-menu");
+    curves_ui.menu.set_direction(gtk::ArrowType::Up);
     let reset_filters_button = gtk::Button::with_label("Flatten all bands");
     reset_filters_button.add_css_class("popover-action");
     reset_filters_button.set_tooltip_text(Some(
@@ -955,26 +958,38 @@ fn build_ui(app: &adw::Application) {
         1180.0,
         adw::LengthUnit::Px,
     ));
+    // Below about 1010 px the horizontal footer no longer fits, so it stacks;
+    // the header then shortens the wordmark and drops the profile steppers,
+    // but undo, redo and the appearance menu stay reachable at every width.
+    // Only one breakpoint applies at a time, so each carries all its setters.
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        1010.0,
+        adw::LengthUnit::Px,
+    ));
+    let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
         820.0,
         adw::LengthUnit::Px,
     ));
-    for breakpoint in [&crowded, &narrow] {
+    for breakpoint in [&crowded, &narrow, &compact] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&compact_latency_slot, "visible", Some(&true.to_value()));
     }
-    narrow.add_setter(
-        &footer,
-        "orientation",
-        Some(&gtk::Orientation::Vertical.to_value()),
-    );
-    narrow.add_setter(&brand, "visible", Some(&false.to_value()));
-    narrow.add_setter(&history_box, "visible", Some(&false.to_value()));
-    narrow.add_setter(&previous_profile, "visible", Some(&false.to_value()));
-    narrow.add_setter(&next_profile, "visible", Some(&false.to_value()));
+    for breakpoint in [&narrow, &compact] {
+        breakpoint.add_setter(
+            &footer,
+            "orientation",
+            Some(&gtk::Orientation::Vertical.to_value()),
+        );
+    }
+    if let Some(wordmark) = brand.child() {
+        compact.add_setter(&wordmark, "label", Some(&"M/EQ".to_value()));
+    }
+    compact.add_setter(&previous_profile, "visible", Some(&false.to_value()));
+    compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
     // Move the output picker before either narrow header can crowd navigation.
-    for breakpoint in [&crowded, &narrow] {
+    for breakpoint in [&crowded, &narrow, &compact] {
         breakpoint.connect_apply({
             let header = header.clone();
             let footer_start = footer_start.clone();
@@ -1000,6 +1015,7 @@ fn build_ui(app: &adw::Application) {
     }
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
+    window.add_breakpoint(compact);
     profile_list.connect_row_activated({
         let popover = profile_popover.clone();
         move |_, _| popover.popdown()
@@ -2858,6 +2874,8 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
             "Clear {count} placement{}",
             if count == 1 { "" } else { "s" }
         ));
+        // A fit result describes the curves it was made from.
+        ui.fit_result.set_visible(false);
         let has_measurement = curves.measurement.is_some();
         ui.measurement_details.set_sensitive(has_measurement);
         ui.clear_measurement.set_sensitive(has_measurement);
@@ -2926,11 +2944,14 @@ struct CurvesUi {
     /// What is loaded, under each section's caption.
     measurement_status: gtk::Label,
     target_status: gtk::Label,
+    /// The last fit's result; the status line is soon replaced by saving.
+    fit_result: gtk::Label,
 }
 
 fn build_curves_menu() -> Rc<CurvesUi> {
     let menu = gtk::MenuButton::new();
     menu.set_label("CURVES");
+    menu.update_property(&[gtk::accessible::Property::Label("Curves")]);
     menu.add_css_class("comparison-menu");
     menu.set_tooltip_text(Some(
         "Show a headphone measurement and a target behind the EQ",
@@ -2941,7 +2962,12 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         "Show the measurement and target. Turn off to tune by ear without them.",
     ));
     show_curves.update_property(&[gtk::accessible::Property::Label("Show curves")]);
-    let content = menu::panel("Curves", Some(show_curves.upcast_ref()));
+    let show = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let show_label = gtk::Label::new(Some("SHOW"));
+    show_label.add_css_class("menu-caption");
+    show.append(&show_label);
+    show.append(&show_curves);
+    let content = menu::panel("Curves", Some(show.upcast_ref()));
     let format_note = "Text or CSV with frequency and dB per line, as AutoEQ, \
                        Squiglink, and REW export. Three columns (Hz, low, high) \
                        make a target range. Curves align at 630 Hz ± 1 octave.";
@@ -3003,6 +3029,9 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         "Bands below 1 kHz from the measurement. Tune the treble by ear.",
     );
     fit_bass.set_sensitive(false);
+    let fit_result = menu::status(&tools);
+    fit_result.set_margin_top(6);
+    fit_result.set_visible(false);
     fit_bass.set_tooltip_text(Some(
         "Add a few bands that bring the measurement to the target (or the middle of \
          the range) below 1 kHz. Bass is consistent from head to head, so a \
@@ -3027,6 +3056,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         show_curves,
         measurement_status,
         target_status,
+        fit_result,
     })
 }
 
@@ -3049,6 +3079,7 @@ fn wire_bass_fit(
         }
     });
     ui.fit_bass.connect_clicked({
+        let fit_result = ui.fit_result.clone();
         let model = model.clone();
         let menu = ui.menu.clone();
         let filter_list = filter_list.clone();
@@ -3096,7 +3127,8 @@ fn wire_bass_fit(
                 if fit.filters.is_empty() || room < fit.filters.len() {
                     Err(fit)
                 } else {
-                    document.graphic_eqs.clear();
+                    // The fit was computed on top of everything in the profile,
+                    // GraphicEQ included, so keep it.
                     document.filters.extend(fit.filters.iter().cloned());
                     Ok((
                         fit,
@@ -3114,19 +3146,27 @@ fn wire_bass_fit(
                     set_analysis_label(&analysis_label, &preview);
                     *model.analysis.borrow_mut() = Some(preview);
                     graph.queue_draw();
-                    status.set_text(&format!(
+                    let summary = format!(
                         "Added {} band{} below 1 kHz: {:.1} dB from the target, was {:.1} dB. \
                          Now tune the treble by ear with TONE GEN.",
                         fit.filters.len(),
                         if fit.filters.len() == 1 { "" } else { "s" },
                         fit.rms_after_db,
                         fit.rms_before_db,
-                    ));
+                    );
+                    status.set_text(&summary);
+                    fit_result.set_text(&summary);
+                    fit_result.set_visible(true);
                 }
-                Err(fit) if fit.filters.is_empty() => status.set_text(&format!(
-                    "The bass is already within {:.1} dB of the target; nothing to add",
-                    fit.rms_before_db
-                )),
+                Err(fit) if fit.filters.is_empty() => {
+                    let summary = format!(
+                        "The bass is already within {:.1} dB of the target; nothing to add",
+                        fit.rms_before_db
+                    );
+                    status.set_text(&summary);
+                    fit_result.set_text(&summary);
+                    fit_result.set_visible(true);
+                }
                 Err(_) => status.set_text("This profile has no room for more bands"),
             }
         }
@@ -3406,8 +3446,17 @@ fn build_tone_page() -> (gtk::Box, Rc<ToneUi>) {
         "Level before the EQ. Pink noise matches a sine's loudness at the same setting \
          and stops at −22 dBFS, where its peaks reach the sine's −12 dBFS limit.",
     ));
-    card.append(&frequency);
-    card.append(&level);
+    // Each slider gets a caption, as the readouts above them do.
+    for (caption, scale) in [("FREQUENCY", &frequency), ("LEVEL", &level)] {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let label = gtk::Label::new(Some(caption));
+        label.add_css_class("section-label");
+        label.set_width_chars(10);
+        label.set_xalign(0.0);
+        row.append(&label);
+        row.append(scale);
+        card.append(&row);
+    }
 
     // One-click corrections at the tone's frequency.
     let fix_caption = gtk::Label::new(Some("ADJUST 1.00 kHz"));
@@ -3467,14 +3516,9 @@ fn tone_settings(ui: &ToneUi) -> serde_json::Value {
     })
 }
 
-/// Send the tone's settings (which also keeps it alive), or stop it.
-fn push_tone(model: &Model, ui: &ToneUi, device_drop: &gtk::DropDown, status: &gtk::Label) {
-    if model.tasks.is_closed() {
-        return;
-    }
-    let frequency = tone_frequency(ui.frequency.value());
-    ui.frequency_label
-        .set_text(&format_band_frequency(frequency));
+/// The correction caption: the width the next press uses, or that a boost
+/// reached its limit at this frequency.
+fn update_fix_caption(ui: &ToneUi, frequency: f64) {
     let width = tone_fix_octaves(ui, frequency);
     let capped = ui
         .capped_at
@@ -3496,6 +3540,18 @@ fn push_tone(model: &Model, ui: &ToneUi, device_drop: &gtk::DropDown, status: &g
         ),
         None => "CHOOSE A SINE OR A NOISE BAND TO ADJUST".to_owned(),
     });
+}
+
+/// Send the tone's settings (which also keeps it alive), or stop it.
+fn push_tone(model: &Model, ui: &ToneUi, device_drop: &gtk::DropDown, status: &gtk::Label) {
+    if model.tasks.is_closed() {
+        return;
+    }
+    let frequency = tone_frequency(ui.frequency.value());
+    ui.frequency_label
+        .set_text(&format_band_frequency(frequency));
+    update_fix_caption(ui, frequency);
+    let width = tone_fix_octaves(ui, frequency);
     for (button, _) in &ui.fixes {
         button.set_sensitive(width.is_some());
     }
@@ -3699,6 +3755,7 @@ fn wire_tone(
                 // Unchanged at the boost limit: say so and stop.
                 let Some(index) = outcome.index else {
                     ui.capped_at.set(Some(frequency));
+                    update_fix_caption(&ui, frequency);
                     status.set_text(&format!(
                         "Boosts from the tone panel stop at +{:.0} dB here; drag the band for more",
                         editing::tone_fix::BOOST_CAP_DB
@@ -3715,6 +3772,7 @@ fn wire_tone(
                 // panel's caption keeps the notice until the tone moves.
                 if outcome.capped {
                     ui.capped_at.set(Some(frequency));
+                    update_fix_caption(&ui, frequency);
                 }
                 status.set_text(&if outcome.capped {
                     format!(
@@ -6544,8 +6602,22 @@ fn install_css() {
             font-family: "Inter Display", "Inter", sans-serif;
             font-size: 14px;
             font-weight: 500;
-            min-width: 150px;
+            min-width: 120px;
             padding: 0 12px;
+        }
+
+        /* Without the steppers beside it, the profile button rounds its
+           own corners. */
+        .preset > menubutton.preset-menu:first-child > button {
+            border-radius: 4px 0 0 4px;
+        }
+
+        .preset > menubutton.preset-menu:last-child > button {
+            border-radius: 0 4px 4px 0;
+        }
+
+        .preset > menubutton.preset-menu:only-child > button {
+            border-radius: 4px;
         }
 
         .preset.live .preset-menu > button {
@@ -7288,6 +7360,17 @@ fn install_css() {
             padding: 6px 0;
         }
 
+        popover > arrow {
+            background-color: @surface;
+            border: 1px solid @edge;
+        }
+
+        .segmented button:checked:disabled {
+            background-color: alpha(@ink, 0.18);
+            border-color: @edge;
+            color: @dim;
+        }
+
         popover > contents {
             background-color: @surface;
             border: 1px solid @edge;
@@ -7426,6 +7509,36 @@ fn install_css() {
             box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
         }
 
+        .paper popover > arrow {
+            background-color: @paper_raised;
+            border-color: @paper_edge;
+        }
+
+        .paper .panel-title,
+        .paper .menu-title {
+            color: @paper_ink;
+        }
+
+        .paper .accent-swatch {
+            box-shadow: inset 0 0 0 1px @paper_edge;
+        }
+
+        .paper .accent-swatch:checked {
+            box-shadow: inset 0 0 0 1.5px @paper_ink;
+        }
+
+        .paper checkbutton check:checked {
+            background-color: @accent_paper;
+            border-color: @accent_paper;
+            color: @paper_ground;
+        }
+
+        .paper .segmented button:checked:disabled {
+            background-color: alpha(@paper_ink, 0.18);
+            border-color: @paper_edge;
+            color: @paper_dim;
+        }
+
         .paper popover > contents {
             background-color: @paper_raised;
             border-color: @paper_edge;
@@ -7455,23 +7568,23 @@ fn install_css() {
 
         .paper button.footer-toggle:checked {
             background-color: alpha(@accent_bg_color, 0.16);
-            border-color: shade(@accent_bg_color, 0.7);
-            color: shade(@accent_bg_color, 0.55);
+            border-color: @accent_paper;
+            color: @accent_paper;
         }
 
         .paper button.power:checked,
         .paper button.band-power:checked,
         .paper .footer-menu.on > button,
         .paper button.footer-flat:checked {
-            border-color: shade(@accent_bg_color, 0.7);
-            color: shade(@accent_bg_color, 0.7);
+            border-color: @accent_paper;
+            color: @accent_paper;
             box-shadow: none;
         }
 
         .paper entry:focus,
         .paper spinbutton:focus-within,
         .paper dropdown > button:focus {
-            border-color: shade(@accent_bg_color, 0.7);
+            border-color: @accent_paper;
         }
 
         .paper scrollbar slider {

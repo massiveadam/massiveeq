@@ -18,10 +18,11 @@ section explains what it does and does not use.
   and low pass, up to 16 bands), RNNoise noise reduction, a noise gate, and a
   compressor, published as a **MassiveEQ Microphone** source. An optional
   native VST3 or LV2 rack can replace the built-in chain.
-- FIT BASS TO TARGET (Curves): add up to four bands that bring the measurement
+- Fit bass to target (CURVES menu): add up to four bands that bring the measurement
   to the target, or the middle of a range, below 1 kHz, leaving the treble for
   tuning by ear. One undo step removes them.
-- Show curves (Curves): hide the measurement and target while tuning by ear.
+- A Show switch in the CURVES menu hides the measurement and target while
+  tuning by ear.
 - A personal EQ guide (`docs/personal-eq.md`): bass from the measurement,
   treble by ear with TONE GEN, overall balance with Tilt, then taste.
 - Accent color: follow the desktop's accent (GNOME, KDE Plasma, and others
@@ -44,7 +45,7 @@ section explains what it does and does not use.
 - Block volume jumps (same menu): undo any raise of more than 10% at once,
   such as an app or Bluetooth headphones pushing the volume to 100%. Volume
   keys still work, and the menu shows the last jump it blocked.
-- Import several left/right measurement files in Curves → Measurements,
+- Import several left/right measurement files in CURVES → Measurement → Load…,
   average takes per ear, or merge both ears with equal weight. Preview and
   revise ear assignments, remove takes, and optionally match levels before
   applying. Original takes remain stored for later changes.
@@ -69,11 +70,6 @@ section explains what it does and does not use.
 - Open the editor on the system's current output with its playing profile in
   focus, and follow newly connected outputs (or a new system default) to
   their assigned profile.
-- Mark what is actually playing: a LIVE badge beside the profile name and on
-  profile bank rows in use, a SYSTEM OUTPUT badge for the default output, and
-  "Assigned · … (not connected)" for profiles waiting on an absent output.
-  Outputs with filters off, the engine off, or a comparison on its bypass
-  slot show as PAUSED instead of LIVE.
 - Wait to follow a newly connected output until the editor has been idle for
   a few seconds and no menu is open; a Bluetooth headset switching between
   call and music routes no longer counts as a new output.
@@ -85,8 +81,7 @@ section explains what it does and does not use.
   (14-channel HeSuVi) impulse responses. Stereo profiles are unchanged. A 7.1
   profile exposes a selectable "MassiveEQ 7.1" sink
   that takes over as the system output for its device; Filters off keeps the
-  sink and plays a standard downmix. The convolution page shows the detected
-  layout.
+  sink and plays a standard downmix. The IR menu shows the detected layout.
 - Apply parametric filters and GraphicEQ on top of an impulse response in the
   same profile, per ear.
 - Add a tone finder: a sine or band of pink noise through the current EQ,
@@ -99,7 +94,7 @@ section explains what it does and does not use.
   floating panel beside its node with low shelf, peak, and high shelf drawn as symbols, ears, and frequency, gain, and Q knobs; scroll over a node for Q, Escape to close.
   Band chips in the footer replace the fader bank. The header becomes a
   preset bar (profile bank, undo/redo, A/B, output) and the footer holds
-  Filters, Listen, the bands, Bass/Tilt/Output knobs, and Text, IR, Curves.
+  Filters, TONE GEN, the bands, Bass/Tilt/Output knobs, and Text, IR, Curves.
 
 ### Changed
 
@@ -227,11 +222,9 @@ section explains what it does and does not use.
   chips, and text no longer disagree and the band panel opens on the right
   node.
 - Name the filter-type and ear buttons for screen readers.
-- Apply the narrow (under 720 px) layout. It never took effect because the
+- Apply the narrow layout. It never took effect because the
   wider route breakpoint, added later, always won; narrow windows were
   clipped on the right instead of reflowing.
-- Mark the Convolution tab, not Parametric, when the editor opens on a
-  convolution profile.
 - Play 4-channel impulse responses as true stereo. They previously played only
   their L→L and L→R channels, as the left and right ears.
 

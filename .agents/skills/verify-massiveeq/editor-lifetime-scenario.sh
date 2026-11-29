@@ -67,7 +67,7 @@ scenario() {
  ui click "Close" button
  sleep 0.5
  ui dump >"$(dirname "$out")/editor-failed-save-ui.txt"
- rg -q 'could not be saved|Permission denied' "$(dirname "$out")/editor-failed-save-ui.txt"
+ grep -qE 'could not be saved|Permission denied' "$(dirname "$out")/editor-failed-save-ui.txt"
  meq GetProfile "$id" | jq -e '.text | contains("Gain -1.75 dB")'
  echo 'PASS: a failed save keeps the editor open and preserves the saved profile'
  chmod u+w "$directory"

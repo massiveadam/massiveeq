@@ -21,9 +21,11 @@ const NEW_PROFILE_ITEM: &str = "＋  New profile";
 
 const INSTALL_COMMAND: &str = "sudo pacman -S --needed carla pipewire-jack python lsp-plugins-lv2 noise-suppression-for-voice";
 const RNNOISE_LATENCY_MS: f64 = 10.0;
+/// In the Output view's order (low shelf, peak, high shelf), then the
+/// microphone's high and low pass.
 const KINDS: [FilterKind; 5] = [
-    FilterKind::Peaking,
     FilterKind::LowShelf,
+    FilterKind::Peaking,
     FilterKind::HighShelf,
     FilterKind::HighPass,
     FilterKind::LowPass,
@@ -290,7 +292,11 @@ impl State {
             ));
             self.ui.q.knob.set_value(filter.q);
             self.ui.band_enabled.set_active(filter.enabled);
-            let kind = KINDS.iter().position(|k| *k == filter.kind).unwrap_or(0);
+            let kind = KINDS
+                .iter()
+                .position(|k| *k == filter.kind)
+                .or_else(|| KINDS.iter().position(|k| *k == FilterKind::Peaking))
+                .unwrap_or(0);
             self.ui.kind.buttons[kind].set_active(true);
             if filter.enabled {
                 self.ui.selected_box.remove_css_class("disabled-band");
@@ -855,7 +861,8 @@ fn input_latency_summary(latency: &InputLatency) -> String {
 }
 
 fn input_header_markup(latency: &InputLatency) -> String {
-    use crate::theme::{PAPER, caption, span};
+    use crate::theme::{PAPER, span};
+    let caption = |text: &str| crate::theme::caption_in(PAPER, text);
     let escape = |text: &str| gtk::glib::markup_escape_text(text).to_string();
     let mut parts = vec![caption("MICROPHONE")];
     if latency.live
@@ -965,7 +972,11 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         analysis.clone(),
         document.clone(),
         selected.clone(),
-        Rc::new(RefCell::new(graph::Overlay::default())),
+        // A microphone EQ applies to every channel alike; no L/R legend.
+        Rc::new(RefCell::new(graph::Overlay {
+            no_channel_legend: true,
+            ..Default::default()
+        })),
     );
     graph.set_height_request(240);
     graph.set_vexpand(true);
@@ -1049,16 +1060,27 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         label.add_css_class("menu-caption");
         label
     };
-    let top_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    top_row.append(&caption("PROFILE"));
-    top_row.append(&profiles);
-    top_row.append(&profile_menu);
-    let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    gap.set_size_request(16, -1);
-    top_row.append(&gap);
-    top_row.append(&caption("MICROPHONE"));
-    top_row.append(&sources);
-    top_row.append(&refresh);
+    // Profile and microphone share a row, and the microphone wraps under the
+    // profile when the window is too narrow for both.
+    let profile_group = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    profile_group.append(&caption("PROFILE"));
+    profile_group.append(&profiles);
+    profile_group.append(&profile_menu);
+    let source_group = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    source_group.append(&caption("MICROPHONE"));
+    source_group.append(&sources);
+    source_group.append(&refresh);
+    for group in [&profile_group, &source_group] {
+        group.set_hexpand(true);
+        group.set_size_request(300, -1);
+    }
+    let top_row = adw::WrapBox::builder()
+        .child_spacing(24)
+        .line_spacing(8)
+        .justify(adw::JustifyMode::Fill)
+        .build();
+    top_row.append(&profile_group);
+    top_row.append(&source_group);
     body.append(&top_row);
     let status = gtk::Label::new(Some("Input off"));
     status.set_xalign(0.0);
@@ -1110,6 +1132,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     add_band.add_css_class("band-chip");
     add_band.add_css_class("add");
     add_band.set_valign(gtk::Align::Center);
+    add_band.set_halign(gtk::Align::Start);
     add_band.set_tooltip_text(Some("Add band"));
     add_band.update_property(&[gtk::accessible::Property::Label("Add band")]);
     let eq_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -1128,12 +1151,14 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let voice = gtk::MenuButton::new();
     voice.set_label("VOICE");
     voice.add_css_class("footer-menu");
+    voice.set_direction(gtk::ArrowType::Up);
     voice.set_valign(gtk::Align::Center);
     voice.set_tooltip_text(Some("Noise reduction, gate, and compressor"));
     voice.update_property(&[gtk::accessible::Property::Label("Voice processing")]);
     let advanced = gtk::MenuButton::new();
     advanced.set_label("PLUGINS");
     advanced.add_css_class("footer-menu");
+    advanced.set_direction(gtk::ArrowType::Up);
     advanced.set_valign(gtk::Align::Center);
     advanced.set_tooltip_text(Some("Use a custom VST3 or LV2 rack instead"));
     advanced.update_property(&[gtk::accessible::Property::Label("Advanced plugins")]);
@@ -1172,12 +1197,12 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let frequency = knob::LabeledKnob::new(
         knob::Knob::new(20.0, 20_000.0, 1000.0, knob::Taper::Log, false),
         "Freq",
-        |v| format!("{v:.0} Hz"),
+        crate::format_band_frequency,
     );
     let gain = knob::LabeledKnob::new(
         knob::Knob::new(-24.0, 24.0, 0.0, knob::Taper::Linear, true),
         "Gain",
-        |v| format!("{v:+.1} dB"),
+        |v| format!("{} dB", crate::signed_db(v, 1)),
     );
     let q = knob::LabeledKnob::new(
         knob::Knob::new(0.1, 20.0, 1.0, knob::Taper::Log, false),

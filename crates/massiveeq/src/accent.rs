@@ -76,9 +76,31 @@ impl Rgb {
         0.2126 * linear(self.0) + 0.7152 * linear(self.1) + 0.0722 * linear(self.2)
     }
 
+    /// The WCAG contrast ratio between two colours.
+    fn contrast(self, other: Self) -> f64 {
+        let (a, b) = (self.luminance(), other.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// This colour moved toward white (on a dark ground) or black (on a
+    /// light one) just far enough to reach `ratio` against `ground`, so even
+    /// a black accent stays visible on the black display.
+    pub fn readable_on(self, ground: Self, ratio: f64) -> Self {
+        let toward = if ground.luminance() < 0.5 {
+            Self(1.0, 1.0, 1.0)
+        } else {
+            Self(0.0, 0.0, 0.0)
+        };
+        (0..=50)
+            .map(|step| self.mix(toward, f64::from(step) / 50.0))
+            .find(|colour| colour.contrast(ground) >= ratio)
+            .unwrap_or(toward)
+    }
+
     /// The lighter tone used for accent text on the dark interface.
     pub fn text(self) -> Self {
         self.mix(Self(1.0, 1.0, 1.0), 0.12)
+            .readable_on(DISPLAY_GROUND, 4.5)
     }
 
     /// Text drawn on an accent background: dark or light, whichever reads better.
@@ -94,6 +116,14 @@ impl Rgb {
         }
     }
 }
+
+/// The Output display's ground and the Input view's paper (see theme.rs).
+const DISPLAY_GROUND: Rgb = Rgb(0.0, 0.0, 0.0);
+const PAPER_GROUND: Rgb = Rgb(
+    0xef as f64 / 255.0,
+    0xee as f64 / 255.0,
+    0xe9 as f64 / 255.0,
+);
 
 thread_local! {
     static CURRENT: Cell<Rgb> = const { Cell::new(DEFAULT) };
@@ -145,22 +175,29 @@ fn system_accent() -> Option<Rgb> {
     })
 }
 
+/// The chosen accent, lifted if needed to stay visible on the display.
 fn resolve(choice: &str) -> Rgb {
-    if choice == "system" {
+    let chosen = if choice == "system" {
         system_accent().unwrap_or(DEFAULT)
     } else {
         Rgb::parse(choice).unwrap_or(DEFAULT)
-    }
+    };
+    chosen.readable_on(DISPLAY_GROUND, 3.0)
 }
 
+/// The accent as each surface uses it. Fills and outlines keep 3:1 against
+/// the black display and text 4.5:1; the paper view gets its own darker
+/// version for text and outlines.
 fn css(accent: Rgb) -> String {
     format!(
         "@define-color accent_bg_color {};\n\
          @define-color accent_color {};\n\
-         @define-color accent_fg_color {};\n",
+         @define-color accent_fg_color {};\n\
+         @define-color accent_paper {};\n",
         accent.hex(),
         accent.text().hex(),
         accent.on_accent().hex(),
+        accent.readable_on(PAPER_GROUND, 4.5).hex(),
     )
 }
 
@@ -185,35 +222,24 @@ pub fn install() {
 
 fn refresh() {
     let accent = CHOICE.with(|choice| resolve(&choice.borrow()));
-    let previous = CURRENT.with(|current| current.replace(accent));
+    CURRENT.with(|current| current.set(accent));
     PROVIDER.with(|slot| {
         if let Some(provider) = slot.borrow().as_ref() {
             provider.load_from_string(&css(accent));
         }
     });
-    // Drawn widgets cache their output; redraw every one.
-    let (from, to) = (previous.hex(), accent.hex());
+    // Drawn widgets cache their output; redraw every one. Readouts carry
+    // the fixed signal colours, never the accent, so text needs no update.
     for window in gtk::Window::list_toplevels() {
-        redraw(&window, &from, &to);
+        redraw(&window);
     }
 }
 
-/// Redraw a widget tree, and recolor readouts whose markup carries the
-/// previous accent, so nothing waits for its next update to change color.
-fn redraw(widget: &gtk::Widget, from: &str, to: &str) {
+fn redraw(widget: &gtk::Widget) {
     widget.queue_draw();
-    if from != to
-        && let Some(label) = widget.downcast_ref::<gtk::Label>()
-        && label.uses_markup()
-    {
-        let markup = label.label();
-        if markup.contains(from) {
-            label.set_markup(&markup.replace(from, to));
-        }
-    }
     let mut child = widget.first_child();
     while let Some(next) = child {
-        redraw(&next, from, to);
+        redraw(&next);
         child = next.next_sibling();
     }
 }
@@ -404,6 +430,18 @@ mod tests {
         assert_eq!(Rgb::parse("ff7a1a"), None);
         assert_eq!(Rgb::parse("#ff7a1"), None);
         assert_eq!(Rgb::parse("#gg7a1a"), None);
+    }
+
+    #[test]
+    fn dark_accents_stay_visible_on_both_surfaces() {
+        let black = Rgb(0.0, 0.0, 0.0);
+        let lifted = black.readable_on(DISPLAY_GROUND, 3.0);
+        assert!(lifted.contrast(DISPLAY_GROUND) >= 3.0);
+        assert!(black.text().contrast(DISPLAY_GROUND) >= 4.5);
+        let white = Rgb(1.0, 1.0, 1.0);
+        assert!(white.readable_on(PAPER_GROUND, 4.5).contrast(PAPER_GROUND) >= 4.5);
+        // A colour that already reads is left alone.
+        assert_eq!(CLASSIC.readable_on(DISPLAY_GROUND, 3.0), CLASSIC);
     }
 
     #[test]

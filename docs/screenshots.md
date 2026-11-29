@@ -53,11 +53,17 @@ A target range is drawn as a faint band with dotted edges, and the corrected
 measurement in green. Four placements of the measurement are drawn as a
 spread around their median.
 
-![FIT BASS TO TARGET applied](screenshots/fit-bass.png)
+![Fit bass to target applied](screenshots/fit-bass.png)
 
-**FIT BASS TO TARGET** added three bands (7–9) that bring the bass onto the
+**Fit bass to target** added three bands (7–9) that bring the bass onto the
 middle of the range below 1 kHz and leave the treble untouched for tuning by
 ear. See the [personal EQ guide](personal-eq.md).
+
+![The measurements dialog with four takes](screenshots/measurements-dialog.png)
+
+**Load…** under MEASUREMENT opens the measurements dialog: add takes, assign
+each to an ear, choose separate left/right or merged averages, and optionally
+match their levels. The original files are kept.
 
 ## Impulse responses
 
@@ -93,8 +99,9 @@ or choose a custom color.
 
 ![The editor at 760 pixels wide](screenshots/narrow-window.png)
 
-In narrow windows the output picker and controls move into the footer and the
-band chips scroll.
+In narrow windows the output picker moves into the footer, the footer stacks
+into rows, and the wordmark shortens to M/EQ; undo, redo, and the appearance
+menu stay in the header.
 
 ## Noctalia quick controls
 

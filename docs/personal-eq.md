@@ -19,14 +19,14 @@ optional, but step 1 uses them.
 
 ## 1. Correct the bass from the measurement
 
-1. Open **CURVES**. Load a measurement of your headphone with
-   **Measurements…**, and a target line or target range with **Load target or
-   bounds…**. Use files you have the rights to use, such as your own
+1. Open **CURVES**. Load a measurement of your headphone with **Load…**
+   under MEASUREMENT, and a target line or target range with **Load…** under
+   TARGET. Use files you have the rights to use, such as your own
    measurements or AutoEQ data.
-2. Select **FIT BASS TO TARGET**. MassiveEQ adds up to four bands (a low shelf
-   and peaks) that bring the measurement to the target below 1 kHz. Against a
-   range, it fits the middle of the range. It does not touch the treble, and
-   the status line reports how close the fit came.
+2. Select **Fit bass to target**. MassiveEQ adds up to four bands (a low
+   shelf and peaks) that bring the measurement to the target below 1 kHz.
+   Against a range, it fits the middle of the range. It does not touch the
+   treble, and the menu reports how close the fit came.
 3. If the headphone has a large tuning problem above that, such as a big
    midrange hump or a harsh treble shelf, fix it with a broad band now, so it
    doesn't distract you in step 2.
@@ -39,7 +39,7 @@ measurement, set the bass by ear with the **Bass** knob instead.
 This step finds the narrow peaks and dips that occur on your head, which no
 measurement shows.
 
-1. In **CURVES**, turn off **Show curves**, so the measurement doesn't pull
+1. In **CURVES**, turn off the **Show** switch, so the measurement doesn't pull
    your judgement. The EQ curve stays visible.
 2. Select **TONE GEN** and open the menu beside it. Choose **Sine**, set a
    quiet level, and start around 1 kHz.
@@ -70,7 +70,7 @@ at 1 kHz and turns the whole response, so a little goes a long way. Hold
 
 Now add broad, gentle bands for preference: more sub-bass, a slightly leaner
 midbass, a touch of presence or air. Use low Q values (wide bands) and small
-gains. Turn **Show curves** back on to see where the result sits against your
+gains. Turn **Show** back on to see where the result sits against your
 target range. Inside the range is a sound starting point, not a rule.
 
 ## Compare and keep it safe

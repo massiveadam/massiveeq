@@ -71,9 +71,9 @@ the output it is playing on, with no per-app setup.
 
 - Load a headphone **measurement** and a **target** line or target range
   behind the EQ, and see the measurement as corrected by your filters.
-- **FIT BASS TO TARGET** adds a few bands that correct the measurement below
+- **Fit bass to target** adds a few bands that correct the measurement below
   1 kHz, where it holds from head to head, and leaves the treble for tuning
-  by ear. **Show curves** hides them while you listen. The
+  by ear. The **Show** switch hides the curves while you listen. The
   [personal EQ guide](docs/personal-eq.md) walks through the whole process.
 - **Import several measurement takes** at once, average them per ear or merge
   both ears, and add **placements** (re-seated measurements) drawn as a spread
@@ -355,10 +355,12 @@ row the chips wrap onto a second, then scroll.
 Profiles with other filter types (high-pass, notch, and so on) still load and
 play; their bands show their type and can be switched to one of the three.
 
-The header holds the profile bank (◀ ▾ ▶), undo and redo, **A/B**, the
-output picker with its assign action, and the engine switch. The footer
-holds **FILTERS**, **TONE GEN**, the bands, the **Bass**, **Tilt**, and
-**Output** knobs, and **TEXT**, **IR**, and **CURVES**. While **FILTERS** or
+The header holds the **MASSIVE/EQ** appearance menu, the **Output** and
+**Input** tabs, the profile bank (◀ ▾ ▶), undo and redo, **A/B**, the status
+strip, the output picker with its assign action, and the engine switch. The
+footer holds **FILTERS**, **TONE GEN**, **VOLUME**, the bands, the **Bass**,
+**Tilt**, and **Output** knobs, and **TEXT**, **IR**, and **CURVES**. Narrow
+windows stack the footer, then shorten the wordmark to **M/EQ**. While **FILTERS** or
 the engine is off, the graph dims: it shows the EQ you would hear, not what
 is playing.
 
@@ -379,7 +381,8 @@ starting points; scroll over the band to change them. Boosts stop at +3 dB,
 counting the peak filters already there, because peaks are easier to hear
 than dips and filling narrow notches tends to sound harsh. Full-range noise
 cannot locate a problem, so the buttons wait for a sine or a noise band.
-Every signal plays at the same RMS level, capped at −12 dBFS; start quiet.
+Every signal plays at the same RMS level: a sine stops at −12 dBFS, and pink
+noise at −22 dBFS, where its peaks reach the same limit. Start quiet.
 
 While the tone plays, the output level holds where it was when the tone
 started. Normally MassiveEQ re-matches loudness after every change, so music
@@ -416,17 +419,17 @@ informed by
 [Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like);
 see [MassiveEQ and other projects](#massiveeq-and-other-projects).
 
-**FIT BASS TO TARGET** adds up to four bands (a low shelf and peaks) that
+**Fit bass to target** adds up to four bands (a low shelf and peaks) that
 bring the measurement, with the current EQ, to the target below 1 kHz, or to
 the middle of a range. Bass is consistent between heads once a headphone
 seals, so the measurement is a reliable guide there; above 1 kHz the fit
 changes nothing, and the treble is better tuned by ear with **TONE GEN**. The
-bands are ordinary bands, and **Undo** removes them in one step. **Show
-curves** hides the measurement and target, so they don't sway your ears while
-you tune. See the [personal EQ guide](docs/personal-eq.md) for the full
+bands are ordinary bands, and **Undo** removes them in one step. The
+**Show** switch at the top of the menu hides the measurement and target, so
+they don't sway your ears while you tune. See the [personal EQ guide](docs/personal-eq.md) for the full
 workflow.
 
-**Add placement** adds more measurements of the same headphone, taken after
+**Placement +** adds more measurements of the same headphone, taken after
 putting it on again. The graph then shows the median with bands holding the
 middle half and 90% of placements, and corrects the median. A feature that
 moves a lot between placements is not worth EQ'ing precisely. Loading a new
@@ -674,9 +677,10 @@ snapshot or `massiveeqctl status --watch` for line-delimited live updates.
 
 ## Diagnostics
 
-The status strip in the header shows the PipeWire graph rate and whether
-playing audio arrives at that rate (`SOURCE NATIVE`) or is converted
-(`SOURCE 44.1 kHz → RESAMPLED`). Its tooltip explains the cause; most often
+The status strip in the header shows the PipeWire graph rate (`RATE 48.0
+kHz`) and the latency MassiveEQ adds (`DSP ~0 ms`). When playing audio
+arrives at another rate and is converted, it adds `SOURCE 44.1 kHz
+RESAMPLED`; what plays on which output is in its tooltip. Its tooltip explains the cause; most often
 PipeWire is allowed only one rate, which `default.clock.allowed-rates` fixes.
 With several rates allowed, the output switches to each track's rate and
 MassiveEQ rebuilds its chain for that rate, so EQ, impulse responses and the

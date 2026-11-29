@@ -4,7 +4,9 @@ The repository root `PKGBUILD` defines the rolling `massiveeq-git` package.
 MassiveEQ 1.0 is the first stable release. Releases are tagged `vX.Y.Z`; push a
 release tag together with (or before) the `main` commit it points at, so the
 first AUR version for it is computed from the tag rather than the fallback
-commit count.
+commit count: `git push --atomic origin main vX.Y.Z`. Merge release branches
+with a merge commit or a fast-forward, never a squash, so the tagged commit
+is in `main`'s history.
 
 ## Automatic updates
 

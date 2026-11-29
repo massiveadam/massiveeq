@@ -73,7 +73,7 @@ pub fn show(
         .transient_for(parent)
         .modal(true)
         .default_width(820)
-        .default_height(760)
+        .default_height(860)
         .build();
     let toolbar = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -606,6 +606,10 @@ impl Manager {
             (10000.0, "10k"),
             (20000.0, "20 kHz"),
         ] {
+            // In a narrow window 10k would run into 20 kHz.
+            if frequency == 10000.0 && w < 440.0 {
+                continue;
+            }
             let label_width = cr.text_extents(label).map_or(0.0, |e| e.width());
             let at = (x(frequency) - label_width / 2.0).clamp(left, left + w - label_width);
             cr.move_to(at, top + h + 18.0);

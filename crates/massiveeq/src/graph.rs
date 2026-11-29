@@ -47,6 +47,8 @@ pub struct Overlay {
     pub measurement_channels: Option<massiveeq_core::MeasurementChannels>,
     /// Curves are hidden, as while tuning by ear.
     pub hidden: bool,
+    /// Leave out the STEREO / L R legend, as for a microphone.
+    pub no_channel_legend: bool,
 }
 
 impl Overlay {
@@ -154,11 +156,13 @@ pub fn response_graph(
             if overlay_state.has_curves() && width < 430.0 {
                 context.translate(0.0, 14.0);
             }
-            draw_channel_legend(
-                context,
-                width,
-                stereo && overlay_state.measurement_channels.is_none(),
-            );
+            if !overlay_state.no_channel_legend {
+                draw_channel_legend(
+                    context,
+                    width,
+                    stereo && overlay_state.measurement_channels.is_none(),
+                );
+            }
             let _ = context.restore();
         }
 

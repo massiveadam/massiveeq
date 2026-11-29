@@ -30,6 +30,20 @@ fn target_center(target: &[CurvePoint], frequency: f64) -> f64 {
     (low + high) / 2.0
 }
 
+/// What `filters` add to the corrected curve as the graph shows it. The graph
+/// realigns the corrected curve over 630 Hz ± one octave, so a band that
+/// moves that window moves the whole curve with it.
+fn shown(filters: &[Filter]) -> impl Fn(f64) -> f64 + '_ {
+    let raw = move |f: f64| {
+        filters
+            .iter()
+            .map(|filter| filter_gain_db(filter, f, FIT_RATE))
+            .sum::<f64>()
+    };
+    let shift = alignment_level(&raw);
+    move |f| raw(f) - shift
+}
+
 struct Problem {
     /// Log-spaced frequencies below the cutoff, and the error to fix at each:
     /// target − (measurement + existing EQ), aligned as the graph aligns them.
@@ -65,12 +79,7 @@ impl Problem {
 
     /// Squared error left after `filters`, plus any change made above the cutoff.
     fn cost(&self, filters: &[Filter]) -> f64 {
-        let response = |f: f64| {
-            filters
-                .iter()
-                .map(|filter| filter_gain_db(filter, f, FIT_RATE))
-                .sum::<f64>()
-        };
+        let response = shown(filters);
         let below = self
             .below
             .iter()
@@ -83,12 +92,7 @@ impl Problem {
     }
 
     fn rms(&self, filters: &[Filter]) -> f64 {
-        let response = |f: f64| {
-            filters
-                .iter()
-                .map(|filter| filter_gain_db(filter, f, FIT_RATE))
-                .sum::<f64>()
-        };
+        let response = shown(filters);
         (self
             .below
             .iter()
@@ -115,22 +119,19 @@ fn band(kind: FilterKind, frequency: f64, gain_db: f64, q: f64) -> Filter {
 /// in dB with their gain, so project the error onto a unit response.
 fn best_gain(problem: &Problem, fixed: &[Filter], mut candidate: Filter) -> Filter {
     candidate.gain_db = 1.0;
-    let fixed_response = |f: f64| {
-        fixed
-            .iter()
-            .map(|filter| filter_gain_db(filter, f, FIT_RATE))
-            .sum::<f64>()
-    };
+    let fixed_response = shown(fixed);
+    let unit_band = [candidate.clone()];
+    let unit_response = shown(&unit_band);
     let (mut dot, mut norm) = (0.0, 0.0);
     for (f, error) in &problem.below {
-        let unit = filter_gain_db(&candidate, *f, FIT_RATE);
+        let unit = unit_response(*f);
         dot += (error - fixed_response(*f)) * unit;
         norm += unit * unit;
     }
     // Changes above the cutoff count against the fit, as in `cost`.
     let weight = 2.0 * problem.below.len() as f64 / problem.above.len().max(1) as f64;
     for f in &problem.above {
-        let unit = filter_gain_db(&candidate, *f, FIT_RATE);
+        let unit = unit_response(*f);
         norm += weight * unit * unit;
     }
     candidate.gain_db = if norm > 0.0 {
@@ -296,6 +297,32 @@ mod tests {
             assert!(response(&fit.filters, f).abs() < 0.6, "{f} Hz");
         }
         assert!(fit.filters.len() <= 4);
+    }
+
+    #[test]
+    fn reports_the_error_the_graph_shows_after_realignment() {
+        // A broad peak inside the 630 Hz alignment window: correcting it
+        // moves the window's level, and the graph realigns the curve.
+        let peak = band(FilterKind::Peaking, 350.0, 10.0, 0.7);
+        let measurement = curve(|f| response(std::slice::from_ref(&peak), f));
+        let target = curve(|_| 0.0);
+        let fit = fit_below(&measurement, &target, &|_| 0.0, 1_000.0, 4);
+        let corrected = |f: f64| curve_at(&measurement, f).0 + response(&fit.filters, f);
+        let shift = alignment_level(&corrected);
+        let octaves = (1_000.0_f64 / 20.0).log2();
+        let count = (octaves * 24.0).ceil() as usize;
+        let shown = ((0..=count)
+            .map(|i| {
+                let f = 20.0 * 2.0_f64.powf(octaves * i as f64 / count as f64);
+                (corrected(f) - shift).powi(2)
+            })
+            .sum::<f64>()
+            / (count + 1) as f64)
+            .sqrt();
+        assert!(
+            (shown - fit.rms_after_db).abs() < 0.05,
+            "{shown} vs {fit:?}"
+        );
     }
 
     #[test]

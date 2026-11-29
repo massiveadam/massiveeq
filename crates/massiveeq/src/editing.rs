@@ -326,22 +326,32 @@ pub mod tone_fix {
             })
             .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
             .map(|(index, _)| index);
-        // Boost already given here by other enabled peak bands on these ears.
-        let others = document
-            .filters
-            .iter()
-            .enumerate()
-            .filter(|(index, filter)| {
-                Some(*index) != existing
-                    && filter.enabled
-                    && filter.kind == FilterKind::Peaking
-                    && overlaps(filter.channels, channels)
-            })
-            .map(|(_, filter)| {
-                massiveeq_core::analysis::filter_gain_db(filter, frequency, 48_000.0)
-            })
-            .sum::<f64>()
-            .max(0.0);
+        // Boost already given here by other enabled peak bands, ear by ear:
+        // a cut in one ear never makes room for a boost in the other. The
+        // most-boosted ear the correction reaches sets the limit.
+        let boost_in = |ear: ChannelSelection| {
+            document
+                .filters
+                .iter()
+                .enumerate()
+                .filter(|(index, filter)| {
+                    Some(*index) != existing
+                        && filter.enabled
+                        && filter.kind == FilterKind::Peaking
+                        && overlaps(filter.channels, ear)
+                })
+                .map(|(_, filter)| {
+                    massiveeq_core::analysis::filter_gain_db(filter, frequency, 48_000.0)
+                })
+                .sum::<f64>()
+                .max(0.0)
+        };
+        let others = match channels {
+            ChannelSelection::All => {
+                boost_in(ChannelSelection::Left).max(boost_in(ChannelSelection::Right))
+            }
+            ear => boost_in(ear),
+        };
         let old = existing.map_or(0.0, |index| document.filters[index].gain_db);
         let wanted = old + delta_db;
         let gain = if delta_db > 0.0 {
@@ -717,6 +727,15 @@ mod tests {
         assert_eq!(document.filters[2].gain_db, 6.0);
         apply(&mut document, 8_000.0, 0.33, all, -3.0, fits).unwrap();
         assert_eq!(document.filters[2].gain_db, 3.0);
+        // Ears are limited separately: a cut in the right ear does not make
+        // room for more boost in the left.
+        let mut ears = ProfileDocument::empty("ears");
+        apply(&mut ears, 500.0, 0.7, ChannelSelection::Left, 2.0, fits).unwrap();
+        apply(&mut ears, 500.0, 0.7, ChannelSelection::Right, -2.0, fits).unwrap();
+        let both = apply(&mut ears, 500.0, 0.7, all, 3.0, fits).unwrap();
+        assert!(both.capped);
+        let added = &ears.filters[both.index.unwrap()];
+        assert!((added.gain_db - 1.0).abs() < 1e-6, "{added:?}");
         // No room: nothing is added.
         assert!(apply(&mut document, 500.0, 1.0, all, -1.0, |_| false).is_none());
     }

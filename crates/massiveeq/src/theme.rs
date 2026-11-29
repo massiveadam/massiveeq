@@ -137,7 +137,20 @@ pub fn span(color: Rgb, text: &str) -> String {
     )
 }
 
-/// Pango markup for a small caption before a value, as in "RATE 48.0 kHz".
+/// Pango markup for a small caption before a value, as in "RATE 48.0 kHz",
+/// on the Output display.
 pub fn caption(text: &str) -> String {
-    format!("<span size='88%' foreground='#8a8a90'>{text}</span>")
+    caption_in(DISPLAY, text)
+}
+
+/// A caption in a given palette's secondary colour, so it keeps its contrast
+/// on the paper view too.
+pub fn caption_in(palette: Palette, text: &str) -> String {
+    let byte = |v: f64| (v * 255.0).round() as u8;
+    format!(
+        "<span size='88%' foreground='#{:02x}{:02x}{:02x}'>{text}</span>",
+        byte(palette.dim.0),
+        byte(palette.dim.1),
+        byte(palette.dim.2)
+    )
 }
