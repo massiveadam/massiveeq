@@ -120,9 +120,9 @@ impl Rgb {
 /// The Output display's ground and the Input view's paper (see theme.rs).
 const DISPLAY_GROUND: Rgb = Rgb(0.0, 0.0, 0.0);
 const PAPER_GROUND: Rgb = Rgb(
-    0xef as f64 / 255.0,
-    0xee as f64 / 255.0,
-    0xe9 as f64 / 255.0,
+    0xbc as f64 / 255.0,
+    0xbc as f64 / 255.0,
+    0xb8 as f64 / 255.0,
 );
 
 thread_local! {

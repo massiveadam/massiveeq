@@ -52,15 +52,15 @@ pub const DISPLAY: Palette = Palette {
     rule: RULE,
 };
 
-/// Ink on off-white, with deeper signal colours that hold their contrast.
+/// Ink on mid grey, with deeper signal colours that hold their contrast.
 pub const PAPER: Palette = Palette {
     ink: hex(0x0b0b0c),
-    ground: hex(0xefeee9),
-    blue: hex(0x2f45d8),
-    green: hex(0x0a9a5a),
-    red: hex(0xdd2a3c),
-    dim: hex(0x6a6a70),
-    rule: hex(0xd3d2cc),
+    ground: hex(0xbcbcb8),
+    blue: hex(0x1f2fa8),
+    green: hex(0x04552f),
+    red: hex(0x8f1424),
+    dim: hex(0x3e3e42),
+    rule: hex(0xa9a9a5),
 };
 
 thread_local! {

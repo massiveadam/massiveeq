@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The Input view is printed on mid grey instead of off-white, so switching
+  from Output is less abrupt. Its signal and secondary text colours are
+  deepened to keep their contrast.
+
 ## 1.0.0 — 2026-11-29
 
 First stable release. Profiles, assignments, and microphone settings stored by

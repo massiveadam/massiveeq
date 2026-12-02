@@ -7407,14 +7407,14 @@ fn install_css() {
         }
         
         /* The Input view: the same instrument printed on paper. Ink on
-           off-white, deeper signal colours (see theme::PAPER), and accent
+           mid grey, deeper signal colours (see theme::PAPER), and accent
            text darkened so it holds its contrast. */
-        @define-color paper_ground #efeee9;
-        @define-color paper_raised #f7f6f2;
+        @define-color paper_ground #bcbcb8;
+        @define-color paper_raised #c6c6c2;
         @define-color paper_ink #0b0b0c;
-        @define-color paper_dim #6a6a70;
-        @define-color paper_rule #dedcd6;
-        @define-color paper_edge #c9c8c2;
+        @define-color paper_dim #3e3e42;
+        @define-color paper_rule #a9a9a5;
+        @define-color paper_edge #9c9c98;
 
         .paper,
         .paper .instrument-header {
@@ -7551,15 +7551,15 @@ fn install_css() {
         }
 
         .paper .knob-value.signal-blue {
-            color: #2f45d8;
+            color: #1f2fa8;
         }
 
         .paper .knob-value.signal-green {
-            color: #0a9a5a;
+            color: #04552f;
         }
 
         .paper .knob-value.signal-red {
-            color: #dd2a3c;
+            color: #8f1424;
         }
 
         .paper checkbutton check {
