@@ -9,7 +9,7 @@ on:
       - "site/**"
       - "crates/massiveeq/assets/wordmark.svg"
       - "packaging/org.massiveeq.MassiveEQ.svg"
-      - "docs/screenshots/editor-overview.png"
+      - "docs/screenshots/**"
       - "scripts/distro-compat.py"
       - ".github/workflows/site.yml"
   workflow_dispatch:
@@ -38,6 +38,10 @@ jobs:
           cp crates/massiveeq/assets/wordmark.svg _site/wordmark.svg
           cp packaging/org.massiveeq.MassiveEQ.svg _site/icon.svg
           cp docs/screenshots/editor-overview.png _site/editor.png
+          mkdir -p _site/shots
+          for shot in listen-tone-finder ab-comparison preference-bounds convolution-ir text-editor input-workspace android-editor android-library android-drawer; do
+            cp "docs/screenshots/$shot.png" _site/shots/
+          done
           python3 scripts/distro-compat.py render _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -5,18 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Setup and listening guide · MassiveEQ</title>
   <meta name="description" content="Install MassiveEQ on Arch Linux or Android and set up your first equalizer profile.">
-  <meta name="theme-color" content="#080909">
+  <meta name="theme-color" content="#000000">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img src="wordmark.svg" alt="MassiveEQ home" width="3174" height="815"></a>
+      <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
-        <a href="./#get">Download</a>
-        <a href="https://github.com/massiveadam/massiveeq">GitHub</a>
+        <a href="./#features"><span>01</span> Features</a>
+        <a href="./#get"><span>03</span> Get</a>
+        <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
       </nav>
+      <div class="header-actions">
+        <a class="button" href="./#support">Support</a>
+        <a class="button primary" data-download href="./#get">Download ↓</a>
+      </div>
     </div>
   </header>
 
@@ -93,7 +98,9 @@ cargo test --workspace --release --locked</code></pre>
         <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/screenshots.md">Screenshots</a>
         <a href="privacy.html">Privacy</a>
       </nav>
+      <img class="footer-mark" src="logo.svg" alt="" width="3174" height="815" loading="lazy">
     </div>
   </footer>
+  <script src="download.js"></script>
 </body>
 </html>
