@@ -5,7 +5,7 @@
 
 Name:           massiveeq
 Version:        @VERSION@
-Release:        0
+Release:        0%{?dist}
 Summary:        Device-aware system equalizer for PipeWire
 License:        MIT
 URL:            https://massiveeq.org
