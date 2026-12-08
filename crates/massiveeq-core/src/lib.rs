@@ -12,6 +12,7 @@ pub mod measurement;
 pub mod model;
 pub mod parser;
 pub mod pipewire;
+pub mod preference;
 pub mod storage;
 pub mod upgrade;
 pub mod volume;
@@ -19,8 +20,8 @@ pub mod volume;
 pub use analysis::{ChannelAnalysis, ProfileAnalysis, analyze_profile, analyze_profile_preview};
 pub use curve::{
     CurveCompensation, CurveKind, CurveMetadata, CurvePoint, CurveTransducer, Curves, Excursion,
-    FIXTURES, MAX_PLACEMENTS, MeasurementField, alignment_level, curve_at, excursions, fixture_key,
-    is_range, measurement_field, parse_curve,
+    FIXTURES, MAX_PLACEMENTS, MeasurementField, TargetAdjustment, alignment_level, curve_at,
+    excursions, fixture_key, is_range, measurement_field, parse_curve,
 };
 pub use layout::{ImpulseLayout, ImpulseRoute, SURROUND_71_POSITIONS, validate_impulse};
 pub use measurement::{

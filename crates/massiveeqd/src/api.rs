@@ -291,6 +291,25 @@ impl Service {
         serde_json::to_string(&curves).map_err(failed)
     }
 
+    /// Save the bass and treble applied to a profile's target, given as JSON
+    /// `{"bass_db": …, "treble_db": …}`. Returns the profile's curves.
+    async fn set_target_adjustment(
+        &self,
+        id: &str,
+        adjustment: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let adjustment = serde_json::from_str(adjustment).map_err(failed)?;
+        let state = self.state.lock().await;
+        let curves = state
+            .storage
+            .set_target_adjustment(&state.library, id, adjustment)
+            .map_err(failed)?;
+        let result = serde_json::to_string(&curves).map_err(failed)?;
+        Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        Ok(result)
+    }
+
     async fn get_curves(&self, id: &str) -> fdo::Result<String> {
         let state = self.state.lock().await;
         if !state.library.profiles.contains_key(id) {

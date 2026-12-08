@@ -167,6 +167,16 @@ informed by
 [Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like);
 see [MassiveEQ and other projects](credits.md).
 
+**BASS** and **TREBLE** under TARGET tilt the target to taste with the two
+shelves listeners adjusted in Harman's published preference studies
+(105 Hz and 2.5 kHz; the slopes are fitted to the 2013 paper's figure). The
+outer marks on each slider show where the middle 90% of the 2015 study's
+249 listeners set it, relative to the average listener, whom a
+Harman-style target already matches. Around any other target they show how
+much tastes differ, not where the best setting is. The setting is saved with
+the profile and kept when you load another target, and **Fit bass to
+target** uses the adjusted target.
+
 **Fit bass to target** adds up to four bands (a low shelf and peaks) that
 bring the measurement, with the current EQ, to the target below 1 kHz, or to
 the middle of a range. Bass is consistent between heads once a headphone

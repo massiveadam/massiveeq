@@ -13,6 +13,9 @@ use tempfile::NamedTempFile;
 use thiserror::Error;
 use uuid::Uuid;
 
+/// The bass and treble applied to a profile's target, beside its curves.
+const TARGET_ADJUSTMENT_FILE: &str = "target-adjustment.json";
+
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error(transparent)]
@@ -596,6 +599,39 @@ impl Storage {
         Ok(self.curves(id))
     }
 
+    /// Save the bass and treble applied to this profile's target. It is the
+    /// listener's taste, so it stays when the target is replaced.
+    pub fn set_target_adjustment(
+        &self,
+        library: &Library,
+        id: &str,
+        adjustment: crate::TargetAdjustment,
+    ) -> Result<crate::Curves, StorageError> {
+        if !library.profiles.contains_key(id) {
+            return Err(StorageError::MissingProfile(id.into()));
+        }
+        let limit = crate::preference::ADJUSTMENT_LIMIT_DB;
+        if ![adjustment.bass_db, adjustment.treble_db]
+            .iter()
+            .all(|gain| gain.is_finite() && gain.abs() <= limit)
+        {
+            return Err(StorageError::InvalidProfile(format!(
+                "target bass and treble must be within ±{limit} dB"
+            )));
+        }
+        let directory = self.profile_dir(id).join("curves");
+        let path = directory.join(TARGET_ADJUSTMENT_FILE);
+        if adjustment.is_neutral() {
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        } else {
+            fs::create_dir_all(&directory)?;
+            atomic_write(&path, &serde_json::to_vec_pretty(&adjustment)?)?;
+        }
+        Ok(self.curves(id))
+    }
+
     /// The curves saved with a profile; unreadable files are left out. A
     /// missing or malformed metadata sidecar never hides a valid curve.
     pub fn curves(&self, id: &str) -> crate::Curves {
@@ -633,6 +669,10 @@ impl Storage {
             placements,
             measurement_set: None,
             measurement_channels: None,
+            target_adjustment: fs::read(directory.join(TARGET_ADJUSTMENT_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default(),
         };
         if let Some(stored) = read_measurement_set(&directory)
             && let Ok(averages) = stored.set.averages()
@@ -1249,6 +1289,56 @@ mod tests {
             .unwrap();
         assert!(curves.measurement.is_some());
         assert!(curves.measurement_metadata.is_none());
+    }
+
+    #[test]
+    fn target_adjustment_is_saved_bounded_and_kept_with_a_new_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        let profile = storage.create_profile(&mut library, "HD 650").unwrap();
+        let adjustment = crate::TargetAdjustment {
+            bass_db: 3.5,
+            treble_db: -2.0,
+        };
+        let curves = storage
+            .set_target_adjustment(&library, &profile.id, adjustment)
+            .unwrap();
+        assert_eq!(curves.target_adjustment, adjustment);
+        let source = temp.path().join("target.csv");
+        write_test_curve_source(&source);
+        let curves = storage
+            .set_curve(
+                &library,
+                &profile.id,
+                crate::CurveKind::Target,
+                Some(&source),
+            )
+            .unwrap();
+        assert_eq!(curves.target_adjustment, adjustment);
+        for gain in [f64::NAN, 40.0] {
+            let bad = crate::TargetAdjustment {
+                bass_db: gain,
+                treble_db: 0.0,
+            };
+            assert!(
+                storage
+                    .set_target_adjustment(&library, &profile.id, bad)
+                    .is_err()
+            );
+        }
+        assert_eq!(storage.curves(&profile.id).target_adjustment, adjustment);
+        let curves = storage
+            .set_target_adjustment(&library, &profile.id, Default::default())
+            .unwrap();
+        assert!(curves.target_adjustment.is_neutral());
+        assert!(
+            !storage
+                .profile_dir(&profile.id)
+                .join("curves")
+                .join(TARGET_ADJUSTMENT_FILE)
+                .exists()
+        );
     }
 
     #[test]

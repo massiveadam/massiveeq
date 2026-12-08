@@ -454,6 +454,111 @@ mod tests {
 }
 
 #[cfg(test)]
+mod irregular_blocks {
+    use crate::{CompiledProfile, ConvolutionKernel, MatrixRoute, compile_bypass};
+
+    fn noise(seed: &mut u32) -> f32 {
+        *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (*seed >> 8) as f32 / (1 << 24) as f32 - 0.5
+    }
+
+    fn impulse(seed: &mut u32, length: usize) -> Vec<f32> {
+        (0..length)
+            .map(|index| noise(seed) * (-(index as f32) / 1_500.0).exp())
+            .collect()
+    }
+
+    fn kernel(impulse: Vec<f32>) -> ConvolutionKernel {
+        ConvolutionKernel {
+            sample_rate: 48_000,
+            impulse,
+            latency_frames: 0,
+        }
+    }
+
+    fn direct(input: &[f32], impulse: &[f32]) -> Vec<f32> {
+        (0..input.len())
+            .map(|n| {
+                (0..=n.min(impulse.len() - 1))
+                    .map(|k| input[n - k] as f64 * impulse[k] as f64)
+                    .sum::<f64>() as f32
+            })
+            .collect()
+    }
+
+    /// Feed blocks of the sizes PipeWire may hand over, none above capacity,
+    /// and compare every output channel with direct convolution.
+    fn run(profile: &CompiledProfile, expected: impl Fn(&[Vec<f32>]) -> Vec<Vec<f32>>) {
+        let mut processor = super::ProfileProcessor::new(profile).unwrap();
+        let mut seed = 7_u32;
+        let total = 12_000;
+        let inputs: Vec<Vec<f32>> = (0..profile.input_channels)
+            .map(|_| (0..total).map(|_| noise(&mut seed)).collect())
+            .collect();
+        let mut outputs = vec![Vec::with_capacity(total); profile.channels.len()];
+        let sizes = [1024, 1024, 37, 500, 1024, 256, 777, 1, 1023, 128, 941];
+        let (mut start, mut step) = (0, 0);
+        while start < total {
+            let frames = sizes[step % sizes.len()].min(total - start);
+            step += 1;
+            let block: Vec<&[f32]> = inputs
+                .iter()
+                .map(|input| &input[start..start + frames])
+                .collect();
+            let mut out = vec![vec![0.0_f32; frames]; profile.channels.len()];
+            processor.process(&block, &mut out, frames).unwrap();
+            for (all, part) in outputs.iter_mut().zip(out) {
+                all.extend(part);
+            }
+            start += frames;
+        }
+        for (channel, (got, want)) in outputs.iter().zip(expected(&inputs)).enumerate() {
+            let error = got
+                .iter()
+                .zip(&want)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(error < 1e-3, "channel {channel}: max error {error}");
+        }
+    }
+
+    #[test]
+    fn per_channel_convolution_with_irregular_blocks() {
+        let mut seed = 1;
+        let (left, right) = (impulse(&mut seed, 9_000), impulse(&mut seed, 9_000));
+        let mut profile = compile_bypass(48_000, 1024, 2);
+        profile.channels[0].convolutions.push(kernel(left.clone()));
+        profile.channels[1].convolutions.push(kernel(right.clone()));
+        run(&profile, |inputs| {
+            vec![direct(&inputs[0], &left), direct(&inputs[1], &right)]
+        });
+    }
+
+    #[test]
+    fn true_stereo_matrix_with_irregular_blocks() {
+        let mut seed = 2;
+        let irs: Vec<Vec<f32>> = (0..4).map(|_| impulse(&mut seed, 9_000)).collect();
+        let mut profile = compile_bypass(48_000, 1024, 2);
+        for (index, ir) in irs.iter().enumerate() {
+            profile.routes.push(MatrixRoute {
+                input: index / 2,
+                output: index % 2,
+                kernel: kernel(ir.clone()),
+            });
+        }
+        run(&profile, |inputs| {
+            (0..2)
+                .map(|output| {
+                    let a = direct(&inputs[0], &irs[output]);
+                    let b = direct(&inputs[1], &irs[2 + output]);
+                    a.iter().zip(&b).map(|(x, y)| x + y).collect()
+                })
+                .collect()
+        });
+    }
+}
+
+#[cfg(test)]
 mod bench {
     use crate::{CompiledProfile, MatrixRoute, compile_bypass};
 

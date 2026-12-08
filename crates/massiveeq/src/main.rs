@@ -45,6 +45,11 @@ struct Model {
     listening: RefCell<Option<ListeningUi>>,
     graph_tone: RefCell<Option<GraphToneUi>>,
     curves: RefCell<massiveeq_core::Curves>,
+    /// Set while the target sliders are moved to the saved values, so that
+    /// is not saved back.
+    applying_adjustment: Cell<bool>,
+    /// Counts slider moves, so only the last of a drag is saved.
+    adjustment_generation: Cell<u64>,
     curve_context: RefCell<Option<gtk::Label>>,
     curves_ui: RefCell<Option<Rc<CurvesUi>>>,
     history: RefCell<editing::History>,
@@ -248,6 +253,8 @@ fn build_ui(app: &adw::Application) {
         listening: RefCell::new(None),
         graph_tone: RefCell::new(None),
         curves: RefCell::new(massiveeq_core::Curves::default()),
+        applying_adjustment: Cell::new(false),
+        adjustment_generation: Cell::new(0),
         curve_context: RefCell::new(None),
         curves_ui: RefCell::new(None),
         history: RefCell::new(editing::History::default()),
@@ -1230,6 +1237,7 @@ fn build_ui(app: &adw::Application) {
         &trim,
     );
     wire_curves(&window, &model, &curves_ui, &graph, &status);
+    wire_target_adjustment(&model, &curves_ui, &graph, &status);
     wire_bass_fit(
         &model,
         &curves_ui,
@@ -2929,6 +2937,21 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         let has_target = curves.target.is_some();
         ui.target_details.set_sensitive(has_target);
         ui.clear_target.set_sensitive(has_target);
+        let adjustment = curves.target_adjustment;
+        model.applying_adjustment.set(true);
+        for (scale, value, gain) in [
+            (&ui.target_bass, &ui.target_bass_value, adjustment.bass_db),
+            (
+                &ui.target_treble,
+                &ui.target_treble_value,
+                adjustment.treble_db,
+            ),
+        ] {
+            scale.set_sensitive(has_target);
+            scale.set_value(gain);
+            value.set_text(&format!("{} dB", signed_db(gain, 1)));
+        }
+        model.applying_adjustment.set(false);
         ui.target_status.set_text(&match &curves.target {
             Some(target) => format!(
                 "{} · {}",
@@ -2948,7 +2971,10 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         Some(field) => Some(field.median.clone()),
         None => curves.measurement.clone(),
     };
-    overlay.target = curves.target.clone();
+    overlay.target = curves
+        .target
+        .as_deref()
+        .map(|target| massiveeq_core::preference::adjusted(target, curves.target_adjustment));
     overlay.measurement_channels = curves.measurement_channels.clone();
     overlay.field = field;
     *model.curves.borrow_mut() = curves;
@@ -2970,6 +2996,11 @@ struct CurvesUi {
     fit_bass: gtk::Button,
     /// Show or hide the curves, as for tuning by ear.
     show_curves: gtk::Switch,
+    /// Bass and treble shelves on the target, and their readouts.
+    target_bass: gtk::Scale,
+    target_treble: gtk::Scale,
+    target_bass_value: gtk::Label,
+    target_treble_value: gtk::Label,
     /// What is loaded, under each section's caption.
     measurement_status: gtk::Label,
     target_status: gtk::Label,
@@ -3050,6 +3081,65 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
+    // Bass and treble on the target, to taste, with the spread of listeners'
+    // own settings marked.
+    let adjust = |caption: &str, spread: (f64, f64), name: &str| {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let label = gtk::Label::new(Some(caption));
+        label.add_css_class("menu-caption");
+        label.set_width_chars(7);
+        label.set_xalign(0.0);
+        let limit = massiveeq_core::preference::ADJUSTMENT_LIMIT_DB;
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, -limit, limit, 0.5);
+        scale.set_hexpand(true);
+        scale.set_draw_value(false);
+        scale.set_increments(0.5, 1.0);
+        scale.set_round_digits(1);
+        scale.set_width_request(170);
+        scale.add_mark(0.0, gtk::PositionType::Bottom, None);
+        scale.add_mark(spread.0, gtk::PositionType::Bottom, None);
+        scale.add_mark(spread.1, gtk::PositionType::Bottom, None);
+        scale.update_property(&[gtk::accessible::Property::Label(name)]);
+        let value = gtk::Label::new(Some("+0.0 dB"));
+        value.add_css_class("menu-status");
+        value.add_css_class("numeric");
+        value.set_width_chars(7);
+        value.set_xalign(1.0);
+        row.append(&label);
+        row.append(&scale);
+        row.append(&value);
+        target.append(&row);
+        (scale, value)
+    };
+    let (target_bass, target_bass_value) = adjust(
+        "BASS",
+        massiveeq_core::preference::BASS_SPREAD_DB,
+        "Target bass",
+    );
+    let (target_treble, target_treble_value) = adjust(
+        "TREBLE",
+        massiveeq_core::preference::TREBLE_SPREAD_DB,
+        "Target treble",
+    );
+    target_bass.set_tooltip_text(Some(
+        "A shelf below about 105 Hz on the target. The outer marks are where the \
+         middle 90% of 249 listeners set the bass in Harman's 2015 study, relative \
+         to the average listener, whom a Harman-style target already matches.",
+    ));
+    target_treble.set_tooltip_text(Some(
+        "A shelf above about 2.5 kHz on the target. The outer marks are where the \
+         middle 90% of 249 listeners set the treble in Harman's 2015 study, relative \
+         to the average listener, whom a Harman-style target already matches.",
+    ));
+    let adjust_note = gtk::Label::new(Some(
+        "Marks: where 90% of listeners set each, around an average target.",
+    ));
+    adjust_note.add_css_class("menu-status");
+    adjust_note.add_css_class("dim-label");
+    adjust_note.set_xalign(0.0);
+    adjust_note.set_wrap(true);
+    adjust_note.set_max_width_chars(34);
+    target.append(&adjust_note);
 
     let tools = menu::section(&content, "CORRECT");
     let fit_bass = menu::command(
@@ -3083,10 +3173,70 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         target_details,
         fit_bass,
         show_curves,
+        target_bass,
+        target_treble,
+        target_bass_value,
+        target_treble_value,
         measurement_status,
         target_status,
         fit_result,
     })
+}
+
+/// The target BASS and TREBLE sliders: the graph follows at once, and the
+/// setting is saved with the profile when a drag settles.
+fn wire_target_adjustment(
+    model: &Rc<Model>,
+    ui: &Rc<CurvesUi>,
+    graph: &gtk::DrawingArea,
+    status: &gtk::Label,
+) {
+    let changed = Rc::new({
+        let model = model.clone();
+        let ui = ui.clone();
+        let graph = graph.clone();
+        let status = status.clone();
+        move || {
+            if model.applying_adjustment.get() {
+                return;
+            }
+            let adjustment = massiveeq_core::TargetAdjustment {
+                bass_db: ui.target_bass.value(),
+                treble_db: ui.target_treble.value(),
+            };
+            ui.target_bass_value
+                .set_text(&format!("{} dB", signed_db(adjustment.bass_db, 1)));
+            ui.target_treble_value
+                .set_text(&format!("{} dB", signed_db(adjustment.treble_db, 1)));
+            model.curves.borrow_mut().target_adjustment = adjustment;
+            model.overlay.borrow_mut().target = model
+                .curves
+                .borrow()
+                .target
+                .as_deref()
+                .map(|target| massiveeq_core::preference::adjusted(target, adjustment));
+            graph.queue_draw();
+            let generation = model.adjustment_generation.get().wrapping_add(1);
+            model.adjustment_generation.set(generation);
+            let Some(id) = model.current_id.borrow().clone() else {
+                return;
+            };
+            let model = model.clone();
+            let status = status.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                if model.adjustment_generation.get() != generation {
+                    return;
+                }
+                if let Err(error) = model.client.set_target_adjustment(&id, adjustment) {
+                    status.set_text(&error.to_string());
+                }
+            });
+        }
+    });
+    for scale in [&ui.target_bass, &ui.target_treble] {
+        let changed = changed.clone();
+        scale.connect_value_changed(move |_| changed());
+    }
 }
 
 /// FIT BASS TO TARGET and Show curves in the curves menu.

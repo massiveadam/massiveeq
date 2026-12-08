@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Target BASS and TREBLE (CURVES menu): shelve the loaded target to taste,
+  with marks for where the middle 90% of listeners set each in Harman's
+  published 2015 study. Saved per profile; Fit bass to target follows it.
+
 ### Changed
 
 - The Input view is printed on mid grey instead of off-white, so switching

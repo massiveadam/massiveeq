@@ -102,6 +102,16 @@ impl Client {
             &(id, kind, serde_json::to_string(metadata)?),
         )
     }
+    pub fn set_target_adjustment(
+        &self,
+        id: &str,
+        adjustment: massiveeq_core::TargetAdjustment,
+    ) -> Result<massiveeq_core::Curves> {
+        self.call_json(
+            "SetTargetAdjustment",
+            &(id, serde_json::to_string(&adjustment)?),
+        )
+    }
     pub fn set_measurements(
         &self,
         id: &str,

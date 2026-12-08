@@ -112,6 +112,23 @@ pub struct Curves {
     pub measurement_set: Option<crate::MeasurementSet>,
     #[serde(default)]
     pub measurement_channels: Option<crate::MeasurementChannels>,
+    /// Bass and treble applied to the target, to taste.
+    #[serde(default)]
+    pub target_adjustment: TargetAdjustment,
+}
+
+/// Bass and treble shelves applied to a target, the adjustments listeners
+/// made in Harman's preference studies; see [`crate::preference`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TargetAdjustment {
+    pub bass_db: f64,
+    pub treble_db: f64,
+}
+
+impl TargetAdjustment {
+    pub fn is_neutral(self) -> bool {
+        self.bass_db == 0.0 && self.treble_db == 0.0
+    }
 }
 
 /// Placements kept beside the measurement, so 16 measurements in all.
