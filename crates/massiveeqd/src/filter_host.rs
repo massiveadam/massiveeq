@@ -1,8 +1,8 @@
-use crate::{device, dsp_volume::DspVolume, native_filter::NativeFilter};
+use crate::{device, native_filter::NativeFilter};
 use anyhow::{Context, Result};
 use massiveeq_core::{COMPARISON_BYPASS_ID, ComparisonSet, DeviceInfo, Library, Storage};
 use massiveeq_dsp::{
-    CompileOptions, CompiledProfile, ProfileProcessor, attenuate_for_comparison,
+    CompileOptions, CompiledProfile, DspVolume, ProfileProcessor, attenuate_for_comparison,
     compile_bypass_with_gain, compile_profile, hold_output_gain, perceived_output_level_db,
     widen_input,
 };

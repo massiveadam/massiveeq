@@ -1,7 +1,6 @@
-use crate::{audio_engine::AudioEngine, dsp_volume::DspVolume, latest_processor::LatestProcessor};
 use anyhow::{Context, Result};
 use massiveeq_core::DeviceInfo;
-use massiveeq_dsp::ProfileProcessor;
+use massiveeq_dsp::{AudioEngine, DspVolume, LatestProcessor, ProfileProcessor};
 use pipewire as pw;
 use pw::{properties::properties, spa};
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -57,7 +56,7 @@ impl NativeFilter {
         let update_consumer = updates.clone();
         let (retire_producer, retired) = RingBuffer::new(4);
         let audio_capacity =
-            quantum as usize * crate::audio_engine::RATE_HEADROOM * device.channels as usize * 4;
+            quantum as usize * massiveeq_dsp::RATE_HEADROOM * device.channels as usize * 4;
         let (audio_producer, audio_consumer) = RingBuffer::new(audio_capacity.max(1024));
         let stop = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(NativeStats::default());

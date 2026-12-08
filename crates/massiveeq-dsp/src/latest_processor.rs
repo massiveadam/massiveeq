@@ -1,6 +1,6 @@
 //! One owned processor waiting for the next audio callback. Publishing a new
 //! processor replaces and frees an unconsumed one on the control thread.
-use massiveeq_dsp::ProfileProcessor;
+use crate::ProfileProcessor;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 #[derive(Default)]

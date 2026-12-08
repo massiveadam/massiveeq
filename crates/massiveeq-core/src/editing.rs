@@ -6,7 +6,7 @@
 //! a profile value that saves as ordinary APO shelves, so exported profiles
 //! still play the same in any APO host.
 
-use massiveeq_core::{
+use crate::{
     Channel, ChannelSelection, Filter, FilterKind, MAX_FILTERS_PER_CHANNEL, MAX_TILT_DB_PER_OCTAVE,
     ProfileDocument,
 };
@@ -249,7 +249,7 @@ fn ensure_filter_capacity(profile: &ProfileDocument, additional: usize) -> Resul
 /// notches can create harsh resonances (Gómez-Bolaños et al. 2016), so boosts
 /// stop at +3 dB, alone and summed with the peak filters already there.
 pub mod tone_fix {
-    use massiveeq_core::{ChannelSelection, Filter, FilterKind, ProfileDocument};
+    use crate::{ChannelSelection, Filter, FilterKind, ProfileDocument};
 
     /// Q at log-frequency anchors, interpolated linearly in log frequency.
     const ANCHORS: [(f64, f64); 4] = [(300.0, 1.4), (1_000.0, 2.0), (3_000.0, 2.0), (6_000.0, 4.3)];
@@ -340,9 +340,7 @@ pub mod tone_fix {
                         && filter.kind == FilterKind::Peaking
                         && overlaps(filter.channels, ear)
                 })
-                .map(|(_, filter)| {
-                    massiveeq_core::analysis::filter_gain_db(filter, frequency, 48_000.0)
-                })
+                .map(|(_, filter)| crate::analysis::filter_gain_db(filter, frequency, 48_000.0))
                 .sum::<f64>()
                 .max(0.0)
         };
@@ -402,17 +400,16 @@ pub mod tone_fix {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use massiveeq_core::{ChannelGain, Convolution};
+    use crate::{ChannelGain, Convolution};
     use std::path::PathBuf;
 
     #[test]
     fn tone_controls_survive_profile_serialization_without_duplicate_shelves() {
-        let mut profile = massiveeq_core::parse_text("Tone", "");
+        let mut profile = crate::parse_text("Tone", "");
         set_bass(&mut profile, 4.0).unwrap();
         set_tilt(&mut profile, -0.75).unwrap();
         for _ in 0..3 {
-            profile =
-                massiveeq_core::parse_text("Tone", &massiveeq_core::serialize_profile(&profile));
+            profile = crate::parse_text("Tone", &crate::serialize_profile(&profile));
             assert_eq!(bass_db(&profile), 4.0);
             assert_eq!(tilt_db_per_octave(&profile), -0.75);
             set_bass(&mut profile, 4.0).unwrap();
