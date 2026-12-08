@@ -12,7 +12,7 @@ This order follows the approach Golden Sound demonstrates in
 [Headphones.com's EQ tutorial](https://www.youtube.com/watch?v=zZjmd0we3hE).
 The video uses their own GraphWorks EQ app; this guide maps the same ideas onto
 MassiveEQ's controls. MassiveEQ is not affiliated with Headphones.com (see
-[MassiveEQ and other projects](../README.md#massiveeq-and-other-projects)).
+[MassiveEQ and other projects](credits.md)).
 
 You need a profile assigned to your headphones. A measurement and a target are
 optional, but step 1 uses them.

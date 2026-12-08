@@ -146,6 +146,7 @@ img { display: block; max-width: 100%; height: auto; }
 .platform h3 { margin-bottom: 0.85rem; }
 .platform small { margin-left: 0.4rem; color: var(--link); font-size: 0.9rem; letter-spacing: 0; }
 .platform p, .split p, dd { color: var(--dim); }
+.platform-note { margin: 1rem 0 0; color: var(--dim); }
 code { font: 0.9em var(--mono); overflow-wrap: anywhere; }
 pre {
   margin: 0 0 1rem;
@@ -178,6 +179,9 @@ dd { margin: 0; }
 .prose table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-bottom: 1rem; }
 .prose th, .prose td { text-align: left; vertical-align: top; padding: 0.55rem 0.6rem 0.55rem 0; border-bottom: 1px solid var(--edge); }
 .prose th { color: var(--dim); }
+.guide h1 { margin-bottom: 1rem; }
+.guide h3 { margin: 1.5rem 0 0.5rem; font-size: 1.12rem; letter-spacing: -0.02em; }
+.guide li + li { margin-top: 0.4rem; }
 
 footer { border-top: 1px solid var(--edge); padding-block: 1.5rem 2rem; color: var(--dim); font-size: 0.9rem; }
 

@@ -3,12 +3,12 @@
 MassiveEQ for Android is available as a preview build for Android 13 and later.
 It provides playback EQ. The microphone EQ and voice controls are on Linux.
 
-To try it, sign in to GitHub and open the latest successful
-[Android build on `main`](https://github.com/massiveadam/massiveeq/actions/workflows/android.yml?query=branch%3Amain).
-Download `massiveeq-debug-apk` under Artifacts, extract the ZIP, and install the
-APK. Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
+Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.0).
+Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
-the notification.
+the notification. Install updates from the same channel. To switch from a
+CI debug build, export your profiles before removing the debug app and
+installing the signed APK.
 
 ## Why this route
 
@@ -72,10 +72,16 @@ runs its own DSP on the samples, the way PrecisEQ does.
 
 ## Building
 
-Requires JDK 17+, Android SDK 37, NDK, Rust with `aarch64-linux-android`, and
-`cargo-ndk`.
+Requires JDK 21, Android SDK 37.2, NDK `30.0.16248370`, CMake 3.20 or later,
+Rust with the `aarch64-linux-android` and `x86_64-linux-android` targets, and
+`cargo-ndk` 4.1.2.
 
 ```sh
 cd android
 ./gradlew assembleDebug
 ```
+
+Run `./gradlew assembleRelease` to build an unsigned release APK. Sign it
+with `apksigner` using the MassiveEQ release key, and verify the resulting
+APK with `apksigner verify`. The Android release tags use `android-v` so they
+remain distinct from the desktop release tags.
