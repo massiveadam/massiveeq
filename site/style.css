@@ -88,12 +88,12 @@ pre code::before { content: "$ "; color: var(--dim); }
 
 .wrap { width: min(100% - 2 * var(--gutter), 82rem); margin-inline: auto; }
 
-/* Header: logo, section links and actions share one bottom line,
+/* Header: the section links and actions hang from the logo's top edge,
    with the same gutter above and below. */
 .top .wrap {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  align-items: end;
+  align-items: start;
   gap: 1rem clamp(1.5rem, 3vw, 3rem);
   padding-block: var(--gutter);
 }
