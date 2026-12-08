@@ -39,7 +39,7 @@ jobs:
           cp packaging/org.massiveeq.MassiveEQ.svg _site/icon.svg
           cp docs/screenshots/editor-overview.png _site/editor.png
           mkdir -p _site/shots
-          for shot in listen-tone-finder ab-comparison preference-bounds convolution-ir text-editor input-workspace android-editor android-library android-drawer; do
+          for shot in listen-tone-finder ab-comparison preference-bounds convolution-ir text-editor input-workspace preset-bank measurements-dialog android-editor android-library; do
             cp "docs/screenshots/$shot.png" _site/shots/
           done
           python3 scripts/distro-compat.py render _site

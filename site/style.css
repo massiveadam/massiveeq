@@ -202,12 +202,14 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 dt { color: var(--dim); }
 dd { margin: 0; }
 
-/* Feature index. Each pair is a desktop shot (16:10) beside a full phone
-   screen (1080 x 2270): the phone column is 0.319 of the desktop's, which,
-   with the frames' padding, makes both frames the same height. */
+/* Feature index. Each pair is one feature on both platforms: a desktop shot
+   (16:10) beside a full phone screen (1080 x 2270), with one caption under
+   both. The phone column is 0.319 of the desktop's, which, with the frames'
+   padding, makes both frames the same height. */
 .gallery { display: grid; gap: clamp(3rem, 6vw, 5rem); }
-.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.319fr); gap: clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.319fr); gap: 0 clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
 .pair.flip { grid-template-columns: minmax(0, 0.319fr) minmax(0, 1fr); }
+.pair figcaption { grid-column: 1 / -1; }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
 .tag { margin-left: 0.5rem; padding: 0.1rem 0.35rem; border: 1px solid var(--edge); color: var(--dim); }
 .gallery figcaption { display: block; margin-top: 1rem; }
@@ -276,19 +278,6 @@ footer a:hover { color: var(--ink); }
 
 @media (max-width: 900px) {
   :root { --cell: 160px; }
-  /* Each pair keeps its desktop layout, both shots side by side, with the
-     two captions together underneath. */
-  .pair { row-gap: 0; }
-  .pair figure, .pair figcaption { display: contents; }
-  .pair .frame { grid-row: 1; }
-  .pair figcaption > * { grid-column: 1 / -1; }
-  .pair .wide .label { grid-row: 2; margin-top: 1.25rem; }
-  .pair .phone .label { grid-row: 3; }
-  .pair .wide figcaption p { grid-row: 4; }
-  .pair.flip .phone .label { grid-row: 2; margin-top: 1.25rem; }
-  .pair.flip .wide .label { grid-row: 3; margin-top: 0; }
-  .pair .phone figcaption p { display: none; }
-  .platforms, .split, .specs { grid-template-columns: 1fr; }
   .trio { grid-template-columns: 1fr; }
   .frame { padding: 0.35rem; }
   .specs > div:nth-child(2) { border-top: 0; }
