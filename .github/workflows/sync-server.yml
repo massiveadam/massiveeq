@@ -1,0 +1,32 @@
+name: Sync server
+
+on:
+  push:
+    branches: [main]
+    paths: ["sync-server/**", ".github/workflows/sync-server.yml"]
+  pull_request:
+    paths: ["sync-server/**", ".github/workflows/sync-server.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sync-server
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sync-server/package-lock.json
+
+      - run: npm ci
+      - name: Type check
+        run: npm run check

@@ -1,0 +1,49 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "massiveeq-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  // The public service. Self-hosters: remove these two lines or use your own domain.
+  "workers_dev": false,
+  "routes": [{ "pattern": "sync.massiveeq.org", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "massiveeq-sync",
+      // Replace with your own database id after `wrangler d1 create massiveeq-sync`.
+      "database_id": "e66b4f19-3148-413e-ac75-4580e3fe101f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Profile files. R2 is preferred (strongly consistent, 10 GB free; needs
+  // billing set up): create it with `wrangler r2 bucket create massiveeq-sync-files`
+  // and uncomment. Without it, files go to the KV namespace below.
+  // "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "massiveeq-sync-files" }],
+  "kv_namespaces": [
+    // Replace with your own namespace id after `wrangler kv namespace create FILES`.
+    { "binding": "FILES", "id": "82e404af8ced4a7ba6b65f4c5bc941d5" }
+  ],
+  // Daily housekeeping: orphaned files, expired codes, stale sessions.
+  "triggers": { "crons": ["17 4 * * *"] },
+  // Cloudflare Email Sending. Needs an onboarded sending domain; delivering to
+  // any address needs the Workers Paid plan. See README for alternatives.
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    // "cloudflare" (the EMAIL binding), "resend" (RESEND_API_KEY secret) or "log".
+    // "log" only works for local development; deployed, sign-in refuses to
+    // run until a real provider is set.
+    "EMAIL_PROVIDER": "log",
+    "EMAIL_FROM": "MassiveEQ <signin@massiveeq.org>",
+    // "open": anyone can sign up, within the limits below. "invite": only
+    // invited addresses (the invites table) and existing accounts.
+    "SIGNUPS": "open",
+    // Sign-in emails per day for the whole service (Resend free: 100/day).
+    "DAILY_CODE_LIMIT": "80",
+    // New addresses that can start signing up per day.
+    "NEW_ACCOUNTS_PER_DAY": "40",
+    // Storage per account and for the whole service, MiB (KV free: 1 GB).
+    "ACCOUNT_MB": "100",
+    "TOTAL_MB": "900"
+  }
+}

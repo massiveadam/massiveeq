@@ -1,0 +1,265 @@
+package io.github.massiveadam.massiveeq.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.massiveadam.massiveeq.ChannelSelection
+import io.github.massiveadam.massiveeq.Filter
+import io.github.massiveadam.massiveeq.ProfileAnalysis
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.pow
+
+private const val MIN_HZ = 20.0
+private const val MAX_HZ = 20000.0
+const val GRAPH_DB = 20.0
+
+fun freqToX(frequency: Double, width: Float): Float =
+    (log10(frequency / MIN_HZ) / log10(MAX_HZ / MIN_HZ) * width).toFloat()
+
+fun xToFreq(x: Float, width: Float): Double =
+    MIN_HZ * (MAX_HZ / MIN_HZ).pow((x / width).toDouble().coerceIn(0.0, 1.0))
+
+fun dbToY(db: Double, height: Float): Float = ((GRAPH_DB - db) / (2 * GRAPH_DB) * height).toFloat()
+
+fun yToDb(y: Float, height: Float): Double = GRAPH_DB - (y / height) * 2 * GRAPH_DB
+
+/** Where a band's handle sits: gainless bands ride the 0 dB line. */
+private fun Filter.handleDb(): Double = if (kind.hasGain) gainDb else 0.0
+
+interface GraphCallbacks {
+    fun select(index: Int?)
+    fun dragStart(index: Int)
+    fun drag(index: Int, frequency: Double, gainDb: Double)
+    fun dragEnd()
+    fun pinch(index: Int, factor: Double)
+    fun add(frequency: Double, gainDb: Double)
+}
+
+/**
+ * The response graph: log frequency, ±20 dB, the summed response, and a
+ * numbered handle per band. Drag a handle to move it, pinch to change the
+ * selected band's Q, double-tap empty space to add a band.
+ */
+@Composable
+fun ResponseGraph(
+    filters: List<Filter>,
+    analysis: ProfileAnalysis?,
+    selected: Int?,
+    callbacks: GraphCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val currentFilters by rememberUpdatedState(filters)
+    val currentSelected by rememberUpdatedState(selected)
+    val cb by rememberUpdatedState(callbacks)
+
+    Canvas(
+        modifier.pointerInput(Unit) {
+            val hitRadius = 28.dp.toPx()
+            var lastTapTime = 0L
+            var lastTapPos = Offset.Zero
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val w = size.width.toFloat()
+                val h = size.height.toFloat()
+                val hit = currentFilters.withIndex()
+                    .filter { (_, f) -> f.enabled }
+                    .map { (i, f) -> i to hypot(freqToX(f.frequency, w) - down.position.x, dbToY(f.handleDb(), h) - down.position.y) }
+                    .filter { it.second < hitRadius }
+                    .minByOrNull { it.second }?.first
+                var dragging = false
+                var pinching = false
+                var moved = false
+                var lastSpan = 0f
+                val start = down.position
+                val grab = hit?.let { i ->
+                    val f = currentFilters[i]
+                    Offset(freqToX(f.frequency, w), dbToY(f.handleDb(), h)) - start
+                } ?: Offset.Zero
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.isEmpty()) break
+                    if (pressed.size >= 2) {
+                        val target = currentSelected ?: hit
+                        if (target != null) {
+                            val span = (pressed[0].position - pressed[1].position).getDistance()
+                            if (!pinching) {
+                                pinching = true
+                                if (dragging) cb.dragEnd()
+                                dragging = false
+                                cb.dragStart(target)
+                            } else if (lastSpan > 0f && span > 0f) {
+                                // Spreading the fingers widens the band: lower Q.
+                                cb.pinch(target, (lastSpan / span).toDouble())
+                            }
+                            lastSpan = span
+                            event.changes.forEach { it.consume() }
+                        }
+                        continue
+                    }
+                    val change = pressed.first()
+                    if (!moved && (change.position - start).getDistance() > viewConfiguration.touchSlop) moved = true
+                    if (hit != null && moved && !pinching) {
+                        if (!dragging) {
+                            dragging = true
+                            cb.select(hit)
+                            cb.dragStart(hit)
+                        }
+                        val p = change.position + grab
+                        val f = currentFilters.getOrNull(hit) ?: break
+                        val gain = if (f.kind.hasGain) yToDb(p.y.coerceIn(0f, h), h) else f.gainDb
+                        cb.drag(hit, xToFreq(p.x, w), gain)
+                        change.consume()
+                    } else if (change.positionChange() != Offset.Zero && hit != null) {
+                        change.consume()
+                    }
+                }
+                if (dragging || pinching) {
+                    cb.dragEnd()
+                } else if (!moved) {
+                    val now = System.currentTimeMillis()
+                    if (hit != null) {
+                        cb.select(hit)
+                    } else if (now - lastTapTime < 300 && (start - lastTapPos).getDistance() < hitRadius) {
+                        cb.add(xToFreq(start.x, w), yToDb(start.y, h).coerceIn(-GRAPH_DB, GRAPH_DB))
+                        lastTapTime = 0L
+                        return@awaitEachGesture
+                    } else {
+                        cb.select(null)
+                    }
+                    lastTapTime = now
+                    lastTapPos = start
+                }
+            }
+        },
+    ) {
+        drawGrid(measurer)
+        analysis?.let { a ->
+            val left = a.left.response.map { it.frequency to it.gainDb }
+            val right = a.right.response.map { it.frequency to it.gainDb }
+            val differs = a.left.response.zip(a.right.response).any { (l, r) -> abs(l.gainDb - r.gainDb) > 0.05 }
+            drawFill(left.zip(right) { l, r -> l.first to (l.second + r.second) / 2 })
+            if (differs) {
+                drawResponse(left, Palette.blue)
+                drawResponse(right, Palette.red)
+            } else {
+                drawResponse(left, Palette.text)
+            }
+        }
+        filters.forEachIndexed { i, f -> drawHandle(measurer, i, f, i == selected) }
+    }
+}
+
+private val gridFrequencies = listOf(20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
+private val labelStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, color = Palette.muted)
+
+private fun DrawScope.drawGrid(measurer: TextMeasurer) {
+    val w = size.width
+    val h = size.height
+    for (db in -20..20 step 5) {
+        val y = dbToY(db.toDouble(), h)
+        drawLine(if (db == 0) Palette.text.copy(alpha = 0.22f) else Palette.grid.copy(alpha = 0.55f), Offset(0f, y), Offset(w, y), 1.dp.toPx())
+        if (db != 20 && db != -20) {
+            drawText(measurer, if (db > 0) "+$db" else if (db < 0) "−${-db}" else "0", Offset(4.dp.toPx(), y - 12.dp.toPx()), labelStyle)
+        }
+    }
+    for (f in gridFrequencies) {
+        val x = freqToX(f.toDouble(), w)
+        drawLine(Palette.grid.copy(alpha = 0.55f), Offset(x, 0f), Offset(x, h), 1.dp.toPx())
+        for (i in 0..16) {
+            val onLevel = i % 2 == 0
+            drawCircle(
+                Palette.text.copy(alpha = if (onLevel) 0.42f else 0.16f),
+                (if (onLevel) 1.3f else 0.9f).dp.toPx(),
+                Offset(x, dbToY(-GRAPH_DB + GRAPH_DB * i / 8.0, h)),
+            )
+        }
+        if (f != 20 && f != 20000) {
+            val text = if (f >= 1000) "${f / 1000}k" else "$f"
+            drawText(measurer, text, Offset(x + 2.dp.toPx(), h - 13.dp.toPx()), labelStyle)
+        }
+    }
+}
+
+private fun DrawScope.drawFill(points: List<Pair<Double, Double>>) {
+    if (points.isEmpty()) return
+    val path = Path()
+    points.forEachIndexed { i, (f, db) ->
+        val x = freqToX(f, size.width)
+        val y = dbToY(db.coerceIn(-GRAPH_DB * 1.5, GRAPH_DB * 1.5), size.height)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    val zero = dbToY(0.0, size.height)
+    path.lineTo(freqToX(points.last().first, size.width), zero)
+    path.lineTo(freqToX(points.first().first, size.width), zero)
+    path.close()
+    drawPath(path, Palette.text.copy(alpha = 0.035f))
+}
+
+private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Color) {
+    if (points.isEmpty()) return
+    val path = Path()
+    points.forEachIndexed { i, (f, db) ->
+        val x = freqToX(f, size.width)
+        val y = dbToY(db.coerceIn(-GRAPH_DB * 1.5, GRAPH_DB * 1.5), size.height)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path, color, style = Stroke(2.dp.toPx()))
+}
+
+private fun DrawScope.drawHandle(measurer: TextMeasurer, index: Int, filter: Filter, selected: Boolean) {
+    // As the desktop: disabled bands have no handle; rings in their ear's colour.
+    if (!filter.enabled) return
+    val center = Offset(freqToX(filter.frequency, size.width), dbToY(filter.handleDb(), size.height))
+    val ear = when (filter.channels) {
+        ChannelSelection.All -> Palette.text
+        ChannelSelection.Left -> Palette.blue
+        ChannelSelection.Right -> Palette.red
+    }
+    val radius = (if (selected) 11.5f else 10f).dp.toPx()
+    if (selected) {
+        drawCircle(ear.copy(alpha = 0.55f), radius + 5.dp.toPx(), center, style = Stroke(1.dp.toPx()))
+        drawCircle(ear, radius, center)
+    } else {
+        drawCircle(Palette.background.copy(alpha = 0.92f), radius, center)
+        drawCircle(ear.copy(alpha = 0.95f), radius, center, style = Stroke(1.4.dp.toPx()))
+    }
+    val style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Palette.background else ear)
+    val layout = measurer.measure("${index + 1}", style)
+    drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
+}
+
+/** Q change for a pinch: keep it within the editor's range. */
+fun pinchedQ(q: Double, factor: Double): Double = (q * factor).coerceIn(0.1, 20.0)
+
+fun formatFrequency(hz: Double): String =
+    if (hz >= 1000) String.format("%.2fk", hz / 1000).replace(Regex("\\.?0+k$"), "k") else String.format("%.0f", hz)
+
+fun formatDb(db: Double): String = String.format("%+.1f", db)
+
+fun logPosition(value: Double, min: Double, max: Double): Double = ln(value / min) / ln(max / min)
+
+fun fromLogPosition(position: Double, min: Double, max: Double): Double = min * (max / min).pow(position)

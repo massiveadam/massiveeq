@@ -1,7 +1,7 @@
 mod accent;
+mod account;
 mod band_panel;
 mod client;
-mod editing;
 mod editor_tasks;
 mod glyph;
 mod graph;
@@ -20,7 +20,7 @@ use massiveeq_core::{
     COMPARISON_BYPASS_ID, ChannelSelection, ComparisonSet, DeviceInfo, Filter, FilterKind,
     ImpulseLayout, MAX_COMPARISON_PROFILES, MAX_FILTERS_PER_CHANNEL, MAX_TILT_DB_PER_OCTAVE,
     ProfileAnalysis, ProfileDocument, ProfileInfo, analysis::ResponsePoint,
-    analyze_profile_preview, parse_text, serialize_profile, sort_profiles,
+    analyze_profile_preview, editing, parse_text, serialize_profile, sort_profiles,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -398,6 +398,7 @@ fn build_ui(app: &adw::Application) {
     header.pack_end(&global_bypass);
     let global_bypass_label = gtk::Label::new(Some("ENGINE"));
     global_bypass_label.add_css_class("header-data");
+    header.pack_end(&account::account_menu(model.client.clone(), &window));
     update::add_update_button(&header, &window);
     toolbar.add_top_bar(&header);
 
@@ -1269,6 +1270,7 @@ fn build_ui(app: &adw::Application) {
         let comparison_ui = comparison_ui.clone();
         let profile_list = profile_list.clone();
         let volume_ui = volume_ui.clone();
+        let sync_generation = Cell::new(None::<u64>);
         move || {
             let Some(poll) = model.live_worker.take_poll() else {
                 return gtk::glib::ControlFlow::Continue;
@@ -1335,6 +1337,31 @@ fn build_ui(app: &adw::Application) {
                 }
             }
             let service_status = poll.status;
+            // Account sync changed profiles on disk: show them, and reload the
+            // open one unless it has edits of its own still to save.
+            if let Some(generation) = service_status
+                .get("sync_generation")
+                .and_then(serde_json::Value::as_u64)
+            {
+                let seen = sync_generation.get();
+                if seen.is_none() {
+                    sync_generation.set(Some(generation));
+                } else if seen != Some(generation)
+                    && model.pending_save.borrow().is_none()
+                    && !model.unsaved.get()
+                    && !user_is_busy(&model)
+                {
+                    sync_generation.set(Some(generation));
+                    let current = model.current_id.borrow().clone();
+                    refresh_profiles(&model, &profile_list);
+                    let index = current
+                        .and_then(|id| model.profiles.borrow().iter().position(|p| p.id == id))
+                        .unwrap_or(0);
+                    if let Some(row) = profile_list.row_at_index(index as i32) {
+                        profile_list.select_row(Some(&row));
+                    }
+                }
+            }
             *volume_ui.status.borrow_mut() = service_status.clone();
             refresh_volume_ui(&model, &drop, &volume_ui);
             if let Some(engine_off) = service_status

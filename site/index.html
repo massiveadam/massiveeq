@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MassiveEQ — System-wide EQ for Linux and Android</title>
+  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Arch Linux and Android.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">MassiveEQ</a>
+      <nav class="links" aria-label="Main">
+        <a href="#get">Download</a>
+        <a href="#sync">Sync</a>
+        <a href="https://github.com/massiveadam/massiveeq">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">System-wide<br> parametric EQ</h1>
+        <p>Tune your headphones and speakers across music, games, and video. Free and open source for Arch Linux and Android.</p>
+        <div class="actions">
+          <a class="button primary" href="#linux">Get for Linux</a>
+          <a class="button" href="#android">Try on Android</a>
+        </div>
+      </div>
+
+      <figure class="product">
+        <div class="devices">
+          <img class="desktop" src="editor.png" alt="MassiveEQ on Linux showing measured frequency response, target curves and EQ filters on one graph" width="1600" height="1000" fetchpriority="high">
+          <div class="phone">
+            <img src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410">
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="section" id="get" aria-labelledby="get-title">
+      <div class="wrap">
+        <h2 id="get-title">Get MassiveEQ</h2>
+        <div class="platforms">
+          <article class="platform" id="linux">
+            <h3>Linux</h3>
+            <p>For Arch Linux on x86-64. Uses PipeWire for playback and microphone EQ.</p>
+            <pre><code>yay -S massiveeq-git</code></pre>
+            <div class="actions">
+              <a href="https://aur.archlinux.org/packages/massiveeq-git">AUR package</a>
+              <a href="https://github.com/massiveadam/massiveeq#install">Install guide</a>
+            </div>
+          </article>
+          <article class="platform" id="android">
+            <h3>Android <small>Preview</small></h3>
+            <p>For Android 13 and later. Uses <a href="https://shizuku.rikka.app/">Shizuku</a> for playback EQ without root.</p>
+            <p>Sign in to GitHub, open the latest successful build on <code>main</code>, and download <code>massiveeq-debug-apk</code> under Artifacts.</p>
+            <div class="actions">
+              <a href="https://github.com/massiveadam/massiveeq/actions/workflows/android.yml?query=branch%3Amain">Find the preview APK</a>
+              <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/android.md">Android guide</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Set up each output</h2>
+        <dl class="features">
+          <div>
+            <dt>Per-output profiles</dt>
+            <dd>Give each pair of headphones or set of speakers its own EQ. MassiveEQ switches profiles as you switch outputs.</dd>
+          </div>
+          <div>
+            <dt>Editable response graph</dt>
+            <dd>Drag filters on the graph, adjust frequency, gain and Q, and tune left and right channels independently.</dd>
+          </div>
+          <div>
+            <dt>Measurements and imports</dt>
+            <dd>Load your own measurements and targets, import Equalizer APO presets, and use convolution filters on Linux.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" id="sync" aria-labelledby="sync-title">
+      <div class="wrap split">
+        <h2 id="sync-title">Take your profiles with you</h2>
+        <div>
+          <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
+          <p>Hosted sign-in is pending email setup. You can run the open-source sync server on your own Cloudflare account today.</p>
+          <div class="actions">
+            <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide</a>
+            <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host</a>
+            <a href="privacy.html">Privacy</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" id="support" aria-labelledby="support-title">
+      <div class="support split">
+        <div>
+          <h2 id="support-title">Support MassiveEQ</h2>
+          <p>Recurring donations help cover hosting and ongoing development.</p>
+        </div>
+        <div class="actions">
+          <a class="button primary" href="https://liberapay.com/massiveadam">Donate on Liberapay</a>
+          <a class="button" href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>MassiveEQ · MIT licensed</span>
+      <nav aria-label="Footer">
+        <a href="https://github.com/massiveadam/massiveeq">Source</a>
+        <a href="https://github.com/massiveadam/massiveeq/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="privacy.html">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,15 +1,15 @@
 use crate::{
+    ProfileProcessor,
     dsp_volume::{DspVolume, MAX_CHANNELS},
     latest_processor::LatestProcessor,
 };
-use massiveeq_dsp::ProfileProcessor;
 use rtrb::{Producer, PushError};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
 };
 
-/// Owns all mutable DSP state on the PipeWire real-time thread. Every buffer
+/// Owns all mutable DSP state on the real-time audio thread. Every buffer
 /// and processor is created by the control thread before it reaches here.
 pub struct AudioEngine {
     active: Box<ProfileProcessor>,
@@ -205,7 +205,7 @@ impl AudioEngine {
 mod tests {
     use super::*;
     use crate::allocation_test_support;
-    use massiveeq_dsp::{ProfileProcessor, compile_bypass};
+    use crate::{ProfileProcessor, compile_bypass};
     use rtrb::RingBuffer;
 
     #[test]
@@ -221,7 +221,7 @@ mod tests {
             48000,
         );
         for gain in 1..=32 {
-            let compiled = massiveeq_dsp::compile_bypass_with_gain(48000, 512, 2, -gain as f64);
+            let compiled = crate::compile_bypass_with_gain(48000, 512, 2, -gain as f64);
             updates.publish(Box::new(ProfileProcessor::new(&compiled).unwrap()));
         }
         let input = vec![1.0; 1024];
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn surround_downmix_processes_without_allocating() {
         let mut compiled = compile_bypass(48_000, 128, 2);
-        massiveeq_dsp::widen_input(&mut compiled, 8).unwrap();
+        crate::widen_input(&mut compiled, 8).unwrap();
         let active = Box::new(ProfileProcessor::new(&compiled).unwrap());
         let next = Box::new(ProfileProcessor::new(&compiled).unwrap());
         let update_producer = Arc::new(LatestProcessor::default());

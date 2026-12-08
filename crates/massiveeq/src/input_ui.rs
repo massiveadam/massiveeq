@@ -1,10 +1,10 @@
 //! The microphone workspace. Its profiles and service never use playback state.
-use crate::{editing, editor_tasks::EditorTasks, graph, knob};
+use crate::{editor_tasks::EditorTasks, graph, knob};
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use massiveeq_core::{
-    ChannelSelection, Filter, FilterKind, ProfileAnalysis, ProfileDocument,
+    ChannelSelection, Filter, FilterKind, ProfileAnalysis, ProfileDocument, editing,
     input::{InputLibrary, InputProfile, MAX_INPUT_FILTERS},
 };
 use serde::Deserialize;

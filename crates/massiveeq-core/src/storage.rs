@@ -113,6 +113,11 @@ impl Storage {
         })
     }
 
+    /// Where state.json (and sync.json) live.
+    pub fn config_dir(&self) -> &Path {
+        self.state_path.parent().unwrap_or_else(|| Path::new("."))
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
@@ -345,6 +350,89 @@ impl Storage {
             serialize_profile(&document).as_bytes(),
         )?;
         self.get_profile(record)
+    }
+
+    /// The files in a profile's folder besides `profile.txt`, as relative
+    /// paths with `/` separators (`assets/ir.wav`, `curves/target.json`).
+    /// Only paths sync can carry are listed; see [`is_sync_path`].
+    pub fn profile_files(&self, id: &str) -> Result<Vec<String>, StorageError> {
+        let root = self.profile_dir(id);
+        let mut files = Vec::new();
+        for folder in SYNC_FOLDERS {
+            let Ok(entries) = fs::read_dir(root.join(folder)) else {
+                continue;
+            };
+            for entry in entries {
+                let entry = entry?;
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                let path = format!("{folder}/{name}");
+                if is_sync_path(&path) {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        Ok(files)
+    }
+
+    /// Writes a whole profile received from sync: its record, its text, and
+    /// exactly `files` in its folder. Creates the profile when `id` is new.
+    /// The text is stored as received, even if this build cannot play it.
+    pub fn write_synced_profile(
+        &self,
+        library: &mut Library,
+        id: &str,
+        name: &str,
+        manual_trim_db: f64,
+        text: &str,
+        files: &[(String, Vec<u8>)],
+    ) -> Result<ProfileInfo, StorageError> {
+        if id.is_empty()
+            || id.len() > 64
+            || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err(StorageError::InvalidProfile(format!(
+                "bad profile id {id:?}"
+            )));
+        }
+        if let Some((path, _)) = files.iter().find(|(path, _)| !is_sync_path(path)) {
+            return Err(StorageError::InvalidProfile(format!(
+                "bad file path {path:?}"
+            )));
+        }
+        let trim = if manual_trim_db.is_finite() {
+            manual_trim_db.clamp(-24.0, 24.0)
+        } else {
+            0.0
+        };
+        let root = self.profile_dir(id);
+        fs::create_dir_all(root.join("assets"))?;
+        for (path, bytes) in files {
+            atomic_write(&root.join(path), bytes)?;
+        }
+        for stale in self.profile_files(id)? {
+            if !files.iter().any(|(path, _)| *path == stale) {
+                fs::remove_file(root.join(stale))?;
+            }
+        }
+        atomic_write(&self.profile_path(id), text.as_bytes())?;
+        let record = ProfileRecord {
+            id: id.to_owned(),
+            name: if name.trim().is_empty() {
+                "Untitled Profile".to_owned()
+            } else {
+                name.trim().to_owned()
+            },
+            manual_trim_db: trim,
+        };
+        library.profiles.insert(id.to_owned(), record.clone());
+        self.save_library(library)?;
+        self.get_profile(&record)
     }
 
     pub fn delete_profile(&self, library: &mut Library, id: &str) -> Result<(), StorageError> {
@@ -779,6 +867,26 @@ fn validate_curve_metadata(
     Ok(metadata)
 }
 
+/// Profile subfolders whose files sync carries.
+pub const SYNC_FOLDERS: [&str; 2] = ["assets", "curves"];
+
+/// A profile-relative file path sync may carry: one level inside `assets/`
+/// or `curves/`, with a plain file name.
+pub fn is_sync_path(path: &str) -> bool {
+    let Some((folder, name)) = path.split_once('/') else {
+        return false;
+    };
+    SYNC_FOLDERS.contains(&folder)
+        && !name.is_empty()
+        && name.len() <= 200
+        && name != "."
+        && name != ".."
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._()+,-".contains(c))
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent)?;
@@ -828,6 +936,85 @@ fn unique_asset_path(dir: &Path, file_name: &str) -> PathBuf {
         }
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    #[test]
+    fn synced_profiles_replace_their_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        let files = vec![
+            ("assets/ir.wav".to_owned(), b"one".to_vec()),
+            ("curves/target.json".to_owned(), b"{}".to_vec()),
+        ];
+        let info = storage
+            .write_synced_profile(
+                &mut library,
+                "abc-1",
+                " Synced ",
+                99.0,
+                "Preamp: -2 dB\n",
+                &files,
+            )
+            .unwrap();
+        assert_eq!(info.name, "Synced");
+        assert_eq!(info.manual_trim_db, 24.0);
+        assert_eq!(
+            storage.profile_files("abc-1").unwrap(),
+            vec!["assets/ir.wav", "curves/target.json"]
+        );
+        storage
+            .write_synced_profile(&mut library, "abc-1", "Synced", 0.0, "", &files[..1])
+            .unwrap();
+        assert_eq!(
+            storage.profile_files("abc-1").unwrap(),
+            vec!["assets/ir.wav"]
+        );
+        assert_eq!(
+            storage.load_library().unwrap().profiles["abc-1"].name,
+            "Synced"
+        );
+    }
+
+    #[test]
+    fn sync_paths_stay_inside_the_profile() {
+        assert!(is_sync_path("assets/IR 48k (L).wav"));
+        assert!(is_sync_path("curves/measurements.json"));
+        for bad in [
+            "profile.txt",
+            "assets/../x",
+            "assets/.hidden",
+            "other/x",
+            "assets/a/b",
+            "assets/",
+        ] {
+            assert!(!is_sync_path(bad), "{bad}");
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        assert!(
+            storage
+                .write_synced_profile(
+                    &mut library,
+                    "x",
+                    "X",
+                    0.0,
+                    "",
+                    &[("assets/../../evil".into(), vec![])]
+                )
+                .is_err()
+        );
+        assert!(
+            storage
+                .write_synced_profile(&mut library, "../x", "X", 0.0, "", &[])
+                .is_err()
+        );
+    }
 }
 
 #[cfg(test)]

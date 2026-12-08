@@ -9,6 +9,7 @@ license.workspace = true
 fft-convolver.workspace = true
 massiveeq-core = { path = "../massiveeq-core" }
 realfft.workspace = true
+rtrb.workspace = true
 rustfft.workspace = true
 serde.workspace = true
 thiserror.workspace = true

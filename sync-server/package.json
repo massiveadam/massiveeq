@@ -1,0 +1,21 @@
+{
+  "name": "massiveeq-sync-server",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Profile sync server for MassiveEQ (Cloudflare Worker, D1, KV)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
+    "check": "wrangler types && tsc --noEmit",
+    "migrate:local": "wrangler d1 migrations apply massiveeq-sync --local",
+    "migrate:remote": "wrangler d1 migrations apply massiveeq-sync --remote",
+    "deploy": "wrangler deploy",
+    "test": "node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "wrangler": "4.166.0"
+  }
+}
