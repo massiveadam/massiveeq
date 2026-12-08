@@ -24,6 +24,8 @@
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
   --cell: 240px;
+  /* One gutter for the page edges, the header and the space between blocks. */
+  --gutter: clamp(1rem, 3vw, 2.5rem);
   color-scheme: dark;
 }
 
@@ -84,21 +86,22 @@ pre code::before { content: "$ "; color: var(--dim); }
 }
 .dot.hollow::before { background: transparent; box-shadow: inset 0 0 0 1px var(--ink); }
 
-.wrap { width: min(100% - 3rem, 82rem); margin-inline: auto; }
+.wrap { width: min(100% - 2 * var(--gutter), 82rem); margin-inline: auto; }
 
-/* Header */
+/* Header: logo, section links and actions share one bottom line,
+   with the same gutter above and below. */
 .top .wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem 1.5rem;
-  min-height: 5rem;
-  padding-block: 1rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: end;
+  gap: 1rem clamp(1.5rem, 3vw, 3rem);
+  padding-block: var(--gutter);
 }
-.brand { display: block; }
-.brand img { width: clamp(12rem, 26vw, 22rem); }
-.links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem clamp(1rem, 2.5vw, 2.25rem); }
+.brand { display: block; line-height: 0; }
+.brand img { width: auto; height: clamp(2.6rem, 6vw, 5.75rem); }
+.links { display: flex; align-items: center; justify-content: flex-end; gap: clamp(1rem, 2.2vw, 2rem); min-height: 2.6rem; }
+.header-actions { display: flex; gap: 0.75rem; }
+.header-actions .button { white-space: nowrap; }
 .links a:not(.button) { color: var(--dim); text-decoration: none; }
 .links a:not(.button):hover { color: var(--ink); }
 .links a span { color: var(--edge); }
@@ -132,7 +135,7 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: clamp(1rem, 3vw, 2rem) 0; }
+.hero { padding-block: 0; }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
 .hero .actions { margin-top: 2.25rem; }
 
@@ -224,13 +227,20 @@ dd { margin: 0; }
 .guide h4 { margin: 1.25rem 0 0.5rem; font-weight: 500; }
 .guide li + li { margin-top: 0.4rem; }
 
-footer { padding-block: 2.5rem; color: var(--dim); }
+footer { padding-block: var(--gutter); color: var(--dim); }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 1.5rem; }
 /* The logo set full width as the last thing on the page. */
 .footer-mark { display: block; width: 100%; height: auto; margin-top: clamp(2.5rem, 6vw, 5rem); }
 footer nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; }
 footer a { color: var(--dim); text-decoration: none; }
 footer a:hover { color: var(--ink); }
+
+@media (max-width: 1100px) {
+  /* Section links go; the footer and page still reach every section. */
+  .top .wrap { grid-template-columns: auto 1fr; }
+  .top .links { display: none; }
+  .header-actions { justify-content: flex-end; }
+}
 
 @media (max-width: 900px) {
   :root { --cell: 160px; }
@@ -243,10 +253,9 @@ footer a:hover { color: var(--ink); }
 }
 
 @media (max-width: 640px) {
-  .wrap { width: calc(100% - 2rem); }
-  .top .wrap { min-height: 4.25rem; padding-block: 0.75rem; }
-  .links { gap: 0.25rem 1rem; }
-  .links .button { flex: 1; }
+  /* Logo on its own line; the two actions share the next one. */
+  .top .wrap { grid-template-columns: 1fr; }
+  .header-actions .button { flex: 1; padding-inline: 0.75rem; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
