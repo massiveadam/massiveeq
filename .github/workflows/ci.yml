@@ -35,6 +35,9 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Check brand colours across desktop, Android and site
+        run: python scripts/check-brand.py
+
       - name: Test optimized DSP
         run: cargo test --workspace --release --locked
 
