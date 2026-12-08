@@ -7,6 +7,9 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use std::rc::Rc;
 
+const PRIVACY_URL: &str = "https://massiveeq.org/privacy";
+const SUPPORT_URL: &str = "https://liberapay.com/MassiveEQ";
+
 /// Runs `work` on a thread and `done` back on the main loop.
 fn background<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -130,10 +133,7 @@ impl Ui {
 }
 
 fn ago(ms: u64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    let minutes = now.saturating_sub(ms) / 60_000;
+    let minutes = ago_ms(ms) / 60_000;
     match minutes {
         0 => "JUST NOW".to_owned(),
         1..=59 => format!("{minutes} MIN AGO"),
@@ -229,6 +229,15 @@ pub fn account_menu(client: Client, window: &adw::ApplicationWindow) -> gtk::Men
     message.add_css_class("error");
     message.set_visible(false);
     content.append(&message);
+
+    // What sync stores, and a way to help pay for it. Neither is required.
+    let links = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    for (label, url) in [("Privacy", PRIVACY_URL), ("Support MassiveEQ", SUPPORT_URL)] {
+        let link = gtk::LinkButton::with_label(url, label);
+        link.add_css_class("flat");
+        links.append(&link);
+    }
+    content.append(&links);
 
     let server_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let server = note("");
@@ -392,5 +401,28 @@ pub fn account_menu(client: Client, window: &adw::ApplicationWindow) -> gtk::Men
             dialog.present(Some(&window));
         }
     });
+    // Opening the editor is when other devices' edits matter: catch up if the
+    // last sync is more than a few minutes old.
+    background(
+        {
+            let client = ui.client.clone();
+            move || {
+                let status = client.sync_status().map_err(|e| e.to_string())?;
+                let stale = ago_ms(status["last_sync"].as_u64().unwrap_or(0)) > 5 * 60_000;
+                if status["signed_in"].as_bool() == Some(true) && stale {
+                    client.sync_now().map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }
+        },
+        |_| {},
+    );
     menu
+}
+
+fn ago_ms(at: u64) -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    now.saturating_sub(at)
 }

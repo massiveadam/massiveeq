@@ -1,6 +1,6 @@
 //! Optional account sync (docs/sync.md). The daemon owns the library, so it
-//! runs sync: a few seconds after profile edits, every ten minutes, and on
-//! request. Network work runs off the async runtime, and the state lock is
+//! runs sync: a few seconds after profile edits, about every 45 minutes when
+//! idle, and on request (the editor asks when it opens). Network work runs off the async runtime, and the state lock is
 //! taken only around each local read or write, never across a request.
 use crate::{AppState, api::Service, refresh_locked};
 use massiveeq_core::StorageError;
@@ -13,7 +13,20 @@ use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 
 const DEBOUNCE: Duration = Duration::from_secs(5);
-const INTERVAL: Duration = Duration::from_secs(10 * 60);
+/// Idle check-in. Other devices' edits arrive within this, or at once on Sync now.
+const INTERVAL: Duration = Duration::from_secs(45 * 60);
+/// After a failed sync, wait this long, doubling up to MAX_BACKOFF.
+const FIRST_BACKOFF: Duration = Duration::from_secs(5 * 60);
+const MAX_BACKOFF: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// `base` give or take 20%, so devices don't all check in together.
+fn jittered(base: Duration) -> Duration {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let factor = 0.8 + 0.4 * (f64::from(nanos % 1_000_000) / 1_000_000.0);
+    base.mul_f64(factor)
+}
 
 #[derive(Clone)]
 pub struct SyncHandle {
@@ -79,12 +92,24 @@ impl SyncHandle {
         })
     }
 
-    /// The background loop: sync at start, after edits, and every ten minutes.
+    /// The background loop: sync at start, after edits, and when idle; back
+    /// off after failures so an outage or a full server isn't hammered.
     pub fn spawn(&self) -> tokio::task::JoinHandle<()> {
         let handle = self.clone();
         tokio::spawn(async move {
+            let mut backoff = FIRST_BACKOFF;
             loop {
-                let _ = handle.run().await;
+                let wait = match handle.run().await {
+                    Err(_) => {
+                        let wait = jittered(backoff);
+                        backoff = (backoff * 2).min(MAX_BACKOFF);
+                        wait
+                    }
+                    Ok(_) => {
+                        backoff = FIRST_BACKOFF;
+                        jittered(INTERVAL)
+                    }
+                };
                 tokio::select! {
                     _ = handle.inner.kick.notified() => {
                         // Let a burst of edits settle into one sync.
@@ -95,7 +120,7 @@ impl SyncHandle {
                             }
                         }
                     }
-                    _ = tokio::time::sleep(INTERVAL) => {}
+                    _ = tokio::time::sleep(wait) => {}
                 }
             }
         })

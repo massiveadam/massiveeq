@@ -133,6 +133,11 @@ private fun Main(controller: Controller) {
     }
 
     val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
+    // Coming back to the app is when other devices' edits matter: catch up.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        controller.appOpened()
+        onPauseOrDispose { }
+    }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val openMenu: () -> Unit = { scope.launch { drawer.open() } }

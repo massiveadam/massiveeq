@@ -144,11 +144,18 @@ class Controller(private val context: Context) {
             _state.update { it.copy(output = it.output ?: currentOutputGuess()) }
             reloadLibrary()
             _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus())
-            syncNow()
-            // While the app runs (the EQ service keeps it alive), check in now and then.
+            // While the app runs (the EQ service keeps it alive), check in now
+            // and then; after a failure, back off so an outage isn't hammered.
+            var backoff = SYNC_FIRST_BACKOFF_MS
             while (true) {
-                kotlinx.coroutines.delay(SYNC_INTERVAL_MS)
-                syncNow()
+                val wait = if (syncNow() != null) {
+                    backoff.also { backoff = (backoff * 2).coerceAtMost(SYNC_MAX_BACKOFF_MS) }
+                } else {
+                    backoff = SYNC_FIRST_BACKOFF_MS
+                    SYNC_INTERVAL_MS
+                }
+                // Give or take 20%, so devices don't all check in together.
+                kotlinx.coroutines.delay((wait * (0.8 + 0.4 * Math.random())).toLong())
             }
         }
     }
@@ -201,6 +208,14 @@ class Controller(private val context: Context) {
         pendingSync = scope.launch {
             kotlinx.coroutines.delay(SYNC_DEBOUNCE_MS)
             syncNow()
+        }
+    }
+
+    /** The app came to the front: catch up if the last sync is a while ago. */
+    fun appOpened() {
+        val last = _sync.value.lastSync ?: 0L
+        if (_sync.value.signedIn && System.currentTimeMillis() - last > SYNC_ON_OPEN_AFTER_MS) {
+            scope.launch { syncNow() }
         }
     }
 
@@ -421,7 +436,10 @@ class Controller(private val context: Context) {
         private const val TAG = "MassiveEQ"
         private const val ENABLED = "enabled"
         private const val SYNC_DEBOUNCE_MS = 5_000L
-        private const val SYNC_INTERVAL_MS = 15 * 60_000L
+        private const val SYNC_INTERVAL_MS = 45 * 60_000L
+        private const val SYNC_FIRST_BACKOFF_MS = 5 * 60_000L
+        private const val SYNC_MAX_BACKOFF_MS = 6 * 60 * 60_000L
+        private const val SYNC_ON_OPEN_AFTER_MS = 5 * 60_000L
         private const val GAMES = "capture_games"
         private const val UNLABELED = "capture_unlabeled"
         private const val PERMISSION_REQUEST = 1
