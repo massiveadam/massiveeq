@@ -677,9 +677,6 @@ fn build_ui(app: &adw::Application) {
     *model.curve_context.borrow_mut() = Some(curve_context.clone());
     let notes = gtk::Box::new(gtk::Orientation::Vertical, 2);
     notes.set_halign(gtk::Align::Start);
-    notes.set_valign(gtk::Align::End);
-    notes.set_margin_start(66);
-    notes.set_margin_bottom(44);
     notes.set_can_target(false);
     // The header already shows the route; status shows only when it has news.
     device_state.set_visible(false);
@@ -691,7 +688,18 @@ fn build_ui(app: &adw::Application) {
     status.set_visible(false);
     notes.append(&status);
     notes.append(&curve_context);
-    graph_overlay.add_overlay(&notes);
+    // The bottom of the plot holds the status notes and, under them, the
+    // playback controls (bypass, tone, volume, output). Both float over the
+    // graph inside its axes, leaving the footer's width to the band chips.
+    let plot_foot = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    plot_foot.set_halign(gtk::Align::Start);
+    plot_foot.set_valign(gtk::Align::End);
+    plot_foot.set_margin_start(graph::LEFT as i32 + 8);
+    plot_foot.set_margin_end(graph::RIGHT as i32 + 8);
+    plot_foot.set_margin_bottom(graph::BOTTOM as i32 + 8);
+    plot_foot.append(&notes);
+    plot_foot.add_css_class(band_panel::PANEL_FLOOR_CLASS);
+    graph_overlay.add_overlay(&plot_foot);
     header_status.set_markup(&header_markup(&engine_status, &model));
     header_status.set_tooltip_text(Some(&engine_tooltip_for(&engine_status, &model)));
     update_compact_output_latency(&compact_latency, &engine_status, &model);
@@ -731,10 +739,9 @@ fn build_ui(app: &adw::Application) {
     text_page.append(&text_scroll);
     main_stack.add_named(&text_page, Some("text"));
 
-    // Band chips select bands; the panel on the graph edits them.
-    // Chips wrap onto a second row when they outgrow the footer; past two
-    // rows the strip scrolls rather than growing the footer, unless the
-    // footer is dragged taller, which shows more rows.
+    // Band chips select bands; the panel on the graph edits them. They have
+    // the footer to themselves apart from the knobs, wrap onto more rows as
+    // bands are added, and scroll only past three rows.
     let filter_list = gtk::FlowBox::new();
     filter_list.set_orientation(gtk::Orientation::Horizontal);
     filter_list.set_min_children_per_line(1);
@@ -750,11 +757,9 @@ fn build_ui(app: &adw::Application) {
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .propagate_natural_height(true)
         .min_content_height(BAND_CHIP_HEIGHT)
-        .max_content_height(2 * BAND_CHIP_HEIGHT + BAND_CHIP_SPACING)
-        .propagate_natural_width(true)
-        // Not from the chips: the add button follows the last chip.
-        .hexpand(false)
-        .vexpand(true)
+        .max_content_height(3 * BAND_CHIP_HEIGHT + 2 * BAND_CHIP_SPACING)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
         .child(&filter_list)
         .build();
     let add_filter_button = gtk::Button::from_icon_name("list-add-symbolic");
@@ -898,21 +903,20 @@ fn build_ui(app: &adw::Application) {
     listen_group.append(&listen_menu);
     let volume_ui = build_volume_controls(&model, &device_drop);
 
-    // Footer, as on a plugin: bypass and listening, the bands, the macro
-    // knobs, and the secondary editors.
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    // Playback controls float at the bottom left of the graph.
+    let plot_controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    plot_controls.add_css_class("plot-controls");
+    plot_controls.set_halign(gtk::Align::Start);
+    plot_controls.append(&device_bypass);
+    plot_controls.append(&listen_group);
+    plot_controls.append(&volume_ui.menu);
+    plot_foot.append(&plot_controls);
+    // Footer, as on a plugin: the bands, then the macro knobs and the
+    // secondary editors.
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 24);
     footer.add_css_class("footer");
-    let footer_start = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    footer_start.set_valign(gtk::Align::Start);
-    footer_start.append(&device_bypass);
-    footer_start.append(&listen_group);
-    footer_start.append(&volume_ui.menu);
-    footer.append(&footer_start);
-    let bands_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    bands_row.set_hexpand(true);
-    bands_row.append(&chips_scroll);
-    footer.append(&bands_row);
-    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    footer.append(&chips_scroll);
+    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 20);
     footer_end.set_valign(gtk::Align::Start);
     let macro_knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     footer_end.append(&macro_knobs);
@@ -923,20 +927,11 @@ fn build_ui(app: &adw::Application) {
     editors.append(&curves_ui.menu);
     footer_end.append(&editors);
     footer.append(&footer_end);
-    // The line above the footer drags: up for more rows of band chips, down
-    // to give the graph the room back. The footer never shrinks below its
-    // own controls.
-    let footer_split = gtk::Paned::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .start_child(&main_stack)
-        .resize_start_child(true)
-        .shrink_start_child(false)
-        .end_child(&footer)
-        .resize_end_child(false)
-        .shrink_end_child(false)
-        .build();
-    footer_split.add_css_class("footer-split");
-    toolbar.set_content(Some(&footer_split));
+    let editor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main_stack.set_vexpand(true);
+    editor_body.append(&main_stack);
+    editor_body.append(&footer);
+    toolbar.set_content(Some(&editor_body));
     let input_view = input_ui::build(&window);
     let workspaces = gtk::Stack::new();
     workspaces.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -1002,22 +997,22 @@ fn build_ui(app: &adw::Application) {
     for breakpoint in [&crowded, &narrow, &compact] {
         breakpoint.connect_apply({
             let header = header.clone();
-            let footer_start = footer_start.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
                 if device_drop.is_ancestor(&header) {
                     header.remove(&device_drop);
-                    footer_start.append(&device_drop);
+                    plot_controls.append(&device_drop);
                 }
             }
         });
         breakpoint.connect_unapply({
             let header = header.clone();
-            let footer_start = footer_start.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.parent().as_ref() == Some(footer_start.upcast_ref()) {
-                    footer_start.remove(&device_drop);
+                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&device_drop);
                     header.pack_end(&device_drop);
                 }
             }
@@ -6699,7 +6694,9 @@ fn install_css() {
             background-color: @ground;
             border-bottom: 1px solid @rule;
             box-shadow: none;
-            min-height: 52px;
+            min-height: 60px;
+            padding-top: 6px;
+            padding-bottom: 6px;
         }
 
         .workspace-switcher {
@@ -6728,14 +6725,14 @@ fn install_css() {
         }
 
         .brand {
-            margin: 0 8px 0 4px;
+            margin: 0 12px 0 10px;
         }
 
         .brand-menu > button {
             background: none;
             box-shadow: none;
             min-height: 0;
-            padding: 4px 0;
+            padding: 6px 4px;
         }
 
         .brand-menu > button:hover {
@@ -7078,16 +7075,16 @@ fn install_css() {
         /* Footer: bypass and listening, bands, macros, editors */
         .footer {
             background-color: @ground;
-            padding: 10px 14px;
+            border-top: 1px solid @rule;
+            padding: 16px 22px 18px;
         }
 
-        paned.footer-split > separator {
-            background-color: @rule;
-            min-height: 1px;
-        }
-
-        paned.footer-split > separator:hover {
-            background-color: @accent_bg_color;
+        /* The playback controls float over the plot: they get the ground
+           colour so the curves behind them don't show through. */
+        .plot-controls button,
+        .plot-controls menubutton > button,
+        .plot-controls dropdown > button {
+            background-color: alpha(@ground, 0.92);
         }
 
         button.footer-toggle,

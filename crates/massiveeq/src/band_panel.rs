@@ -57,7 +57,7 @@ pub fn attach(
     overlay.connect_get_child_position({
         let graph = graph.clone();
         let panel = panel.clone();
-        move |_, child| {
+        move |overlay, child| {
             if child != panel.upcast_ref::<gtk::Widget>() {
                 return None;
             }
@@ -77,6 +77,9 @@ pub fn attach(
             let (frequency, gain_db) = (anchor.frequency, anchor.gain_db);
             let (width, height) = (graph.width() as f64, graph.height() as f64);
             let node = graph::filter_point_position(frequency, gain_db, width, height);
+            // The panel stays above anything floating at the bottom of the
+            // graph (the band chips), so it never covers another band's chip.
+            let floor = floor_above_overlays(overlay, &graph, height);
             // Narrow graphs get a narrower panel; its top row wraps to fit.
             let (minimum, natural, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
             let panel_width = (natural as f64).min(width - 16.0).max(minimum as f64);
@@ -92,14 +95,35 @@ pub fn attach(
             // letting it hop around under the pointer.
             let chosen = match previous {
                 Some(previous) if anchor.graph_dragging => previous,
-                _ => best_panel_side(node, size, (width, height), &lines, previous),
+                _ => best_panel_side(node, size, (width, floor), &lines, previous),
             };
             side.set(chosen);
-            let (left, top) = panel_origin(chosen, node, size, (width, height));
+            let (left, top) = panel_origin(chosen, node, size, (width, floor));
             let rectangle =
                 gtk::gdk::Rectangle::new(left as i32, top as i32, panel_width as i32, panel_height);
             placed.set(Some((index, rectangle)));
             Some(rectangle)
         }
     });
+}
+
+/// Overlay children with this CSS class keep the band panel above them.
+pub const PANEL_FLOOR_CLASS: &str = "panel-floor";
+
+/// The y in `graph` above every visible overlay child marked
+/// [`PANEL_FLOOR_CLASS`], or `height` when there is none.
+fn floor_above_overlays(overlay: &gtk::Overlay, graph: &gtk::DrawingArea, height: f64) -> f64 {
+    let mut floor = height;
+    let mut next = overlay.first_child();
+    while let Some(widget) = next {
+        if widget.has_css_class(PANEL_FLOOR_CLASS)
+            && widget.is_visible()
+            && widget.height() > 0
+            && let Some(bounds) = widget.compute_bounds(graph)
+        {
+            floor = floor.min(f64::from(bounds.y()));
+        }
+        next = widget.next_sibling();
+    }
+    floor
 }
