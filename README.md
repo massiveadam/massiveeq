@@ -10,6 +10,13 @@ the output it is playing on, with no per-app setup.
 [AUR package](https://aur.archlinux.org/packages/massiveeq-git) ·
 [Changelog](CHANGELOG.md)
 
+**Android (in development):** a playback-only system-wide EQ for Android that
+runs the same profiles and DSP as the desktop. It needs
+[Shizuku](https://shizuku.rikka.app/) and has no release yet: build it from
+source or download the debug APK from the Android CI run. See
+[docs/android.md](docs/android.md). Optional account sync keeps your profiles
+in step between devices: [docs/sync.md](docs/sync.md).
+
 <p align="center">
   <a href="docs/screenshots/editor-overview.png">
     <img src="docs/screenshots/editor-overview.png" alt="MassiveEQ editor: a headphone measurement, target range, and EQ curve on the graph, with the selected band's panel floating beside its node" width="100%">
@@ -300,8 +307,10 @@ looking for Headphones.com's own equalizer for Windows or macOS, that is
 What sets MassiveEQ apart is where it lives: it is a Linux system service that
 sits in the PipeWire graph in front of each output device (and behind your
 microphone), so it equalizes everything the desktop plays. It has no
-measurement database, account, or website, and it does not download, scrape,
-or import anything from GraphWorks or any other online database.
+measurement database, and it does not download, scrape, or import anything
+from GraphWorks or any other online database. An account is optional and only
+syncs your own profiles between your devices (see [docs/sync.md](docs/sync.md));
+without one nothing leaves your computer.
 
 MassiveEQ contains no code, data, or artwork from Headphones.com or
 GraphWorks, and bundles no third-party measurements, targets, or ranges. You
