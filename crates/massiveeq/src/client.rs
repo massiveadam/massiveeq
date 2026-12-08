@@ -181,6 +181,32 @@ impl Client {
             .unwrap_or(48_000);
         self.call_json("Analyze", &(id, sample_rate))
     }
+    // --- account sync (docs/sync.md) ---
+
+    pub fn sync_status(&self) -> Result<serde_json::Value> {
+        self.call_json("SyncStatus", &())
+    }
+    pub fn sync_set_server(&self, server: &str) -> Result<serde_json::Value> {
+        self.call_json("SyncSetServer", &(server,))
+    }
+    pub fn sync_start_sign_in(&self, email: &str) -> Result<()> {
+        self.proxy()?
+            .call::<_, _, ()>("SyncStartSignIn", &(email,))
+            .map_err(dbus_message)
+    }
+    pub fn sync_finish_sign_in(&self, email: &str, code: &str) -> Result<serde_json::Value> {
+        self.call_json("SyncFinishSignIn", &(email, code))
+    }
+    pub fn sync_now(&self) -> Result<serde_json::Value> {
+        self.call_json("SyncNow", &())
+    }
+    pub fn sync_sign_out(&self) -> Result<serde_json::Value> {
+        self.call_json("SyncSignOut", &())
+    }
+    pub fn sync_delete_account(&self) -> Result<serde_json::Value> {
+        self.call_json("SyncDeleteAccount", &())
+    }
+
     pub fn status(&self) -> Result<serde_json::Value> {
         self.call_json("Status", &())
     }
@@ -193,10 +219,22 @@ impl Client {
         method: &str,
         body: &B,
     ) -> Result<R> {
-        let json: String = self
-            .proxy()?
-            .call(method, body)
-            .with_context(|| format!("{method} failed"))?;
+        let json: String = self.proxy()?.call(method, body).map_err(dbus_message)?;
         serde_json::from_str(&json).with_context(|| format!("invalid {method} response"))
+    }
+}
+
+/// The service's own message for a failed call ("that code is not right"),
+/// without D-Bus decoration, so dialogs can show it as is.
+fn dbus_message(error: zbus::Error) -> anyhow::Error {
+    match error {
+        zbus::Error::MethodError(_, Some(message), _) => anyhow::anyhow!(message),
+        zbus::Error::FDO(error) => match *error {
+            zbus::fdo::Error::Failed(message) | zbus::fdo::Error::InvalidArgs(message) => {
+                anyhow::anyhow!(message)
+            }
+            other => anyhow::anyhow!(other.to_string()),
+        },
+        other => anyhow::anyhow!(other.to_string()),
     }
 }

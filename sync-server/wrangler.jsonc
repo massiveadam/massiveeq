@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "massiveeq-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "massiveeq-sync",
+      // Replace with your own database id after `wrangler d1 create massiveeq-sync`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    // Replace with your own namespace id after `wrangler kv namespace create FILES`.
+    { "binding": "FILES", "id": "00000000000000000000000000000000" }
+  ],
+  // Cloudflare Email Sending. Needs an onboarded sending domain; delivering to
+  // any address needs the Workers Paid plan. See README for alternatives.
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    // "cloudflare" (the EMAIL binding), "resend" (RESEND_API_KEY secret) or "log".
+    "EMAIL_PROVIDER": "log",
+    "EMAIL_FROM": "MassiveEQ <noreply@example.com>"
+  }
+}

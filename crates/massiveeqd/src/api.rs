@@ -13,6 +13,7 @@ use zbus::object_server::SignalEmitter;
 pub struct Service {
     pub state: Arc<Mutex<AppState>>,
     pub tone: crate::tone::ToneSlot,
+    pub sync: crate::sync::SyncHandle,
 }
 
 #[zbus::interface(name = "org.massiveeq.Service1")]
@@ -52,6 +53,7 @@ impl Service {
             .map_err(failed)?;
         let result = serde_json::to_string(&profile).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -73,6 +75,7 @@ impl Service {
         refresh_locked(&mut state, false).await.map_err(failed)?;
         let result = serde_json::to_string(&profile).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -175,6 +178,7 @@ impl Service {
             .map_err(failed)?;
         let result = serde_json::to_string(&profile).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -199,6 +203,7 @@ impl Service {
         refresh_locked(&mut state, true).await.map_err(failed)?;
         let result = serde_json::to_string(&profile).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -238,6 +243,7 @@ impl Service {
         .map_err(failed)?;
         let result = serde_json::to_string(&curves).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -260,6 +266,7 @@ impl Service {
             .map_err(failed)?;
         let result = serde_json::to_string(&curves).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 
@@ -280,6 +287,7 @@ impl Service {
             .storage
             .set_curve_metadata(&state.library, id, kind, metadata)
             .map_err(failed)?;
+        self.sync.kick();
         serde_json::to_string(&curves).map_err(failed)
     }
 
@@ -302,7 +310,9 @@ impl Service {
             .delete_profile(&mut state.library, id)
             .map_err(failed)?;
         refresh_locked(&mut state, true).await.map_err(failed)?;
-        Self::changed(&emitter, "profiles").await.map_err(failed)
+        Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
+        Ok(())
     }
 
     async fn export_profile(&self, id: &str, destination: &str) -> fdo::Result<()> {
@@ -638,11 +648,116 @@ impl Service {
                 (key, value)
             })
             .collect::<serde_json::Map<_, _>>();
-        Ok(serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "profiles": state.library.profiles.len(), "devices": state.devices.len(), "active_filters": state.host.active_count(), "global_bypass": state.library.global_bypass, "comparisons": state.library.comparison_sets, "engine": state.host.status_json(), "graph": state.graph, "volume": volume }).to_string())
+        Ok(serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "profiles": state.library.profiles.len(), "devices": state.devices.len(), "active_filters": state.host.active_count(), "global_bypass": state.library.global_bypass, "comparisons": state.library.comparison_sets, "engine": state.host.status_json(), "graph": state.graph, "volume": volume, "sync_generation": self.sync.generation() }).to_string())
+    }
+
+    // --- account sync (docs/sync.md) ---------------------------------------
+
+    async fn sync_status(&self) -> String {
+        self.sync.status().to_string()
+    }
+
+    async fn sync_set_server(&self, server: &str) -> fdo::Result<String> {
+        let server = server.trim().trim_end_matches('/').to_owned();
+        if !(server.starts_with("https://") || server.starts_with("http://")) {
+            return Err(fdo::Error::InvalidArgs(
+                "the server address must start with https://".into(),
+            ));
+        }
+        let mut state = self.sync.load();
+        if state.server != server {
+            state.sign_out();
+            state.server = server;
+            self.sync.save(&state).map_err(failed)?;
+        }
+        Ok(self.sync.status().to_string())
+    }
+
+    async fn sync_start_sign_in(&self, email: &str) -> fdo::Result<()> {
+        let email = email.trim().to_owned();
+        self.sync
+            .blocking(move |sync| {
+                massiveeq_sync::Http::new(&sync.load().server, None)
+                    .start_sign_in(&email)
+                    .map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(fdo::Error::Failed)
+    }
+
+    async fn sync_finish_sign_in(&self, email: &str, code: &str) -> fdo::Result<String> {
+        let (email, code) = (email.trim().to_owned(), code.trim().to_owned());
+        self.sync
+            .blocking(move |sync| {
+                let mut state = sync.load();
+                let device = crate::sync::device_name();
+                let signed = massiveeq_sync::Http::new(&state.server, None)
+                    .finish_sign_in(&email, &code, &device)
+                    .map_err(|e| e.to_string())?;
+                state.sign_out();
+                state.email = Some(signed.email);
+                state.token = Some(signed.token);
+                state.device = device;
+                sync.save(&state).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(fdo::Error::Failed)?;
+        self.sync.kick();
+        Ok(self.sync.status().to_string())
+    }
+
+    async fn sync_now(&self) -> fdo::Result<String> {
+        let report = self.sync.run().await.map_err(fdo::Error::Failed)?;
+        Ok(serde_json::json!({ "report": report, "status": self.sync.status() }).to_string())
+    }
+
+    async fn sync_account(&self) -> fdo::Result<String> {
+        self.sync
+            .blocking(|sync| {
+                let state = sync.load();
+                let account = massiveeq_sync::Http::new(&state.server, state.token.clone())
+                    .account()
+                    .map_err(|e| e.to_string())?;
+                serde_json::to_string(&account).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(fdo::Error::Failed)
+    }
+
+    async fn sync_sign_out(&self) -> fdo::Result<String> {
+        self.sync
+            .blocking(|sync| {
+                let mut state = sync.load();
+                if state.signed_in() {
+                    // Best effort: signing out must work offline too.
+                    let _ =
+                        massiveeq_sync::Http::new(&state.server, state.token.clone()).sign_out();
+                }
+                state.sign_out();
+                sync.save(&state).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(fdo::Error::Failed)?;
+        Ok(self.sync.status().to_string())
+    }
+
+    async fn sync_delete_account(&self) -> fdo::Result<String> {
+        self.sync
+            .blocking(|sync| {
+                let mut state = sync.load();
+                massiveeq_sync::Http::new(&state.server, state.token.clone())
+                    .delete_account()
+                    .map_err(|e| e.to_string())?;
+                state.sign_out();
+                sync.save(&state).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(fdo::Error::Failed)?;
+        Ok(self.sync.status().to_string())
     }
 
     #[zbus(signal)]
-    async fn changed(emitter: &SignalEmitter<'_>, topic: &str) -> zbus::Result<()>;
+    pub async fn changed(emitter: &SignalEmitter<'_>, topic: &str) -> zbus::Result<()>;
 }
 
 fn failed(error: impl std::fmt::Display) -> fdo::Error {

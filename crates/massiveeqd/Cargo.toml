@@ -10,6 +10,7 @@ anyhow.workspace = true
 bytemuck.workspace = true
 massiveeq-core = { path = "../massiveeq-core" }
 massiveeq-dsp = { path = "../massiveeq-dsp" }
+massiveeq-sync = { path = "../massiveeq-sync" }
 pipewire.workspace = true
 rtrb.workspace = true
 serde.workspace = true

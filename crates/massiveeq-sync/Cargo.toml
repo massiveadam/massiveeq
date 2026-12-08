@@ -1,0 +1,21 @@
+[package]
+name = "massiveeq-sync"
+description = "Optional account sync of MassiveEQ profiles (client)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+massiveeq-core = { path = "../massiveeq-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+sha2 = "0.10"
+# HTTPS with rustls on the ring provider and Mozilla's roots: the same on
+# every Linux distribution and Android, with no C toolchain beyond ring's.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+tempfile.workspace = true

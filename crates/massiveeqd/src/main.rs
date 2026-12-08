@@ -1,12 +1,10 @@
 mod api;
-mod audio_engine;
 mod device;
 mod device_monitor;
-mod dsp_volume;
 mod filter_host;
-mod latest_processor;
 mod live_edit;
 mod native_filter;
+mod sync;
 mod tone;
 mod volume_guard;
 
@@ -134,6 +132,7 @@ async fn main() -> Result<()> {
     }
 
     let storage = Storage::discover()?;
+    let config_dir = storage.config_dir().to_owned();
     let mut library = storage.load_library()?;
     if library.profiles.is_empty() {
         let _ = storage.create_profile(&mut library, "Flat")?;
@@ -151,6 +150,7 @@ async fn main() -> Result<()> {
     // The test tone lives outside the state lock, so retuning it never waits
     // behind a profile compile and starting it never blocks other calls.
     let tone: tone::ToneSlot = Arc::new(Mutex::new(None));
+    let sync = sync::SyncHandle::new(state.clone(), config_dir);
     // Own the control name before creating any PipeWire filters. A second
     // daemon must fail without touching the live audio graph.
     let connection = zbus::connection::Builder::session()?
@@ -160,6 +160,7 @@ async fn main() -> Result<()> {
             Service {
                 state: state.clone(),
                 tone: tone.clone(),
+                sync: sync.clone(),
             },
         )?
         .build()
@@ -169,6 +170,8 @@ async fn main() -> Result<()> {
         let mut guard = state.lock().await;
         refresh_locked(&mut guard, false).await?;
     }
+    sync.set_connection(connection.clone());
+    let _sync_task = sync.spawn();
 
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(1);
     let (revert_tx, mut revert_rx) = tokio::sync::mpsc::channel(16);
@@ -349,63 +352,5 @@ async fn shutdown_signal() -> Result<()> {
     {
         signal::ctrl_c().await?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod allocation_test_support {
-    use std::{
-        alloc::{GlobalAlloc, Layout, System},
-        cell::Cell,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
-
-    pub struct TrackingAllocator;
-    thread_local! { static TRACK: Cell<bool> = const { Cell::new(false) }; }
-    static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-
-    unsafe impl GlobalAlloc for TrackingAllocator {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            TRACK.with(|track| {
-                if track.get() {
-                    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-            // SAFETY: delegated to the system allocator with the original layout.
-            unsafe { System.alloc(layout) }
-        }
-
-        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-            TRACK.with(|track| {
-                if track.get() {
-                    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-            // SAFETY: pointer and layout came from the system allocator.
-            unsafe { System.dealloc(pointer, layout) }
-        }
-
-        unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-            TRACK.with(|track| {
-                if track.get() {
-                    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-            // SAFETY: pointer and layout came from the system allocator.
-            unsafe { System.realloc(pointer, layout, size) }
-        }
-    }
-
-    #[global_allocator]
-    static ALLOCATOR: TrackingAllocator = TrackingAllocator;
-
-    pub fn begin() {
-        ALLOCATIONS.store(0, Ordering::Relaxed);
-        TRACK.with(|track| track.set(true));
-    }
-
-    pub fn end() -> usize {
-        TRACK.with(|track| track.set(false));
-        ALLOCATIONS.load(Ordering::Relaxed)
     }
 }
