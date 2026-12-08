@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Social preview card (1200 x 630). Render with design/share/render.sh. -->
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: Inter; src: url(../../site/fonts/inter.woff2); }
+@font-face { font-family: Mono; src: url(../../site/fonts/mono.woff2); }
+html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #000000; }
+body {
+  position: relative;
+  background-image:
+    radial-gradient(circle, #8A8A90 1.6px, transparent 2.2px),
+    linear-gradient(#2A2A2F80 1px, transparent 1px),
+    linear-gradient(90deg, #2A2A2F80 1px, transparent 1px);
+  background-size: 120px 120px;
+  background-position: -60px -60px, 0 0, 0 0;
+  color: #F2F2EE;
+  font-family: Inter;
+}
+.logo { position: absolute; left: 64px; top: 64px; height: 118px; }
+.shot { position: absolute; right: -150px; top: 140px; width: 760px; padding: 10px; border: 1px solid #34343A; background: #000000; }
+.shot img { display: block; width: 100%; }
+h1 { position: absolute; left: 64px; bottom: 112px; width: 470px; margin: 0; font-weight: 300; font-size: 50px; line-height: 1.08; letter-spacing: -0.005em; }
+p { position: absolute; left: 64px; bottom: 56px; margin: 0; font-family: Mono; font-size: 18px; letter-spacing: 0.08em; color: #8A8A90; text-transform: uppercase; }
+</style></head><body>
+<img class="logo" src="../../site/logo.svg" alt="">
+<div class="shot"><img src="../../docs/screenshots/editor-overview.png" alt=""></div>
+<h1>One EQ for every app you listen with.</h1>
+<p>Linux · Android · massiveeq.org</p>
+</body></html>
