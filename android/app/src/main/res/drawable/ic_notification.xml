@@ -1,5 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- Status-bar icon: the meter's lit segments only. -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M2,18.8h3.2v3.2h-3.2zM2,14.6h3.2v3.2h-3.2zM2,10.4h3.2v3.2h-3.2zM6.2,18.8h3.2v3.2h-3.2zM6.2,14.6h3.2v3.2h-3.2zM6.2,10.4h3.2v3.2h-3.2zM6.2,6.2h3.2v3.2h-3.2zM10.4,18.8h3.2v3.2h-3.2zM10.4,14.6h3.2v3.2h-3.2zM10.4,10.4h3.2v3.2h-3.2zM10.4,6.2h3.2v3.2h-3.2zM10.4,2h3.2v3.2h-3.2zM14.6,18.8h3.2v3.2h-3.2zM14.6,14.6h3.2v3.2h-3.2zM14.6,10.4h3.2v3.2h-3.2zM14.6,6.2h3.2v3.2h-3.2zM18.8,18.8h3.2v3.2h-3.2zM18.8,14.6h3.2v3.2h-3.2z" />
+    <!-- Status-bar icon: the M monogram (crates/massiveeq/assets/monogram.svg), 20 units tall. -->
+    <group android:translateX="6.552" android:translateY="2" android:scaleX="0.024540" android:scaleY="0.024540">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M0 0H74V123H135V309H197V556H248V309H310V123H372V0H444V815H372V319H321V567H259V752H186V567H125V319H74V815H0Z" />
+    </group>
 </vector>
