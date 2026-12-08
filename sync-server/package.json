@@ -6,7 +6,7 @@
   "description": "Profile sync server for MassiveEQ (Cloudflare Worker, D1, KV)",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --no-infer-origin-from-routes",
     "types": "wrangler types",
     "check": "wrangler types && tsc --noEmit",
     "migrate:local": "wrangler d1 migrations apply massiveeq-sync --local",

@@ -2,11 +2,16 @@
 // echoed). Run: npm test
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
 const sha = (b) => createHash("sha256").update(b).digest("hex");
+const state = mkdtempSync(join(tmpdir(), "massiveeq-sync-e2e-"));
+process.on("exit", () => rmSync(state, { recursive: true, force: true }));
 
 // Public sign-up with a daily cap on new addresses, as deployed.
 const stamp = Date.now();
@@ -14,10 +19,10 @@ const email = `e2e-${stamp}@example.com`;
 const limited = `limit-${stamp}@example.com`;
 const stranger = `stranger-${stamp}@example.com`;
 
-const migrate = spawn("npx", ["wrangler", "d1", "migrations", "apply", "massiveeq-sync", "--local", "--persist-to", ".wrangler/e2e"], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CI: "1" } });
+const migrate = spawn("npx", ["wrangler", "d1", "migrations", "apply", "massiveeq-sync", "--local", "--persist-to", state], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CI: "1" } });
 await new Promise((r, j) => migrate.on("exit", (c) => (c === 0 ? r() : j(new Error("migrate failed")))));
 
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", ".wrangler/e2e", "--var", "DEV_ECHO_CODE:1", "--var", "NEW_ACCOUNTS_PER_DAY:2", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" }, detached: true });
+const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--no-infer-origin-from-routes", "--persist-to", state, "--var", "DEV_ECHO_CODE:1", "--var", "NEW_ACCOUNTS_PER_DAY:2", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" }, detached: true });
 let log = "";
 dev.stdout.on("data", (d) => (log += d));
 dev.stderr.on("data", (d) => (log += d));
@@ -26,7 +31,7 @@ dev.stderr.on("data", (d) => (log += d));
 const stop = () => {
   try { process.kill(-dev.pid, "SIGINT"); } catch {}
 };
-process.on("exit", stop);
+process.prependListener("exit", stop);
 
 async function call(method, path, { token, body, raw } = {}) {
   const headers = {};
