@@ -1,0 +1,1 @@
+Turning off system-wide EQ now removes its notification.
