@@ -1,0 +1,131 @@
+package io.github.massiveadam.massiveeq
+
+import android.content.Context
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.File
+
+class LibraryException(message: String) : Exception(message)
+
+/**
+ * The profile library, in the desktop storage layout under the app's files
+ * directory. All calls are synchronous file and DSP work: call them off the
+ * main thread.
+ */
+class Library(context: Context) {
+    private val dataDir = File(context.filesDir, "data").absolutePath
+    private val configDir = File(context.filesDir, "config").absolutePath
+
+    init {
+        Native.load()
+    }
+
+    fun state(): LibraryState = call(op("list"))
+
+    fun create(name: String): ProfileInfo = call(op("create") { put("name", name) })
+
+    fun put(id: String, name: String, text: String, trimDb: Double): ProfileInfo =
+        call(op("put") {
+            put("id", id)
+            put("name", name)
+            put("text", text)
+            put("trim_db", trimDb)
+        })
+
+    fun importText(name: String, text: String): ProfileInfo =
+        call(op("import_text") {
+            put("name", name)
+            put("text", text)
+        })
+
+    fun delete(id: String): LibraryState = call(op("delete") { put("id", id) })
+
+    fun assign(device: String, profileId: String?): LibraryState =
+        call(op("assign") {
+            put("device", device)
+            put("profile", profileId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
+        })
+
+    fun setBypass(device: String, bypassed: Boolean): LibraryState =
+        call(op("set_bypass") {
+            put("device", device)
+            put("bypassed", bypassed)
+        })
+
+    fun setGlobalBypass(bypassed: Boolean): LibraryState =
+        call(op("set_global_bypass") { put("bypassed", bypassed) })
+
+    fun resolve(device: String): Resolved = call(op("resolve") { put("device", device) })
+
+    fun parse(name: String, text: String): ProfileDocument =
+        call(op("parse") {
+            put("name", name)
+            put("text", text)
+        })
+
+    fun serialize(document: ProfileDocument): String =
+        callRaw(op("serialize") { put("document", json.encodeToJsonElement(document)) })
+            .jsonPrimitive.content
+
+    fun analyze(text: String, trimDb: Double, sampleRate: Double = 48000.0, preview: Boolean = false): ProfileAnalysis =
+        call(op("analyze") {
+            put("text", text)
+            put("trim_db", trimDb)
+            put("sample_rate", sampleRate)
+            put("preview", preview)
+        })
+
+    fun analyze(document: ProfileDocument, trimDb: Double, sampleRate: Double = 48000.0, preview: Boolean = true): ProfileAnalysis =
+        call(op("analyze_document") {
+            put("document", json.encodeToJsonElement(document))
+            put("trim_db", trimDb)
+            put("sample_rate", sampleRate)
+            put("preview", preview)
+        })
+
+    fun tone(document: ProfileDocument): Tone =
+        call(op("tone") { put("document", json.encodeToJsonElement(document)) })
+
+    fun setBass(document: ProfileDocument, value: Double): ProfileDocument =
+        call(op("set_bass") {
+            put("document", json.encodeToJsonElement(document))
+            put("value", value)
+        })
+
+    fun setTilt(document: ProfileDocument, value: Double): ProfileDocument =
+        call(op("set_tilt") {
+            put("document", json.encodeToJsonElement(document))
+            put("value", value)
+        })
+
+    private inline fun <reified T> call(request: JsonObject): T =
+        json.decodeFromJsonElement(callRaw(request))
+
+    private fun callRaw(request: JsonObject): JsonElement {
+        val response = json.parseToJsonElement(Native.library(dataDir, configDir, request.toString())).jsonObject
+        response["error"]?.let { throw LibraryException(it.jsonPrimitive.content) }
+        return response["ok"] ?: throw LibraryException("empty response")
+    }
+
+    private fun op(name: String, body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) =
+        buildJsonObject {
+            put("op", name)
+            body()
+        }
+
+    companion object {
+        val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            explicitNulls = false
+        }
+    }
+}

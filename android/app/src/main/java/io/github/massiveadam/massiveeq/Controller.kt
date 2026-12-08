@@ -1,0 +1,431 @@
+package io.github.massiveadam.massiveeq
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
+import java.io.File
+import java.util.concurrent.Executors
+
+enum class ShizukuState { NotRunning, NeedsPermission, Ready }
+
+/** Processing choices kept across restarts. */
+data class Settings(val games: Boolean = true, val unlabeled: Boolean = true)
+
+/** One playing stream, as the engine sees it. */
+data class Player(val label: String, val packageName: String, val usage: String, val reason: String) {
+    val processed get() = reason == "processed"
+}
+
+data class EngineInfo(
+    val sampleRate: Int = 0,
+    val latencyFrames: Int = 0,
+    val underruns: Int = 0,
+)
+
+data class EngineState(
+    /** The user wants systemwide EQ on. */
+    val enabled: Boolean = false,
+    val shizuku: ShizukuState = ShizukuState.NotRunning,
+    val connected: Boolean = false,
+    val running: Boolean = false,
+    val output: Output? = null,
+    /** What plays on [output]: a profile name, or null when unprocessed. */
+    val profileName: String? = null,
+    val filtersOff: Boolean = false,
+    val globalBypass: Boolean = false,
+    val error: String? = null,
+    val info: EngineInfo = EngineInfo(),
+)
+
+/**
+ * Owns the connection to the Shizuku engine and decides what it plays: the
+ * profile assigned to the current output, a live editor draft, or nothing.
+ * One per process ([App.controller]); all library and engine calls run on a
+ * single background thread, in order.
+ */
+class Controller(private val context: Context) {
+    val library = Library(context)
+    val sync = Sync(context)
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "massiveeq-controller") }
+    private val dispatcher = worker.asCoroutineDispatcher()
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val prefs = context.getSharedPreferences("controller", Context.MODE_PRIVATE)
+
+    private val _state = MutableStateFlow(EngineState(enabled = prefs.getBoolean(ENABLED, false)))
+    val state: StateFlow<EngineState> = _state.asStateFlow()
+    private val _settings = MutableStateFlow(
+        Settings(games = prefs.getBoolean(GAMES, true), unlabeled = prefs.getBoolean(UNLABELED, true)),
+    )
+    val settings: StateFlow<Settings> = _settings.asStateFlow()
+    private val _sync = MutableStateFlow(SyncStatus())
+    val syncStatus: StateFlow<SyncStatus> = _sync.asStateFlow()
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+    private var pendingSync: kotlinx.coroutines.Job? = null
+    private val _library = MutableStateFlow(LibraryState())
+    val libraryState: StateFlow<LibraryState> = _library.asStateFlow()
+
+    @Volatile private var engine: IEngine? = null
+    private var bound = false
+    /** An unsaved editor draft for a profile, played instead of its saved text. */
+    private var draft: Draft? = null
+
+    private data class Draft(val profileId: String, val text: String, val trimDb: Double)
+
+    private val userServiceArgs = Shizuku.UserServiceArgs(ComponentName(context, EngineService::class.java))
+        .daemon(false)
+        .processNameSuffix("engine")
+        .debuggable(BuildConfig.DEBUG)
+        .version(ENGINE_VERSION)
+
+    private val listener = object : IEngineListener.Stub() {
+        override fun onRoute(type: Int, productName: String, address: String) {
+            val output = Outputs.from(type, productName, address)
+            scope.launch {
+                if (output.key == _state.value.output?.key) return@launch
+                Outputs.remember(context, output)
+                _state.update { it.copy(output = output) }
+                applyNow()
+            }
+        }
+
+        override fun onStopped(error: String) {
+            scope.launch { _state.update { it.copy(running = false, error = error) } }
+        }
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val connected = IEngine.Stub.asInterface(binder)
+            scope.launch {
+                engine = connected
+                _state.update { it.copy(connected = true) }
+                startEngine()
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            scope.launch {
+                engine = null
+                bound = false
+                _state.update { it.copy(connected = false, running = false) }
+            }
+        }
+    }
+
+    init {
+        Shizuku.addBinderReceivedListenerSticky { scope.launch { refreshShizuku() } }
+        Shizuku.addBinderDeadListener {
+            scope.launch {
+                engine = null
+                bound = false
+                _state.update { it.copy(shizuku = ShizukuState.NotRunning, connected = false, running = false) }
+            }
+        }
+        Shizuku.addRequestPermissionResultListener { _, _ -> scope.launch { refreshShizuku() } }
+        scope.launch {
+            _state.update { it.copy(output = it.output ?: currentOutputGuess()) }
+            reloadLibrary()
+            _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus())
+            syncNow()
+            // While the app runs (the EQ service keeps it alive), check in now and then.
+            while (true) {
+                kotlinx.coroutines.delay(SYNC_INTERVAL_MS)
+                syncNow()
+            }
+        }
+    }
+
+    /** Runs [block] on the controller thread, the library's only writer. */
+    suspend fun <T> withLibrary(block: (Library) -> T): T =
+        kotlinx.coroutines.withContext(dispatcher) { block(library) }
+
+    // --- user actions -----------------------------------------------------
+
+    fun enable() {
+        prefs.edit().putBoolean(ENABLED, true).apply()
+        _state.update { it.copy(enabled = true, error = null) }
+        context.startForegroundService(Intent(context, ControllerService::class.java))
+        scope.launch { refreshShizuku() }
+    }
+
+    fun disable() {
+        prefs.edit().putBoolean(ENABLED, false).apply()
+        _state.update { it.copy(enabled = false) }
+        scope.launch {
+            runCatching { engine?.stop() }
+            if (bound) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+            engine = null
+            bound = false
+            _state.update { it.copy(connected = false, running = false) }
+        }
+        context.stopService(Intent(context, ControllerService::class.java))
+    }
+
+    fun requestShizukuPermission() {
+        if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Shizuku.requestPermission(PERMISSION_REQUEST)
+        }
+    }
+
+    /** Library edits: reload and replay what the current output should hear, and sync soon. */
+    fun libraryChanged() = scope.launch {
+        reloadLibrary()
+        applyNow()
+        scheduleSync()
+    }
+
+    // --- account sync -------------------------------------------------------
+
+    /** Syncs a few seconds after the last edit, so a knob turn is one upload. */
+    private fun scheduleSync() {
+        if (!_sync.value.signedIn) return
+        pendingSync?.cancel()
+        pendingSync = scope.launch {
+            kotlinx.coroutines.delay(SYNC_DEBOUNCE_MS)
+            syncNow()
+        }
+    }
+
+    /** Runs one sync if signed in; returns the error message, or null. */
+    suspend fun syncNow(): String? = kotlinx.coroutines.withContext(dispatcher) {
+        if (!_sync.value.signedIn) return@withContext null
+        _syncing.value = true
+        try {
+            val result = runCatching { sync.sync() }
+            _sync.value = runCatching { sync.status() }.getOrDefault(_sync.value)
+            result.onSuccess {
+                if (it.changed) {
+                    reloadLibrary()
+                    applyNow()
+                }
+            }
+            result.exceptionOrNull()?.message
+        } finally {
+            _syncing.value = false
+        }
+    }
+
+    suspend fun startSignIn(email: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+        runCatching { sync.startSignIn(email) }.exceptionOrNull()?.message
+    }
+
+    suspend fun finishSignIn(email: String, code: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+        runCatching { _sync.value = sync.finishSignIn(email, code) }.exceptionOrNull()?.message
+            ?: syncNow()
+    }
+
+    suspend fun signOut(): String? = kotlinx.coroutines.withContext(dispatcher) {
+        runCatching { _sync.value = sync.signOut() }.exceptionOrNull()?.message
+    }
+
+    suspend fun deleteAccount(): String? = kotlinx.coroutines.withContext(dispatcher) {
+        runCatching { _sync.value = sync.deleteAccount() }.exceptionOrNull()?.message
+    }
+
+    suspend fun setSyncServer(server: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+        runCatching { _sync.value = sync.setServer(server) }.exceptionOrNull()?.message
+    }
+
+    /** Plays an unsaved draft of [profileId] if the current output uses it. */
+    fun preview(profileId: String, text: String, trimDb: Double) = scope.launch {
+        draft = Draft(profileId, text, trimDb)
+        applyNow()
+    }
+
+    fun endPreview() = scope.launch {
+        if (draft != null) {
+            draft = null
+            applyNow()
+        }
+    }
+
+    fun toggleFiltersOff() = scope.launch {
+        val output = _state.value.output ?: return@launch
+        val bypassed = output.key in _library.value.bypassedDevices
+        _library.value = library.setBypass(output.key, !bypassed)
+        applyNow()
+    }
+
+    fun setBypass(outputKey: String, bypassed: Boolean) = scope.launch {
+        _library.value = library.setBypass(outputKey, bypassed)
+        applyNow()
+    }
+
+    fun setGlobalBypass(bypassed: Boolean) = scope.launch {
+        _library.value = library.setGlobalBypass(bypassed)
+        applyNow()
+    }
+
+    fun assign(outputKey: String, profileId: String?) = scope.launch {
+        _library.value = library.assign(outputKey, profileId)
+        applyNow()
+    }
+
+    fun refreshStatus() = scope.launch {
+        val status = runCatching { engine?.status() }.getOrNull() ?: return@launch
+        val json = runCatching { org.json.JSONObject(status) }.getOrNull() ?: return@launch
+        _state.update {
+            it.copy(
+                running = json.optBoolean("running"),
+                info = EngineInfo(
+                    sampleRate = json.optInt("sample_rate"),
+                    latencyFrames = json.optInt("latency_frames"),
+                    underruns = json.optInt("underruns"),
+                ),
+            )
+        }
+    }
+
+    /** What plays now and whether the engine gets it; empty when the engine is not connected. */
+    suspend fun players(): List<Player> = kotlinx.coroutines.withContext(dispatcher) {
+        val raw = runCatching { engine?.players() }.getOrNull() ?: return@withContext emptyList()
+        runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).map { i ->
+                val o = array.getJSONObject(i)
+                Player(o.optString("label"), o.optString("package"), o.optString("usage"), o.optString("reason"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun updateSettings(transform: (Settings) -> Settings) = scope.launch {
+        val next = transform(_settings.value)
+        prefs.edit().putBoolean(GAMES, next.games).putBoolean(UNLABELED, next.unlabeled).apply()
+        _settings.value = next
+        pushSettings()
+    }
+
+    private fun pushSettings() {
+        val engine = engine ?: return
+        val s = _settings.value
+        val options = org.json.JSONObject().put("games", s.games).put("unlabeled", s.unlabeled).toString()
+        val error = runCatching { engine.configure(options) }.getOrElse { it.message ?: "configure failed" }
+        if (error.isNotEmpty()) _state.update { it.copy(error = error) }
+    }
+
+    // --- internals ----------------------------------------------------------
+
+    private fun refreshShizuku() {
+        val shizuku = when {
+            !Shizuku.pingBinder() -> ShizukuState.NotRunning
+            Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> ShizukuState.NeedsPermission
+            else -> ShizukuState.Ready
+        }
+        _state.update { it.copy(shizuku = shizuku) }
+        if (shizuku == ShizukuState.Ready && _state.value.enabled && !bound) {
+            bound = true
+            runCatching { Shizuku.bindUserService(userServiceArgs, connection) }
+                .onFailure {
+                    bound = false
+                    _state.update { s -> s.copy(error = "Could not start the engine: ${it.message}") }
+                }
+        }
+    }
+
+    private fun startEngine() {
+        val engine = engine ?: return
+        runCatching {
+            engine.setListener(listener)
+            pushSettings()
+            applyNow()
+            val error = engine.start()
+            _state.update { it.copy(running = error.isEmpty(), error = error.ifEmpty { null }) }
+            refreshStatus()
+        }.onFailure { error ->
+            Log.e(TAG, "engine start failed", error)
+            _state.update { it.copy(running = false, error = error.message) }
+        }
+    }
+
+    private fun reloadLibrary() {
+        _library.value = runCatching { library.state() }
+            .onFailure { Log.e(TAG, "library", it) }
+            .getOrDefault(_library.value)
+        if (_library.value.profiles.isEmpty()) {
+            // First run: start with an empty profile, like the desktop.
+            // Assigned to the current output so editing it is heard right away.
+            runCatching {
+                val profile = library.create("My EQ")
+                _state.value.output?.let { library.assign(it.key, profile.id) }
+            }
+            _library.value = runCatching { library.state() }.getOrDefault(_library.value)
+        }
+    }
+
+    private fun applyNow() {
+        val output = _state.value.output
+        val resolved = output?.let { runCatching { library.resolve(it.key) }.getOrNull() }
+        val libraryState = _library.value
+        _state.update {
+            it.copy(
+                profileName = resolved?.takeUnless { r -> r.engineOff }?.name,
+                filtersOff = resolved?.bypassed == true,
+                globalBypass = libraryState.globalBypass,
+            )
+        }
+        val engine = engine ?: return
+        val error = runCatching {
+            if (resolved == null || resolved.engineOff) {
+                engine.loadOff()
+            } else {
+                val draft = draft?.takeIf { it.profileId == resolved.profileId }
+                val text = draft?.text ?: resolved.text.orEmpty()
+                val trim = draft?.trimDb ?: resolved.trimDb
+                val (names, descriptors) = assets(resolved.profileDir)
+                try {
+                    engine.loadProfile(text, trim, resolved.bypassed, names, descriptors)
+                } finally {
+                    descriptors.forEach { runCatching { it.close() } }
+                }
+            }
+        }.getOrElse { it.message ?: it.javaClass.simpleName }
+        _state.update { it.copy(error = error.ifEmpty { null }) }
+    }
+
+    private fun assets(profileDir: String?): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+        val files = profileDir?.let { File(it, "assets").listFiles()?.filter(File::isFile) }.orEmpty()
+        return files.map { it.name }.toTypedArray() to
+            files.map { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }.toTypedArray()
+    }
+
+    private fun currentOutputGuess(): Output? {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        val device = audio.getAudioDevicesForAttributes(media)
+            .firstOrNull { it.type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX }
+            ?: return null
+        val info = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == device.type && it.address == device.address }
+        return Outputs.from(device.type, info?.productName?.toString().orEmpty(), device.address)
+    }
+
+    companion object {
+        private const val TAG = "MassiveEQ"
+        private const val ENABLED = "enabled"
+        private const val SYNC_DEBOUNCE_MS = 5_000L
+        private const val SYNC_INTERVAL_MS = 15 * 60_000L
+        private const val GAMES = "capture_games"
+        private const val UNLABELED = "capture_unlabeled"
+        private const val PERMISSION_REQUEST = 1
+        /** Bump when EngineService changes so Shizuku restarts it with the new code. */
+        private const val ENGINE_VERSION = 4
+    }
+}

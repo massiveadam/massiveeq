@@ -1,0 +1,100 @@
+package io.github.massiveadam.massiveeq.ui
+
+import android.content.Context
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The desktop's instrument display (crates/massiveeq/src/theme.rs): a black
+ * display with four signal colours, each with one meaning. Blue is the left
+ * ear and frequency, green is gain and what you hear, red is the right ear
+ * and Q, white is the response and values. The accent is separate and marks
+ * interface state; like the desktop, it follows the system accent.
+ */
+object Palette {
+    val background = Color(0xFF000000)
+    val surface = Color(0xFF0B0B0D)
+    val raised = Color(0xFF141417)
+    val border = Color(0xFF34343A)
+    val grid = Color(0xFF232327)
+    val gridStrong = Color(0xFF34343A)
+    val text = Color(0xFFF2F2EE)
+    val muted = Color(0xFF8A8A90)
+    val faint = Color(0xFF55555B)
+    val blue = Color(0xFF6F82FF)
+    val green = Color(0xFF35E08F)
+    val red = Color(0xFFFF4F5E)
+    val error = red
+
+    /** The display's green until the system accent is read. */
+    var accent by mutableStateOf(green)
+        private set
+    val accentText get() = accent
+    val onAccent get() = if (accent.luminance() > 0.35f) Color(0xFF0B0B0C) else text
+
+    fun useSystemAccent(context: Context) {
+        val system = dynamicDarkColorScheme(context).primary
+        // Keep it visible on the black display, as the desktop does.
+        accent = if (system.luminance() < 0.18f) green else system
+    }
+}
+
+/** Inter is the desktop face; Android's default sans is the nearest built-in. */
+/** The one side margin every screen lines up on. */
+val Gutter = 16.dp
+
+/**
+ * Room under the last row of a scrolling screen. The status bar along the
+ * bottom already keeps everything clear of the system navigation bar.
+ */
+@androidx.compose.runtime.Composable
+fun bottomSafePadding(): androidx.compose.ui.unit.Dp = 16.dp
+
+@androidx.compose.runtime.Composable
+fun BottomSafeSpace() = androidx.compose.foundation.layout.Spacer(
+    androidx.compose.ui.Modifier.height(bottomSafePadding()),
+)
+
+val Sans = FontFamily.Default
+
+object Type {
+    val label = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Palette.muted)
+    val value = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.text, fontFeatureSettings = "tnum")
+    val title = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = Palette.text)
+    val body = TextStyle(fontSize = 14.sp, color = Palette.text)
+}
+
+@Composable
+fun MassiveTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Palette.accent,
+            onPrimary = Palette.onAccent,
+            background = Palette.background,
+            onBackground = Palette.text,
+            surface = Palette.surface,
+            onSurface = Palette.text,
+            surfaceVariant = Palette.raised,
+            onSurfaceVariant = Palette.muted,
+            surfaceContainer = Palette.surface,
+            surfaceContainerHigh = Palette.raised,
+            surfaceContainerHighest = Palette.raised,
+            outline = Palette.border,
+            error = Palette.error,
+        ),
+        content = content,
+    )
+}

@@ -1,0 +1,347 @@
+package io.github.massiveadam.massiveeq
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.massiveadam.massiveeq.ui.IconButton
+import kotlinx.coroutines.launch
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.massiveadam.massiveeq.ui.EditorModel
+import io.github.massiveadam.massiveeq.ui.Gutter
+import io.github.massiveadam.massiveeq.ui.SetupItem
+import io.github.massiveadam.massiveeq.ui.rememberSetup
+import io.github.massiveadam.massiveeq.ui.GlyphIcon
+import io.github.massiveadam.massiveeq.ui.Glyph
+import io.github.massiveadam.massiveeq.ui.EditorScreen
+import io.github.massiveadam.massiveeq.ui.LibraryScreen
+import io.github.massiveadam.massiveeq.ui.MassiveTheme
+import io.github.massiveadam.massiveeq.ui.OutputsScreen
+import io.github.massiveadam.massiveeq.ui.Palette
+import io.github.massiveadam.massiveeq.ui.Pill
+import io.github.massiveadam.massiveeq.ui.Type
+
+class MainActivity : ComponentActivity() {
+    private val controller get() = (application as App).controller
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        io.github.massiveadam.massiveeq.ui.Palette.useSystemAccent(this)
+        handleDebugCommand(intent)
+        setContent { MassiveTheme { Main(controller) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleDebugCommand(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller.refreshStatus()
+    }
+
+    /** Debug builds take `--es cmd on|off|filters_on|filters_off` so measurement scripts can drive them over adb. */
+    private fun handleDebugCommand(intent: Intent?) {
+        if (!BuildConfig.DEBUG) return
+        when (intent?.getStringExtra("cmd")) {
+            "on" -> controller.enable()
+            "off" -> controller.disable()
+            "filters_off" -> if (!controller.state.value.filtersOff) controller.toggleFiltersOff()
+            "filters_on" -> if (controller.state.value.filtersOff) controller.toggleFiltersOff()
+        }
+        intent?.removeExtra("cmd")
+    }
+}
+
+private enum class Tab(val title: String, val glyph: Glyph) {
+    Eq("Equalizer", Glyph.Eq), Library("Library", Glyph.Library), Outputs("Outputs", Glyph.Outputs), Settings("Settings", Glyph.Settings),
+}
+
+@Composable
+private fun Main(controller: Controller) {
+    val editor: EditorModel = viewModel { EditorModel(controller) }
+    val library by controller.libraryState.collectAsState()
+    val engine by controller.state.collectAsState()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Sections visited, so system back retraces them before leaving the app.
+    var history by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    val navigate: (Int) -> Unit = { next ->
+        if (next != tab) {
+            history = (history - next) + tab
+            tab = next
+        }
+    }
+
+    // Open the profile the current output plays, or the first one.
+    LaunchedEffect(library, engine.output) {
+        val open = editor.state.value.profileId
+        val current = library.profiles.firstOrNull { it.id == open }
+        if (current != null) {
+            editor.libraryUpdated(current)
+            return@LaunchedEffect
+        }
+        val assigned = engine.output?.let { library.assignments[it.key] }
+        val profile = library.profiles.firstOrNull { it.id == assigned } ?: library.profiles.firstOrNull()
+        profile?.let(editor::open)
+    }
+
+    val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val openMenu: () -> Unit = { scope.launch { drawer.open() } }
+    androidx.activity.compose.BackHandler(enabled = !drawer.isOpen && history.isNotEmpty()) {
+        tab = history.last()
+        history = history.dropLast(1)
+    }
+    // Declared last so it wins: back closes an open drawer first.
+    androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // Swiping only closes it: an edge swipe to open would fight band drags
+        // on the graph and the system back gesture.
+        gesturesEnabled = drawer.isOpen,
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
+        drawerContent = {
+            Drawer(tab, engine, setupProblems = setup.count { !it.ok }) { selected ->
+                navigate(selected)
+                scope.launch { drawer.close() }
+            }
+        },
+    ) {
+        Scaffold(
+            containerColor = Palette.background,
+            bottomBar = { StatusBar(controller, engine, setup) { navigate(Tab.Settings.ordinal) } },
+        ) { padding ->
+            val modifier = Modifier.padding(padding).fillMaxSize()
+            when (Tab.entries[tab]) {
+                Tab.Eq -> {
+                    val editing by editor.state.collectAsState()
+                    val output = engine.output
+                    EditorScreen(
+                        editor,
+                        modifier,
+                        outputLabel = output?.label,
+                        playingHere = output == null || library.assignments[output.key] == editing.profileId,
+                        onUseHere = { output?.let { o -> editing.profileId?.let { controller.assign(o.key, it) } } },
+                        onMenu = openMenu,
+                    )
+                }
+                else -> Column(modifier) {
+                    SectionHeader(Tab.entries[tab].title, openMenu)
+                    val rest = Modifier.weight(1f).fillMaxWidth()
+                    when (Tab.entries[tab]) {
+                        Tab.Library -> LibraryScreen(controller, onOpen = { editor.open(it); navigate(0) }, modifier = rest)
+                        Tab.Outputs -> OutputsScreen(controller, rest)
+                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, rest)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** ☰ and the section's name, for every section but the editor (whose header has its own ☰). */
+@Composable
+private fun SectionHeader(title: String, onMenu: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Gutter - 4.dp, end = Gutter, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(Glyph.Menu, "Menu", onClick = onMenu)
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = Type.title)
+    }
+}
+
+/** The app's sections, sliding in from the left. */
+@Composable
+private fun Drawer(selected: Int, engine: EngineState, setupProblems: Int, onSelect: (Int) -> Unit) {
+    ModalDrawerSheet(
+        drawerContainerColor = Palette.surface,
+        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+        modifier = Modifier.width(280.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
+            Text("MASSIVEEQ", style = Type.label, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
+            Text(
+                engine.profileName ?: "Nothing playing",
+                style = Type.title,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 12.dp, bottom = 16.dp),
+            )
+            Tab.entries.forEachIndexed { i, t ->
+                val on = i == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (on) Palette.raised else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onSelect(i) }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlyphIcon(t.glyph, if (on) Palette.accent else Palette.muted)
+                    Spacer(Modifier.width(16.dp))
+                    Text(t.title, style = Type.body.copy(color = if (on) Palette.text else Palette.muted), modifier = Modifier.weight(1f))
+                    if (t == Tab.Settings && setupProblems > 0) {
+                        // Settings holds the fixes: flag it until they're done.
+                        Box(
+                            Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.red),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("$setupProblems", style = Type.label.copy(color = Palette.text, letterSpacing = 0.sp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What is playing right now, along the bottom: the output, the profile it
+ * plays (or why nothing is), the filters toggle and the master switch.
+ */
+@Composable
+private fun StatusBar(controller: Controller, engine: EngineState, setup: List<SetupItem>, onOpenSettings: () -> Unit) {
+    val context = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    Column(Modifier.fillMaxWidth().background(Palette.surface).navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.grid))
+        Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (processing(engine)) Palette.green else Palette.faint),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text((engine.output?.label ?: "No output").uppercase(), style = Type.label, maxLines = 1)
+                    Text(
+                        playingLine(engine),
+                        style = Type.value.copy(color = if (processing(engine)) Palette.text else Palette.muted),
+                        maxLines = 1,
+                    )
+                }
+                if (engine.enabled && engine.running && engine.profileName != null) {
+                    Pill(
+                        if (engine.filtersOff) "FILTERS OFF" else "FILTERS ON",
+                        active = !engine.filtersOff,
+                        activeColor = Palette.green,
+                    ) {
+                        controller.toggleFiltersOff()
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Switch(
+                    checked = engine.enabled,
+                    onCheckedChange = { on ->
+                        if (on) {
+                            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            controller.enable()
+                        } else {
+                            controller.disable()
+                        }
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Palette.onAccent),
+                )
+            }
+            // The first thing the EQ needs but doesn't have, with its fix; the
+            // rest wait in Settings, which the count opens.
+            val problems = setup.filter { !it.ok }
+            problems.firstOrNull()?.let { item ->
+                Warning(item, more = problems.size - 1, onMore = onOpenSettings)
+            } ?: engine.error?.let { Text(it, style = Type.label.copy(color = Palette.error), maxLines = 3) }
+        }
+    }
+}
+
+private fun processing(engine: EngineState) =
+    engine.enabled && engine.shizuku == ShizukuState.Ready && engine.running &&
+        !engine.globalBypass && engine.profileName != null && !engine.filtersOff
+
+private fun playingLine(engine: EngineState): String = when {
+    !engine.enabled -> "EQ off: playing unprocessed"
+    engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
+    !engine.running -> "Starting…"
+    engine.globalBypass -> "All filters off"
+    engine.profileName == null -> "No profile: playing unprocessed"
+    engine.filtersOff -> "${engine.profileName} (filters off)"
+    else -> engine.profileName
+}
+
+@Composable
+private fun Warning(item: SetupItem, more: Int, onMore: () -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.red))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.title.uppercase(), style = Type.label.copy(color = Palette.red))
+            Text(item.detail, style = Type.label.copy(color = Palette.text), maxLines = 3)
+            if (more > 0) {
+                Text(
+                    "+$more MORE IN SETTINGS",
+                    style = Type.label.copy(color = Palette.accentText),
+                    modifier = Modifier.padding(top = 2.dp).clickable(onClick = onMore),
+                )
+            }
+        }
+        item.action?.let {
+            Spacer(Modifier.width(8.dp))
+            Pill(it, active = true) { item.fix(context) }
+        }
+    }
+}
+

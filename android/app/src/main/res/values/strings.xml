@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">MassiveEQ</string>
+    <string name="notification_channel">Systemwide EQ</string>
+    <string name="status_shizuku_not_running">Start Shizuku to use EQ</string>
+    <string name="status_shizuku_permission">Allow MassiveEQ in Shizuku</string>
+    <string name="status_starting">Starting EQ…</string>
+    <string name="status_unprocessed">EQ off on this output</string>
+    <string name="status_filters_off">%1$s · filters off</string>
+    <string name="status_no_output">Waiting for audio</string>
+    <string name="action_filters_off">Filters off</string>
+    <string name="action_filters_on">Filters on</string>
+    <string name="action_turn_off">Turn off</string>
+</resources>
