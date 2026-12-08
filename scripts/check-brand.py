@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks that the desktop, Android and site colours match design/tokens.json.
 
-Run from the repository root. The site may use no colour outside the tokens
-(an 8-digit hex is allowed when its first six digits are a token).
+Run from the repository root. The site is black and white, but may use no
+colour outside the tokens (an 8-digit hex is allowed when its first six digits
+are a token).
 """
 import json
 import re
@@ -33,9 +34,6 @@ css = Path("site/style.css").read_text()
 for match in re.findall(r"#[0-9A-Fa-f]{3,8}\b", css):
     if match.upper()[:7] not in allowed:
         problems.append(f"site/style.css: {match} is not a brand token")
-for name in display:
-    if display[name].upper() not in css.upper():
-        problems.append(f"site/style.css: missing {name} {display[name]}")
 
 for line in problems:
     print(f"brand: {line}", file=sys.stderr)

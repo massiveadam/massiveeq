@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Builds the MassiveEQ lockups and web fonts from the OFL source fonts.
 
-Usage: build_brand.py DotGothic16-Regular.ttf Inter.ttf
-Needs fonttools and brotli. Writes design/brand/*.svg, site/logo.svg and site/fonts/inter.woff2.
+Usage: build_brand.py DotGothic16-Regular.ttf Inter.ttf JetBrainsMono.ttf
+Needs fonttools and brotli. Writes design/brand/*.svg, site/logo.svg and site/fonts/{inter,mono}.woff2.
 The M is DotGothic16's own capital M, the same shape as monogram.svg.
 """
 import re
@@ -84,7 +84,7 @@ svg("tile-eq.svg", 400, 400,
 
 # Web fonts: Latin subsets only.
 # DotGothic16 is only for the marks, which are paths, so only Inter ships.
-for src, out in ((sys.argv[2], "inter.woff2"),):
+for src, out in ((sys.argv[2], "inter.woff2"), (sys.argv[3], "mono.woff2")):
     opts = subset.Options()
     opts.flavor = "woff2"
     opts.layout_features = ["kern", "liga", "tnum"]

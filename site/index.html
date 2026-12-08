@@ -14,96 +14,136 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3614" height="975"></a>
       <nav class="links" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#sync">Sync</a>
-        <a href="https://github.com/massiveadam/massiveeq">GitHub</a>
-        <a class="button primary" id="download" href="#get">Download</a>
+        <a href="#features"><span>01</span> Features</a>
+        <a href="#specs"><span>02</span> Specs</a>
+        <a href="#get"><span>03</span> Get</a>
+        <a href="#sync"><span>04</span> Sync</a>
+        <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
+        <a class="button primary" id="download" href="#get">Download ↓</a>
       </nav>
     </div>
   </header>
 
   <main>
     <section class="wrap hero" aria-labelledby="hero-title">
-      <div class="signal"></div>
-      <h1 id="hero-title">System-wide parametric EQ for Linux and Android.</h1>
-      <p class="lede">Tune your headphones and speakers across music, games, and video. Free and open source.</p>
+      <div class="meta">
+        <span class="label">MassiveEQ</span>
+        <span class="label">System-wide parametric EQ</span>
+        <span class="label">Linux / Android</span>
+        <span class="label">Free · MIT licensed</span>
+      </div>
+      <h1 id="hero-title">One EQ for every app you listen with.</h1>
+      <p class="lede">Tune headphones and speakers across music, games and video, on Linux and Android. Each output keeps its own profile.</p>
       <figure class="shot">
-        <img src="editor.png" alt="MassiveEQ on Linux: a headphone measurement, target range and EQ curve on one graph, with the selected filter's frequency, gain and Q controls" width="1600" height="1000" fetchpriority="high">
+        <div class="frame">
+          <img src="editor.png" alt="MassiveEQ on Linux: a headphone measurement, target range and EQ curve on one graph, with the selected filter's frequency, gain and Q controls" width="1600" height="1000" fetchpriority="high">
+        </div>
+        <figcaption><span class="label">Fig. 01 — Editor</span><span class="label">Linux · GTK</span></figcaption>
       </figure>
     </section>
 
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="wrap">
+        <div class="index"><span class="label">01 — Features</span><span class="label">06 tools</span></div>
         <h2 id="features-title">The graph is the editor.</h2>
-        <p class="lede">Double-click to add a band, drag it for frequency and gain, scroll for Q. Every output gets its own profile, and MassiveEQ switches as you switch devices.</p>
+        <p class="lede">Double-click to add a band. Drag it for frequency and gain, scroll for Q. Everything else sits one click away from the graph.</p>
         <div class="gallery">
           <figure>
-            <img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Tone finder.</strong> Sweep a sine or pink noise through the current EQ and fix what you hear at the held frequency.</figcaption>
+            <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 02 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear at the held frequency.</p></figcaption>
           </figure>
           <figure>
-            <img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Level-matched A/B.</strong> Compare your edit with the starting sound, or switch between up to nine profiles.</figcaption>
+            <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 03 — Level-matched A/B</span><p>Compare an edit with the starting sound, or switch between up to nine profiles.</p></figcaption>
           </figure>
           <figure>
-            <img src="shots/preference-bounds.png" alt="A corrected measurement in green inside a target range" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Measurements and targets.</strong> Load your own measurements and a target or target range, and see the predicted result.</figcaption>
+            <div class="frame"><img src="shots/preference-bounds.png" alt="A corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 04 — Measurements and targets</span><p>Load your own measurements and a target or range, and see the predicted result.</p></figcaption>
           </figure>
           <figure>
-            <img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Convolution.</strong> Load an impulse response and EQ on top of it, per ear.</figcaption>
+            <div class="frame"><img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 05 — Convolution</span><p>Load an impulse response and EQ on top of it, per ear.</p></figcaption>
           </figure>
           <figure>
-            <img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Equalizer APO text.</strong> Paste or edit presets as text; the graph and text edit the same profile.</figcaption>
+            <div class="frame"><img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 06 — Equalizer APO text</span><p>Paste or edit presets as text. Graph and text edit the same profile.</p></figcaption>
           </figure>
           <figure>
-            <img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy">
-            <figcaption><strong>Microphone input.</strong> EQ, noise suppression, a gate and a compressor for your mic on Linux.</figcaption>
+            <div class="frame"><img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 07 — Microphone input</span><p>EQ, noise suppression, a gate and a compressor for your mic, on Linux.</p></figcaption>
           </figure>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="specs" aria-labelledby="specs-title">
+      <div class="wrap">
+        <div class="index"><span class="label">02 — Specifications</span></div>
+        <h2 id="specs-title">What it does.</h2>
+        <dl class="specs">
+          <div><dt>Platforms</dt><dd>Linux with PipeWire; Android 13 and later with Shizuku</dd></div>
+          <div><dt>Filters</dt><dd>Low shelf, peak and high shelf, per ear or both</dd></div>
+          <div><dt>Imports</dt><dd>Equalizer APO, AutoEQ, Squiglink and REW</dd></div>
+          <div><dt>Filter design</dt><dd>Matches Equalizer APO, so presets sound the same</dd></div>
+          <div><dt>Sample rates</dt><dd>Tested at 44.1, 48, 96 and 192 kHz</dd></div>
+          <div><dt>Convolution</dt><dd>Impulse responses, with EQ on top (Linux)</dd></div>
+          <div><dt>Profiles</dt><dd>One per output, switched as you switch devices</dd></div>
+          <div><dt>Sync</dt><dd>Optional, email sign-in or self-hosted</dd></div>
+          <div><dt>Account</dt><dd>Not needed; both apps work offline</dd></div>
+          <div><dt>License</dt><dd>MIT, free</dd></div>
+        </dl>
       </div>
     </section>
 
     <section class="section" id="get" aria-labelledby="get-title">
       <div class="wrap">
-        <h2 id="get-title">Get MassiveEQ</h2>
+        <div class="index"><span class="label">03 — Get MassiveEQ</span></div>
+        <h2 id="get-title">Download.</h2>
         <div class="platforms">
           <article class="platform" id="linux">
-            <img class="platform-logo" src="icons/linux.svg" alt="" width="24" height="24">
+            <div class="platform-head">
+              <img class="platform-logo" src="icons/linux.svg" alt="" width="24" height="24">
+              <span class="label dot">Stable</span>
+            </div>
             <h3>Linux</h3>
-            <p>Install from the AUR on Arch Linux x86-64. Build from source on compatible PipeWire distributions.</p>
+            <p>Install from the AUR on Arch Linux x86-64. Build from source on other PipeWire distributions.</p>
             <pre><code>yay -S massiveeq-git</code></pre>
             <div class="actions">
-              <a href="https://aur.archlinux.org/packages/massiveeq-git">AUR package</a>
-              <a href="guide.html#linux-compatibility">Linux compatibility</a>
+              <a href="https://aur.archlinux.org/packages/massiveeq-git">AUR package ↗</a>
+              <a href="guide.html#linux-compatibility">Compatibility →</a>
             </div>
           </article>
           <article class="platform" id="android">
-            <img class="platform-logo" src="icons/android.svg" alt="" width="24" height="24">
-            <h3>Android <small>Preview</small></h3>
-            <p>For Android 13 and later. Uses <a href="https://shizuku.rikka.app/">Shizuku</a> for playback EQ without root.</p>
+            <div class="platform-head">
+              <img class="platform-logo" src="icons/android.svg" alt="" width="24" height="24">
+              <span class="label dot hollow">Preview</span>
+            </div>
+            <h3>Android</h3>
+            <p>Android 13 and later. Uses <a href="https://shizuku.rikka.app/">Shizuku</a> for playback EQ without root.</p>
             <img class="platform-phone" src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410" loading="lazy">
             <div class="actions">
-              <a class="button" href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.2/MassiveEQ-0.1.2.apk">Download the APK</a>
-              <a href="guide.html#android">Android guide</a>
+              <a class="button" href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.2/MassiveEQ-0.1.2.apk">Download APK ↓</a>
+              <a href="guide.html#android">Android guide →</a>
             </div>
           </article>
         </div>
-        <p class="platform-note">macOS support is planned.</p>
+        <p class="platform-note label">macOS — planned</p>
       </div>
     </section>
 
     <section class="section" id="sync" aria-labelledby="sync-title">
-      <div class="wrap split">
-        <h2 id="sync-title">Take your profiles with you.</h2>
-        <div>
-          <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
-          <p>Sign in with an email code or run the open-source sync server on your own Cloudflare account.</p>
-          <div class="actions">
-            <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide</a>
-            <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host</a>
-            <a href="privacy.html">Privacy</a>
+      <div class="wrap">
+        <div class="index"><span class="label">04 — Sync</span></div>
+        <div class="split">
+          <h2 id="sync-title">Take your profiles with you.</h2>
+          <div>
+            <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
+            <p>Sign in with an email code, or run the open-source sync server on your own Cloudflare account.</p>
+            <div class="actions">
+              <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide ↗</a>
+              <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host ↗</a>
+              <a href="privacy.html">Privacy →</a>
+            </div>
           </div>
         </div>
       </div>
@@ -112,12 +152,13 @@
     <section class="wrap section" id="support" aria-labelledby="support-title">
       <div class="support split">
         <div>
-          <h2 id="support-title">Support MassiveEQ</h2>
-          <p>Donations help cover hosting and ongoing development. <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>.</p>
+          <p class="label">05 — Support</p>
+          <h2 id="support-title">Keep it free.</h2>
+          <p class="after">Donations cover hosting and ongoing development. <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>.</p>
         </div>
         <div class="actions">
-          <a class="button primary" href="https://ko-fi.com/massivadam">One-time tip on Ko-fi</a>
-          <a class="button" href="https://liberapay.com/massiveadam">Recurring on Liberapay</a>
+          <a class="button primary" href="https://ko-fi.com/massivadam">Tip on Ko-fi ↗</a>
+          <a class="button" href="https://liberapay.com/massiveadam">Liberapay ↗</a>
         </div>
       </div>
     </section>
@@ -125,10 +166,10 @@
 
   <footer>
     <div class="wrap">
-      <span>MassiveEQ · MIT licensed</span>
+      <span>MassiveEQ · MIT</span>
       <nav aria-label="Footer">
         <a href="https://github.com/massiveadam/massiveeq">Source</a>
-        <a href="guide.html">Setup and listening guide</a>
+        <a href="guide.html">Guide</a>
         <a href="https://github.com/massiveadam/massiveeq/blob/main/CHANGELOG.md">Changelog</a>
         <a href="privacy.html">Privacy</a>
       </nav>

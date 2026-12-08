@@ -10,11 +10,11 @@ A black instrument display, white lettering, and three signal colours: blue, red
 | MASSIVE<sup>EQ</sup> (site and README logo), M_EQ and M<sup>EQ</sup> lockups, dark and light | `brand/lockup-*.svg` |
 | Meter tile | `brand/tile-eq.svg` |
 
-Lettering is DotGothic16 and appears only in the marks, which are drawn as paths. All text, headings included, is Inter. Both are under the SIL Open Font License (`fonts/`). To rebuild the lockups and the site's web-font subsets:
+Lettering is DotGothic16 and appears only in the marks, which are drawn as paths. Text is Inter in light and regular weights; labels, figures and numbers are JetBrains Mono in small capitals. The site stays black and white; the signal colours belong to the app. All three are under the SIL Open Font License (`fonts/`). To rebuild the lockups and the site's web-font subsets:
 
 ```sh
 pip install fonttools brotli  # writes design/brand, site/logo.svg and site/fonts/inter.woff2
-python design/build_brand.py DotGothic16-Regular.ttf 'Inter[opsz,wght].ttf'
+python design/build_brand.py DotGothic16-Regular.ttf 'Inter[opsz,wght].ttf' 'JetBrainsMono[wght].ttf'
 ```
 
-The source fonts come from [google/fonts](https://github.com/google/fonts) (`ofl/dotgothic16`, `ofl/inter`).
+The source fonts come from [google/fonts](https://github.com/google/fonts) (`ofl/dotgothic16`, `ofl/inter`, `ofl/jetbrainsmono`).

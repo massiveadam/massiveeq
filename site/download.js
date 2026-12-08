@@ -19,10 +19,10 @@
     href = `${home}#linux`;
     icon = "linux";
   } else if (/Mac/i.test(platform) && !/iPhone|iPad/i.test(ua)) {
-    label = "macOS coming soon";
+    label = "macOS — planned";
     icon = "apple";
   }
-  button.textContent = label;
+  button.textContent = icon === "apple" ? label : `${label} ↓`;
   button.href = href;
   if (icon) {
     const img = document.createElement("img");
