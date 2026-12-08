@@ -99,7 +99,7 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
             listOf(
                 "STATE" to if (engine.running) "running" else if (engine.connected) "connected" else "off",
                 "RATE" to if (info.sampleRate > 0) "${info.sampleRate / 1000.0} kHz" else "—",
-                "ADDED LATENCY" to if (info.sampleRate > 0) String.format("%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
+                "FILTER DELAY" to if (info.sampleRate > 0) String.format("%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
