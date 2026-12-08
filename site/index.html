@@ -12,35 +12,56 @@
 <body class="home">
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img src="wordmark.svg" alt="MassiveEQ home" width="3174" height="815"></a>
+      <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3614" height="975"></a>
       <nav class="links" aria-label="Main">
-        <a href="#get">Download</a>
+        <a href="#features">Features</a>
         <a href="#sync">Sync</a>
         <a href="https://github.com/massiveadam/massiveeq">GitHub</a>
+        <a class="button primary" id="download" href="#get">Download</a>
       </nav>
     </div>
   </header>
 
   <main>
-    <section class="hero-field" aria-labelledby="hero-title">
-      <div class="wrap hero">
-        <div class="hero-copy">
-          <h1 id="hero-title">System-wide parametric EQ</h1>
-          <p>Tune your headphones and speakers across music, games, and video. Free and open source for Linux and Android.</p>
-          <div class="actions">
-            <a class="button primary" href="#linux">Get for Linux</a>
-            <a class="button" href="#android">Try on Android</a>
-          </div>
-        </div>
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="signal"></div>
+      <h1 id="hero-title">System-wide parametric EQ for Linux and Android.</h1>
+      <p class="lede">Tune your headphones and speakers across music, games, and video. Free and open source.</p>
+      <figure class="shot">
+        <img src="editor.png" alt="MassiveEQ on Linux: a headphone measurement, target range and EQ curve on one graph, with the selected filter's frequency, gain and Q controls" width="1600" height="1000" fetchpriority="high">
+      </figure>
+    </section>
 
-        <figure class="product" aria-label="MassiveEQ on Linux and Android">
-          <div class="devices">
-            <img class="desktop" src="editor.png" alt="MassiveEQ on Linux showing measured frequency response, target curves and EQ filters on one graph" width="1600" height="1000" fetchpriority="high">
-            <div class="phone">
-              <img src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410">
-            </div>
-          </div>
-        </figure>
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">The graph is the editor.</h2>
+        <p class="lede">Double-click to add a band, drag it for frequency and gain, scroll for Q. Every output gets its own profile, and MassiveEQ switches as you switch devices.</p>
+        <div class="gallery">
+          <figure>
+            <img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Tone finder.</strong> Sweep a sine or pink noise through the current EQ and fix what you hear at the held frequency.</figcaption>
+          </figure>
+          <figure>
+            <img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Level-matched A/B.</strong> Compare your edit with the starting sound, or switch between up to nine profiles.</figcaption>
+          </figure>
+          <figure>
+            <img src="shots/preference-bounds.png" alt="A corrected measurement in green inside a target range" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Measurements and targets.</strong> Load your own measurements and a target or target range, and see the predicted result.</figcaption>
+          </figure>
+          <figure>
+            <img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Convolution.</strong> Load an impulse response and EQ on top of it, per ear.</figcaption>
+          </figure>
+          <figure>
+            <img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Equalizer APO text.</strong> Paste or edit presets as text; the graph and text edit the same profile.</figcaption>
+          </figure>
+          <figure>
+            <img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy">
+            <figcaption><strong>Microphone input.</strong> EQ, noise suppression, a gate and a compressor for your mic on Linux.</figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
@@ -49,6 +70,7 @@
         <h2 id="get-title">Get MassiveEQ</h2>
         <div class="platforms">
           <article class="platform" id="linux">
+            <img class="platform-logo" src="icons/linux.svg" alt="" width="24" height="24">
             <h3>Linux</h3>
             <p>Install from the AUR on Arch Linux x86-64. Build from source on compatible PipeWire distributions.</p>
             <pre><code>yay -S massiveeq-git</code></pre>
@@ -58,11 +80,12 @@
             </div>
           </article>
           <article class="platform" id="android">
+            <img class="platform-logo" src="icons/android.svg" alt="" width="24" height="24">
             <h3>Android <small>Preview</small></h3>
             <p>For Android 13 and later. Uses <a href="https://shizuku.rikka.app/">Shizuku</a> for playback EQ without root.</p>
-            <p>The signed preview includes the release APK for arm64 and x86-64 devices.</p>
+            <img class="platform-phone" src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410" loading="lazy">
             <div class="actions">
-              <a href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.2/MassiveEQ-0.1.2.apk">Download the preview APK</a>
+              <a class="button" href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.2/MassiveEQ-0.1.2.apk">Download the APK</a>
               <a href="guide.html#android">Android guide</a>
             </div>
           </article>
@@ -71,29 +94,9 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="features-title">
-      <div class="wrap">
-        <h2 id="features-title">Set up each output</h2>
-        <dl class="features">
-          <div>
-            <dt>Per-output profiles</dt>
-            <dd>Give each pair of headphones or set of speakers its own EQ. MassiveEQ switches profiles as you switch outputs.</dd>
-          </div>
-          <div>
-            <dt>Editable response graph</dt>
-            <dd>Drag filters on the graph, adjust frequency, gain and Q, and tune left and right channels independently.</dd>
-          </div>
-          <div>
-            <dt>Measurements and imports</dt>
-            <dd>Load your own measurements and targets, import Equalizer APO presets, and use convolution filters on Linux.</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-
     <section class="section" id="sync" aria-labelledby="sync-title">
       <div class="wrap split">
-        <h2 id="sync-title">Take your profiles with you</h2>
+        <h2 id="sync-title">Take your profiles with you.</h2>
         <div>
           <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
           <p>Sign in with an email code or run the open-source sync server on your own Cloudflare account.</p>
@@ -106,16 +109,15 @@
       </div>
     </section>
 
-    <section class="wrap" id="support" aria-labelledby="support-title">
+    <section class="wrap section" id="support" aria-labelledby="support-title">
       <div class="support split">
         <div>
           <h2 id="support-title">Support MassiveEQ</h2>
-          <p>Donations help cover hosting and ongoing development.</p>
-          <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>
+          <p>Donations help cover hosting and ongoing development. <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>.</p>
         </div>
         <div class="actions">
           <a class="button primary" href="https://ko-fi.com/massivadam">One-time tip on Ko-fi</a>
-          <a class="button" href="https://liberapay.com/massiveadam">Recurring support on Liberapay</a>
+          <a class="button" href="https://liberapay.com/massiveadam">Recurring on Liberapay</a>
         </div>
       </div>
     </section>
@@ -132,5 +134,6 @@
       </nav>
     </div>
   </footer>
+  <script src="download.js"></script>
 </body>
 </html>

@@ -2,9 +2,10 @@
 """Builds the MassiveEQ lockups and web fonts from the OFL source fonts.
 
 Usage: build_brand.py DotGothic16-Regular.ttf Inter.ttf
-Needs fonttools and brotli. Writes design/brand/*.svg and site/fonts/*.woff2.
+Needs fonttools and brotli. Writes design/brand/*.svg, site/logo.svg and site/fonts/inter.woff2.
 The M is DotGothic16's own capital M, the same shape as monogram.svg.
 """
+import re
 import sys
 from pathlib import Path
 from fontTools.ttLib import TTFont
@@ -53,6 +54,18 @@ def lockups(color, suffix):
 lockups(INK, "")
 lockups(PAPER, "-light")
 
+# MASSIVE with EQ as a superscript: the site and README logo.
+wordmark = (ROOT / "crates/massiveeq/assets/wordmark.svg").read_text()
+word_d = re.search(r' d="([^"]+)"', wordmark).group(1)
+word_w = float(re.search(r'width="([0-9.]+)"', wordmark).group(1))
+for color, suffix in ((INK, ""), (PAPER, "-light")):
+    lift = 160
+    eq, ex = path("EQ", x=word_w + 60 - 0.42 * 28, scale=0.42, tracking=-40)
+    body = (f'<path fill="{color}" transform="translate(0 {lift})" d="{word_d}"/>'
+            f'<path fill="{color}" d="{eq}"/>')
+    svg(f"lockup-massive-eq{suffix}.svg", ex - 0.42 * 28 + 0.42 * 40, 815 + lift, body, "MassiveEQ")
+(ROOT / "site" / "logo.svg").write_text((OUT / "lockup-massive-eq-light.svg").read_text())
+
 # The meter tile: "eq" over a 3x5 segment meter, two segments unlit.
 cells = []
 for row in range(5):
@@ -70,7 +83,8 @@ svg("tile-eq.svg", 400, 400,
     "MassiveEQ meter")
 
 # Web fonts: Latin subsets only.
-for src, out in ((sys.argv[1], "dotgothic16.woff2"), (sys.argv[2], "inter.woff2")):
+# DotGothic16 is only for the marks, which are paths, so only Inter ships.
+for src, out in ((sys.argv[2], "inter.woff2"),):
     opts = subset.Options()
     opts.flavor = "woff2"
     opts.layout_features = ["kern", "liga", "tnum"]
