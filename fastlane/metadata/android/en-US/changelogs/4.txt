@@ -1,0 +1,1 @@
+Use the MassiveEQ M monogram for the status-bar notification icon and the 512px app listing icon.
