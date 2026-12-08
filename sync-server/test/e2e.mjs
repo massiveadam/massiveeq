@@ -8,14 +8,24 @@ const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
+// Public sign-up with a daily cap on new addresses, as deployed.
+const stamp = Date.now();
+const email = `e2e-${stamp}@example.com`;
+const limited = `limit-${stamp}@example.com`;
+const stranger = `stranger-${stamp}@example.com`;
+
 const migrate = spawn("npx", ["wrangler", "d1", "migrations", "apply", "massiveeq-sync", "--local", "--persist-to", ".wrangler/e2e"], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CI: "1" } });
 await new Promise((r, j) => migrate.on("exit", (c) => (c === 0 ? r() : j(new Error("migrate failed")))));
 
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", ".wrangler/e2e", "--var", "DEV_ECHO_CODE:1"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" } });
+const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", ".wrangler/e2e", "--var", "DEV_ECHO_CODE:1", "--var", "NEW_ACCOUNTS_PER_DAY:2", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" }, detached: true });
 let log = "";
 dev.stdout.on("data", (d) => (log += d));
 dev.stderr.on("data", (d) => (log += d));
-const stop = () => dev.kill("SIGINT");
+// npx starts wrangler, which starts workerd: stop the whole group, or the
+// children keep the output pipes (and this script) alive.
+const stop = () => {
+  try { process.kill(-dev.pid, "SIGINT"); } catch {}
+};
 process.on("exit", stop);
 
 async function call(method, path, { token, body, raw } = {}) {
@@ -45,7 +55,6 @@ async function signIn(email, device) {
 }
 
 try {
-  const email = `e2e-${Date.now()}@example.com`;
   const pc = await signIn(email, "PC");
   const phone = await signIn(email.toUpperCase(), "Phone");
   assert.equal((await call("GET", "/v1/changes")).status, 401);
@@ -99,14 +108,25 @@ try {
   assert.equal((await call("GET", "/v1/changes", { token: pc })).status, 401);
 
   // Rate limit: the sixth code for one address in an hour is refused.
-  const limited = `limit-${Date.now()}@example.com`;
   for (let i = 0; i < 5; i++) assert.equal((await call("POST", "/v1/auth/start", { body: { email: limited } })).status, 200);
-  assert.equal((await call("POST", "/v1/auth/start", { body: { email: limited } })).status, 429);
+  const over = await call("POST", "/v1/auth/start", { body: { email: limited } });
+  assert.equal(over.status, 429);
+
+  // Two new addresses a day in this test (email, limited): a third is turned
+  // away, but an existing account still gets its code.
+  const full = await call("POST", "/v1/auth/start", { body: { email: stranger } });
+  assert.equal(full.status, 429, JSON.stringify(full.body));
+  assert.match(full.body.error, /full for new accounts/);
+
+  // Housekeeping runs cleanly (wrangler's test route for the cron).
+  assert.equal((await fetch(`${BASE}/__scheduled?cron=17+4+*+*+*`)).status, 200);
 
   console.log("sync server e2e: all checks passed");
+  process.exitCode = 0;
 } catch (error) {
   console.error(log.split("\n").slice(-40).join("\n"));
   throw error;
 } finally {
   stop();
+  setTimeout(() => process.exit(), 500);
 }

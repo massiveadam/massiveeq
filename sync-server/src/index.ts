@@ -9,12 +9,16 @@ export interface Env {
   EMAIL_PROVIDER?: string;
   EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
-  /** "invite" (default): only invited or existing accounts get codes. "open": anyone. */
+  /** "open" (default): anyone can sign up, within the limits below. "invite": only invited or existing accounts. */
   SIGNUPS?: string;
   /** Sign-in emails the whole service sends per day (default 80, under Resend's free 100/day). */
   DAILY_CODE_LIMIT?: string;
+  /** New addresses that may start signing up per day (default 40). Existing accounts are never held back by it. */
+  NEW_ACCOUNTS_PER_DAY?: string;
   /** Storage per account in MiB (default 100). */
   ACCOUNT_MB?: string;
+  /** Storage for the whole service in MiB (default 900, inside KV's free 1 GB). */
+  TOTAL_MB?: string;
   /** Local development only: return sign-in codes in the response. */
   DEV_ECHO_CODE?: string;
 }
@@ -43,10 +47,14 @@ function accountBytes(env: Env): number {
   return (Number.isFinite(mb) && mb > 0 ? mb : 100) * 1024 * 1024;
 }
 
-function dailyCodeLimit(env: Env): number {
-  const n = Number(env.DAILY_CODE_LIMIT ?? "80");
-  return Number.isSafeInteger(n) && n > 0 ? n : 80;
+function setting(value: string | undefined, fallback: number): number {
+  const n = Number(value ?? fallback);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
+
+const dailyCodeLimit = (env: Env) => setting(env.DAILY_CODE_LIMIT, 80);
+const newAccountsPerDay = (env: Env) => setting(env.NEW_ACCOUNTS_PER_DAY, 40);
+const totalBytes = (env: Env) => setting(env.TOTAL_MB, 900) * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
 const PROFILE_ID = /^[A-Za-z0-9-]{1,64}$/;
 // Files live inside the profile folder: assets/ and curves/, no traversal.
@@ -124,16 +132,24 @@ async function authStart(request: Request, env: Env): Promise<Response> {
     throw new HttpError(503, "sign-in email is not set up on this server");
   }
   const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-  await rateLimit(env, `ip:${ip}`, LIMITS.codesPerIpPerHour, HOUR, "too many codes requested; try again in an hour");
-  if ((env.SIGNUPS ?? "invite") !== "open") {
-    const allowed = await env.DB.prepare(
-      "SELECT 1 AS ok FROM users WHERE email = ?1 UNION SELECT 1 FROM invites WHERE email = ?1 LIMIT 1",
-    )
-      .bind(email)
-      .first<{ ok: number }>();
-    if (!allowed) throw new HttpError(403, "sync is invite-only for now; ask for an invite on massiveeq.org");
+  await rateLimit(env, `ip:${await sha256Hex(ip)}`, LIMITS.codesPerIpPerHour, HOUR, "too many codes requested; try again in an hour");
+  const existing = await env.DB.prepare("SELECT 1 AS ok FROM users WHERE email = ?").bind(email).first<{ ok: number }>();
+  if (!existing) {
+    if ((env.SIGNUPS ?? "open") === "invite") {
+      const invited = await env.DB.prepare("SELECT 1 AS ok FROM invites WHERE email = ?").bind(email).first<{ ok: number }>();
+      if (!invited) throw new HttpError(403, "sync is invite-only right now");
+    }
   }
-  await rateLimit(env, `email:${email}`, LIMITS.codesPerEmailPerHour, HOUR, "too many codes requested; try again in an hour");
+  await rateLimit(env, `email:${await sha256Hex(email)}`, LIMITS.codesPerEmailPerHour, HOUR, "too many codes requested; try again in an hour");
+  // Public sign-up, metered: only so many new addresses a day. Existing
+  // accounts always get their codes (within the daily email ceiling).
+  if (!existing) {
+    // Count each new address once, not each resend of its code.
+    const pending = await env.DB.prepare("SELECT 1 AS ok FROM codes WHERE email = ?").bind(email).first<{ ok: number }>();
+    if (!pending) {
+      await rateLimit(env, "service:new-accounts", newAccountsPerDay(env), DAY, "sync is full for new accounts today; try again tomorrow");
+    }
+  }
   // A ceiling for the whole service, so nobody can spend the day's email quota.
   await rateLimit(env, "service:codes", dailyCodeLimit(env), DAY, "sign-in is busy today; try again tomorrow");
 
@@ -452,10 +468,21 @@ async function putFile(request: Request, env: Env, session: Session, sha256: str
 
   // Reserve the space first, in one statement, so parallel uploads can't
   // overshoot the quota; give it back if anything after this fails.
-  const reserved = await env.DB.prepare("UPDATE users SET bytes = bytes + ?2 WHERE id = ?1 AND bytes + ?2 <= ?3")
-    .bind(session.userId, bytes.length, accountBytes(env))
+  const reserved = await env.DB.prepare(
+    `UPDATE users SET bytes = bytes + ?2 WHERE id = ?1 AND bytes + ?2 <= ?3
+       AND (SELECT COALESCE(SUM(bytes), 0) FROM users) + ?2 <= ?4`,
+  )
+    .bind(session.userId, bytes.length, accountBytes(env), totalBytes(env))
     .run();
-  if ((reserved.meta.changes ?? 0) === 0) throw new HttpError(413, "account storage is full");
+  if ((reserved.meta.changes ?? 0) === 0) {
+    const mine = await env.DB.prepare("SELECT bytes FROM users WHERE id = ?").bind(session.userId).first<{ bytes: number }>();
+    throw new HttpError(
+      413,
+      (mine?.bytes ?? 0) + bytes.length > accountBytes(env)
+        ? "account storage is full"
+        : "sync storage is full right now; profile text still syncs, files will follow later",
+    );
+  }
   const refund = () =>
     env.DB.prepare("UPDATE users SET bytes = MAX(bytes - ?, 0) WHERE id = ?").bind(bytes.length, session.userId).run();
   try {

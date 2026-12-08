@@ -26,6 +26,11 @@ npm run migrate:remote
 npm run deploy
 ```
 
+For files, R2 is preferred over KV (strongly consistent, 10 GB free, but it
+needs billing set up on the account): `npx wrangler r2 bucket create
+massiveeq-sync-files` and uncomment `r2_buckets` in `wrangler.jsonc`. Without
+it, files go to KV (1 GB and 1,000 writes a day free).
+
 Then choose how codes are emailed, in `wrangler.jsonc` `vars`:
 
 - `cloudflare`: Cloudflare Email Sending through the `EMAIL` binding. Onboard
@@ -34,4 +39,20 @@ Then choose how codes are emailed, in `wrangler.jsonc` `vars`:
 - `resend`: [Resend](https://resend.com); set the key with
   `npx wrangler secret put RESEND_API_KEY`.
 
-Set `EMAIL_FROM` to an address on that domain.
+Set `EMAIL_FROM` to an address on that domain. Deployed, the server refuses to
+start a sign-in while `EMAIL_PROVIDER` is `log`, so codes never end up only in a
+log.
+
+## Limits
+
+Sign-up is public (`SIGNUPS: "open"`), held to the free tiers by limits in
+`vars`: `DAILY_CODE_LIMIT` (sign-in emails a day for the whole service),
+`NEW_ACCOUNTS_PER_DAY`, `ACCOUNT_MB` and `TOTAL_MB`. To pause new sign-ups,
+set `SIGNUPS` to `"invite"`: existing accounts keep working, and new addresses
+need a row in the `invites` table (see `migrations/0002_invites.sql`).
+
+A cron trigger runs daily housekeeping: files no profile uses any more (after a
+day), expired codes, old rate-limit counters, and sessions unused for a year.
+
+If you run a public instance, publish a privacy notice like
+[../site/privacy.html](../site/privacy.html).

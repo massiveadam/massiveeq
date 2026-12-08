@@ -76,8 +76,26 @@ changes. No hooks into the editors are needed.
    case the local version is pushed back. A device's last profile is never
    deleted.
 
+## When devices sync
+
+A few seconds after an edit; when the app or editor opens, if the last sync is
+more than five minutes old; on Sync now; and otherwise about every 45 minutes,
+give or take 20% so devices don't all check in at once. After a failure the
+wait doubles from five minutes up to six hours.
+
 ## Limits
 
-Per account: 500 profiles, 256 KiB of text per profile, 32 files per profile,
-24 MiB per file, 512 MiB in total. Sign-in codes: 5 per email per hour, 30 per
-IP per hour.
+The hosted service is public and free, within fair-use limits set in
+`sync-server/wrangler.jsonc`:
+
+- Per account: 500 profiles, 256 KiB of text per profile, 32 files per
+  profile, 24 MiB per file, 100 MiB of files in total.
+- For the whole service: 80 sign-in emails a day, 40 new addresses a day
+  (existing accounts are never held back by it), and 900 MiB of files.
+- Sign-in codes: 5 per email per hour, 30 per IP per hour.
+
+When a limit is reached the apps show the server's message ("sync is full for
+new accounts today", "account storage is full") and keep working locally.
+A daily job removes files no profile uses any more, expired codes, and devices
+unused for a year. What the service stores is listed on the
+[privacy page](https://massiveeq.org/privacy).

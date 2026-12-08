@@ -1,5 +1,5 @@
--- Invite-only sign-up (SIGNUPS = "invite"): addresses allowed to create an
--- account. Existing accounts can always sign in. Add one with:
+-- Optional invite-only sign-up (SIGNUPS = "invite", off by default): addresses
+-- allowed to create an account. Existing accounts can always sign in. Add one with:
 --   npx wrangler d1 execute massiveeq-sync --remote \
 --     --command "INSERT INTO invites (email, created_at) VALUES ('someone@example.com', unixepoch() * 1000)"
 CREATE TABLE invites (
