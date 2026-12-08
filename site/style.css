@@ -163,8 +163,11 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 dt { color: var(--dim); }
 dd { margin: 0; }
 
-/* Feature index */
-.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2rem, 4vw, 3.5rem) clamp(1.5rem, 3vw, 2.5rem); }
+/* Feature index: desktop shots span two columns, phone shots one, so each row lines up. */
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(2rem, 4vw, 3.5rem) clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
+.gallery .wide { grid-column: span 2; }
+.gallery .phone img { aspect-ratio: 4 / 5; object-fit: cover; object-position: top; }
+.tag { margin-left: 0.5rem; padding: 0.1rem 0.35rem; border: 1px solid var(--edge); color: var(--dim); }
 .gallery figcaption { display: block; margin-top: 1rem; }
 .gallery figcaption .label { display: block; margin-bottom: 0.4rem; color: var(--ink); }
 .gallery figcaption p { max-width: 30rem; margin: 0; color: var(--dim); }
@@ -225,7 +228,9 @@ footer a:hover { color: var(--ink); }
 
 @media (max-width: 900px) {
   :root { --cell: 160px; }
-  .gallery, .platforms, .split, .specs { grid-template-columns: 1fr; }
+  .platforms, .split, .specs { grid-template-columns: 1fr; }
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery .wide { grid-column: 1 / -1; }
   .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
   .support .actions { justify-content: flex-start; }
@@ -235,7 +240,7 @@ footer a:hover { color: var(--ink); }
   .wrap { width: calc(100% - 2rem); }
   .top .wrap { min-height: 4.25rem; padding-block: 0.75rem; }
   .links { gap: 0.25rem 1rem; }
-  .links .button { width: 100%; }
+  .links .button { flex: 1; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
