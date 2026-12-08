@@ -114,7 +114,7 @@ fun requestUnrestricted(context: Context) {
 object Links {
     const val WEBSITE = "https://massiveeq.org"
     const val PRIVACY = "https://massiveeq.org/privacy"
-    const val SUPPORT = "https://liberapay.com/MassiveEQ"
+    const val SUPPORT = "https://liberapay.com/massiveadam"
     const val SOURCE = "https://github.com/massiveadam/massiveeq"
 }
 

@@ -8,7 +8,7 @@ use libadwaita as adw;
 use std::rc::Rc;
 
 const PRIVACY_URL: &str = "https://massiveeq.org/privacy";
-const SUPPORT_URL: &str = "https://liberapay.com/MassiveEQ";
+const SUPPORT_URL: &str = "https://liberapay.com/massiveadam";
 
 /// Runs `work` on a thread and `done` back on the main loop.
 fn background<T: Send + 'static>(
