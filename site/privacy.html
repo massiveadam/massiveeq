@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · MassiveEQ</title>
+  <meta name="description" content="What MassiveEQ's optional profile sync stores, why, for how long, and how to delete it.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="icon.svg" alt="">MassiveEQ</a>
+      <nav class="links">
+        <a href="./#get">Download</a>
+        <a href="./#support">Support</a>
+        <a href="https://github.com/massiveadam/massiveeq">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h1>Privacy</h1>
+    <p class="label">Last updated: December 2026</p>
+
+    <p><strong>The apps collect nothing unless you sign in to sync.</strong> MassiveEQ on Linux and Android has no analytics, ads, crash reporting or tracking. Your profiles, measurements and settings stay on your device. This page covers the optional sync service at <code>sync.massiveeq.org</code>, the only part of MassiveEQ that stores anything about you.</p>
+
+    <h2>Who runs it</h2>
+    <p>The sync service is run by the MassiveEQ project maintainer, who is the data controller. Questions and requests: <a href="mailto:privacy@massiveeq.org">privacy@massiveeq.org</a>.</p>
+
+    <h2>What sync stores, and why</h2>
+    <table>
+      <tr><th>Data</th><th>Why</th><th>Kept</th></tr>
+      <tr><td>Your email address</td><td>To send sign-in codes and identify your account</td><td>Until you delete the account</td></tr>
+      <tr><td>Sign-in codes (hashed)</td><td>To check the code you type</td><td>10 minutes, deleted daily</td></tr>
+      <tr><td>A hashed token per signed-in device, the device's name (e.g. "Pixel 10") and when it last synced</td><td>To keep each device signed in and list your devices</td><td>Until you sign out or delete the account; removed after a year unused</td></tr>
+      <tr><td>Your profiles: names, output trim, EQ text, impulse and curve files, which device last changed them, and when</td><td>This is the sync itself</td><td>Until you delete them or the account. Deleted profiles leave a small "deleted" marker so other devices remove them too</td></tr>
+      <tr><td>Hashed IP address and hashed email in rate-limit counters</td><td>To stop abuse of sign-in emails</td><td>Up to 2 days</td></tr>
+      <tr><td>Request logs kept by Cloudflare (IP address, time, path)</td><td>Running and securing the service</td><td>A few days, per Cloudflare's retention</td></tr>
+    </table>
+    <p>The legal basis is providing the service you asked for (GDPR Art. 6(1)(b)), and, for rate limiting and logs, the legitimate interest in keeping it secure (Art. 6(1)(f)). Your data is never sold, shared for marketing, or used for anything but sync.</p>
+
+    <h2>Who processes it</h2>
+    <ul>
+      <li><strong>Cloudflare</strong> hosts the service and its database and file storage.</li>
+      <li><strong>Resend</strong> (or Cloudflare Email) delivers sign-in emails, so it sees your address and the email's content.</li>
+    </ul>
+    <p>Both may process data in the United States, under their data processing agreements and the EU Standard Contractual Clauses.</p>
+
+    <h2>Your choices and rights</h2>
+    <ul>
+      <li><strong>Delete everything:</strong> "Delete account" in the app (Linux: SYNC menu; Android: Settings → Account) erases your account, profiles and files from the service at once and signs out all devices. Profiles on your devices stay.</li>
+      <li><strong>Get a copy:</strong> your profiles are on your devices and export as plain text. For anything else the service holds, email us.</li>
+      <li>You can also ask to correct or restrict your data, object to processing, or complain to your data protection authority.</li>
+      <li><strong>Self-host:</strong> point the apps at your own server and nothing reaches ours.</li>
+    </ul>
+
+    <h2>Limits and availability</h2>
+    <p>Sync is free and provided as is, within fair-use limits (for example 100 MB of files per account and a daily cap on new sign-ups). If the service ever has to close, it will be announced here and in the apps in advance, with time to move to your own server; your profiles keep working on your devices either way.</p>
+
+    <h2>Children</h2>
+    <p>The sync service is not meant for children under 16.</p>
+
+    <h2>Changes</h2>
+    <p>Changes to this page are tracked in the project's <a href="https://github.com/massiveadam/massiveeq/commits/main/site/privacy.html">public history</a>.</p>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>MassiveEQ · MIT licensed</span>
+      <nav>
+        <a href="https://github.com/massiveadam/massiveeq">Source</a>
+        <a href="./">Home</a>
+        <a href="https://liberapay.com/MassiveEQ">Donate</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

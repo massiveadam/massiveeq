@@ -82,6 +82,7 @@ fun AccountSection(controller: Controller) {
                 "Sync profiles with MassiveEQ on your other phones and computers. Optional: without an account nothing leaves this phone.",
                 style = Type.label,
             )
+            Link("WHAT SYNC STORES: PRIVACY", Links.PRIVACY)
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it; codeSent = false },

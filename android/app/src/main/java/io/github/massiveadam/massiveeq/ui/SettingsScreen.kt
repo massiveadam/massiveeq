@@ -103,6 +103,19 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
+        Section("ABOUT")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Text(
+                "MassiveEQ is free and open source. If it's useful to you, a donation helps keep sync running.",
+                style = Type.label,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Link("SUPPORT MASSIVEEQ", Links.SUPPORT)
+                Link("WEBSITE", Links.WEBSITE)
+                Link("PRIVACY", Links.PRIVACY)
+                Link("SOURCE", Links.SOURCE)
+            }
+        }
         BottomSafeSpace()
     }
 }

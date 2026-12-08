@@ -8,7 +8,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +108,27 @@ fun requestUnrestricted(context: Context) {
     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
     runCatching { context.startActivity(intent) }
         .onFailure { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+}
+
+/** The project's pages. Donations are voluntary; nothing in the app depends on them. */
+object Links {
+    const val WEBSITE = "https://massiveeq.org"
+    const val PRIVACY = "https://massiveeq.org/privacy"
+    const val SUPPORT = "https://liberapay.com/MassiveEQ"
+    const val SOURCE = "https://github.com/massiveadam/massiveeq"
+}
+
+/** A small accent-coloured link that opens in the browser. */
+@Composable
+fun Link(label: String, url: String, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val context = LocalContext.current
+    androidx.compose.material3.Text(
+        label,
+        style = Type.label.copy(color = Palette.accentText),
+        modifier = modifier
+            .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+            .padding(vertical = 6.dp),
+    )
 }
 
 /** The foreground notification's channel (ControllerService). */

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MassiveEQ: system-wide EQ for Linux and Android</title>
+  <meta name="description" content="A free, open-source system-wide equalizer for Linux (PipeWire) and Android (Shizuku). Every app, every output, one profile library, optional sync.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="icon.svg" alt="">MassiveEQ</a>
+      <nav class="links">
+        <a href="#get">Download</a>
+        <a class="wide" href="#sync">Sync</a>
+        <a href="#support">Support</a>
+        <a href="https://github.com/massiveadam/massiveeq">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <div class="signals" aria-hidden="true">
+        <span style="background: var(--blue)"></span><span style="background: var(--green)"></span><span style="background: var(--red)"></span>
+      </div>
+      <p class="label">Free and open source</p>
+      <h1>One equalizer for everything you play.</h1>
+      <p class="lede">MassiveEQ sits in front of your outputs and corrects every app at once: music, games, browsers, videos. On your Linux desktop and on your Android phone, with the same profiles.</p>
+      <div class="cta">
+        <a class="button primary" href="#get">Get MassiveEQ</a>
+        <a class="button" href="#support">Support the project</a>
+      </div>
+    </div>
+
+    <figure class="shot">
+      <img src="editor.png" alt="The MassiveEQ editor: a headphone measurement, a target range and the EQ curve on one graph, with the selected band's controls beside it" width="1600" height="1000">
+    </figure>
+  </main>
+
+  <section id="get">
+    <div class="wrap">
+      <p class="label">Download</p>
+      <h2>Linux and Android</h2>
+      <div class="grid">
+        <div class="card">
+          <span class="pill live">Available</span>
+          <h3>Linux desktop</h3>
+          <p>A GTK editor and a small user service in the PipeWire graph. Each output gets its own profile; your microphone can have one too.</p>
+          <pre><code>yay -S massiveeq-git</code></pre>
+          <p><a href="https://aur.archlinux.org/packages/massiveeq-git">AUR package</a> · <a href="https://github.com/massiveadam/massiveeq#install">Install guide</a></p>
+        </div>
+        <div class="card">
+          <span class="pill">In development</span>
+          <h3>Android</h3>
+          <p>A system-wide playback EQ that runs the same profiles and DSP as the desktop. It works through <a href="https://shizuku.rikka.app/">Shizuku</a>; no root needed.</p>
+          <ul>
+            <li>Test builds: the latest APK from the <a href="https://github.com/massiveadam/massiveeq/actions/workflows/android.yml">Android build</a></li>
+            <li>F-Droid: planned</li>
+          </ul>
+          <p><a href="https://github.com/massiveadam/massiveeq/blob/main/docs/android.md">How it works</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <p class="label">What it does</p>
+      <h2>Built for listening, not just sliders</h2>
+      <div class="features">
+        <div><h3><span class="dot" style="background: var(--blue)"></span>Per-output profiles</h3><p>Headphones, speakers and the phone speaker each play their own profile, and switch on their own.</p></div>
+        <div><h3><span class="dot" style="background: var(--green)"></span>A graph you edit</h3><p>Drag bands, pinch for Q, separate left and right ears, undo anything.</p></div>
+        <div><h3><span class="dot" style="background: var(--red)"></span>Safe levels</h3><p>Preamp, loudness match and a safety margin, so a boost never clips.</p></div>
+        <div><h3><span class="dot" style="background: var(--blue)"></span>Your measurements</h3><p>Load your own measurements and targets; nothing is downloaded from anyone's database.</p></div>
+        <div><h3><span class="dot" style="background: var(--green)"></span>Equalizer APO text</h3><p>Import and export the format AutoEQ and most tools speak, including convolution on the desktop.</p></div>
+        <div><h3><span class="dot" style="background: var(--red)"></span>Fails open</h3><p>If the engine stops, audio carries on unprocessed. It never cuts your sound.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sync">
+    <div class="wrap">
+      <p class="label">Optional</p>
+      <h2>Sync your profiles</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Sign in with an email code</h3>
+          <p>No password. Profiles (names, EQ text, impulse files) follow you between your computers and phone; which output plays what stays on each device. Edit offline on two devices and both versions are kept.</p>
+          <p>Without an account nothing leaves your device. Sync is free, within fair-use limits, while donations cover the hosting.</p>
+        </div>
+        <div class="card">
+          <h3>Or run your own</h3>
+          <p>The sync server is open source too, a small Cloudflare Worker you can deploy on your own account and point the apps at.</p>
+          <p><a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">How sync works</a> · <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host</a> · <a href="privacy.html">Privacy</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="support">
+    <div class="wrap">
+      <p class="label">Support</p>
+      <h2>Keep it free</h2>
+      <div class="grid">
+        <div class="card">
+          <p>MassiveEQ has no ads, no tracking and no paid tier. If it makes your music sound better, a small recurring donation pays for the domain and the sync servers, and for time to keep improving it.</p>
+          <div class="cta">
+            <a class="button primary" href="https://liberapay.com/MassiveEQ">Donate on Liberapay</a>
+            <a class="button" href="https://github.com/massiveadam/massiveeq/issues">Report a bug</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <span>MassiveEQ · MIT licensed</span>
+      <nav>
+        <a href="https://github.com/massiveadam/massiveeq">Source</a>
+        <a href="https://github.com/massiveadam/massiveeq/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://liberapay.com/MassiveEQ">Donate</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
