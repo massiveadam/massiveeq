@@ -31,10 +31,9 @@
   "send_email": [{ "name": "EMAIL" }],
   "vars": {
     // "cloudflare" (the EMAIL binding), "resend" (RESEND_API_KEY secret) or "log".
-    // "log" only works for local development; deployed, sign-in refuses to
-    // run until a real provider is set.
-    "EMAIL_PROVIDER": "log",
-    "EMAIL_FROM": "MassiveEQ <signin@massiveeq.org>",
+    // The dev and test scripts override this with "log" for local runs.
+    "EMAIL_PROVIDER": "resend",
+    "EMAIL_FROM": "MassiveEQ <signin@mail.massiveeq.org>",
     // "open": anyone can sign up, within the limits below. "invite": only
     // invited addresses (the invites table) and existing accounts.
     "SIGNUPS": "open",

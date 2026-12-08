@@ -14,8 +14,8 @@ npm run dev            # http://127.0.0.1:8787, codes printed to the log
 npm test               # end-to-end checks against a fresh local server
 ```
 
-With `EMAIL_PROVIDER` set to `log`, sign-in codes are printed to the server log
-instead of being emailed.
+The dev and test scripts set `EMAIL_PROVIDER` to `log`. Local sign-in codes
+are printed to the server log.
 
 ## Deploy your own
 
@@ -42,6 +42,9 @@ Then choose how codes are emailed, in `wrangler.jsonc` `vars`:
 Set `EMAIL_FROM` to an address on that domain. Deployed, the server refuses to
 start a sign-in while `EMAIL_PROVIDER` is `log`, so codes never end up only in a
 log.
+
+The public deployment sends via Resend from `signin@mail.massiveeq.org`.
+Its sending-only API key is stored as a Cloudflare Worker secret.
 
 ## Limits
 

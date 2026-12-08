@@ -22,7 +22,14 @@ const stranger = `stranger-${stamp}@example.com`;
 const migrate = spawn("npx", ["wrangler", "d1", "migrations", "apply", "massiveeq-sync", "--local", "--persist-to", state], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CI: "1" } });
 await new Promise((r, j) => migrate.on("exit", (c) => (c === 0 ? r() : j(new Error("migrate failed")))));
 
-const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--no-infer-origin-from-routes", "--persist-to", state, "--var", "DEV_ECHO_CODE:1", "--var", "NEW_ACCOUNTS_PER_DAY:2", "--test-scheduled"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" }, detached: true });
+const dev = spawn("npx", [
+  "wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1",
+  "--no-infer-origin-from-routes", "--persist-to", state,
+  "--var", "EMAIL_PROVIDER:log",
+  "--var", "DEV_ECHO_CODE:1",
+  "--var", "NEW_ACCOUNTS_PER_DAY:2",
+  "--test-scheduled",
+], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1" }, detached: true });
 let log = "";
 dev.stdout.on("data", (d) => (log += d));
 dev.stderr.on("data", (d) => (log += d));
