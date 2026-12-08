@@ -4,12 +4,15 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
+  // The public service. Self-hosters: remove these two lines or use your own domain.
+  "workers_dev": false,
+  "routes": [{ "pattern": "sync.massiveeq.org", "custom_domain": true }],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "massiveeq-sync",
       // Replace with your own database id after `wrangler d1 create massiveeq-sync`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e66b4f19-3148-413e-ac75-4580e3fe101f",
       "migrations_dir": "migrations"
     }
   ],
@@ -19,7 +22,7 @@
   // "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "massiveeq-sync-files" }],
   "kv_namespaces": [
     // Replace with your own namespace id after `wrangler kv namespace create FILES`.
-    { "binding": "FILES", "id": "00000000000000000000000000000000" }
+    { "binding": "FILES", "id": "82e404af8ced4a7ba6b65f4c5bc941d5" }
   ],
   // Daily housekeeping: orphaned files, expired codes, stale sessions.
   "triggers": { "crons": ["17 4 * * *"] },
