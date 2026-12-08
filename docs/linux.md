@@ -6,6 +6,8 @@ Direct source builds are intended for development. For a normal system
 installation, use the [AUR package](https://massiveeq.org/guide.html#linux) so
 all desktop and service files install together.
 
+Source builds need libadwaita 1.7 or later.
+
 ```sh
 sudo pacman -S --needed base-devel git clang rust gtk4 libadwaita inter-font \
   pipewire libpipewire wireplumber libsndfile libsamplerate curl
@@ -37,6 +39,15 @@ supported. Version 1.0 has been tested on:
   filter edits, bypass, and assignment restoration
 - Automated DSP reference tests at 44.1, 48, 96, and 192 kHz, including a
   match with Equalizer APO's filter design within 0.0002 dB
+
+Container verification covered source builds, desktop tests, and a live
+PipeWire, WirePlumber, and GTK smoke test on Ubuntu 26.04, Fedora 43 and 44,
+and Debian 13. Debian used the libadwaita 1.7 API target. The Arch package is
+the packaged Linux installation path.
+
+openSUSE Tumbleweed and Leap 16.0 compiled and passed DSP tests. The headless
+editor test hit a GTK Cairo renderer error on both, so editor compatibility
+on those releases is still under investigation.
 
 GNOME, KDE Plasma, surround and professional multichannel interfaces, and ARM
 systems have not been tested by hand yet. They are expected to work wherever
