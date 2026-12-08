@@ -98,7 +98,7 @@ pre code::before { content: "$ "; color: var(--dim); }
   padding-block: var(--gutter) calc(var(--gutter) * 1.75);
 }
 .brand { display: block; line-height: 0; }
-.brand img { width: auto; height: clamp(2.6rem, 6vw, 5.75rem); }
+.brand img { width: auto; height: clamp(3rem, 8.5vw, 8rem); }
 /* Link text sits on the logo's top edge, as the button boxes do. */
 .links { display: flex; align-items: flex-start; justify-content: flex-end; gap: clamp(1rem, 2.2vw, 2rem); line-height: 1; }
 /* Same box as a button, without the border, so menu and button text share a line. */
