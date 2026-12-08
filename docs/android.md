@@ -7,7 +7,8 @@ To try it, sign in to GitHub and open the latest successful
 [Android build on `main`](https://github.com/massiveadam/massiveeq/actions/workflows/android.yml?query=branch%3Amain).
 Download `massiveeq-debug-apk` under Artifacts, extract the ZIP, and install the
 APK. Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
-prompted. Allow notifications to see the EQ status and playback controls.
+prompted. Allow notifications to see the EQ status and toggle filters from
+the notification.
 
 ## Why this route
 
