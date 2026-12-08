@@ -33,7 +33,8 @@ def path(text, x=0.0, y=0.0, scale=1.0, tracking=0):
 
 def svg(name, w, h, body, title):
     (OUT / name).write_text(
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" role="img">'
+        # crispEdges keeps the pixel lettering's square edges sharp at any size.
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}" role="img" shape-rendering="crispEdges">'
         f"<title>{title}</title>{body}</svg>\n"
     )
 
@@ -66,7 +67,7 @@ for color, suffix in ((INK, ""), (PAPER, "-light")):
     svg(f"lockup-massive-eq{suffix}.svg", ex - 0.42 * 28 + 0.42 * 40, 815 + lift, body, "MassiveEQ")
 # The site logo is the MASSIVE wordmark alone, in the display white.
 (ROOT / "site" / "logo.svg").write_text(
-    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {word_w:g} 815" role="img">'
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {word_w:g} 815" role="img" shape-rendering="crispEdges">'
     f'<title>MassiveEQ</title><path fill="{PAPER}" d="{word_d}"/></svg>\n')
 
 # The meter tile: "eq" over a 3x5 segment meter, two segments unlit.
