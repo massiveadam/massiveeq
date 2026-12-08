@@ -7,7 +7,16 @@ plugins {
 val repoRoot: File = rootDir.parentFile
 val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
 val ndkVersionName = "30.0.16248370"
-val cargo = System.getenv("CARGO") ?: "${System.getProperty("user.home")}/.cargo/bin/cargo"
+val cargoHome = System.getenv("CARGO_HOME")?.let(::File)?.absoluteFile
+    ?: File(System.getProperty("user.home"), ".cargo")
+val cargo = System.getenv("CARGO") ?: cargoHome.resolve("bin/cargo").path
+val inheritedRustFlags = System.getenv("CARGO_ENCODED_RUSTFLAGS")?.split('\u001f')
+    ?: System.getenv("RUSTFLAGS").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
+// Rust includes source paths in panic messages, even in stripped release libraries.
+val rustFlags = (inheritedRustFlags + listOf(
+    "--remap-path-prefix=${repoRoot.absolutePath}=/massiveeq",
+    "--remap-path-prefix=${cargoHome.absolutePath}=/cargo",
+)).filter { it.isNotEmpty() }.joinToString("\u001f")
 
 android {
     namespace = "io.github.massiveadam.massiveeq"
@@ -18,8 +27,8 @@ android {
         applicationId = "io.github.massiveadam.massiveeq"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -60,13 +69,15 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     dependsOn(nativeDeps)
     workingDir = repoRoot
     environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
+    environment("CARGO_ENCODED_RUSTFLAGS", rustFlags)
     commandLine(
         cargo, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "31",
         "-o", rustJniDir.get().asFile.absolutePath,
         "build", "--release", "--locked", "-p", "massiveeq-android",
     )
     inputs.files(fileTree(repoRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") })
-    inputs.file(repoRoot.resolve("Cargo.lock"))
+    inputs.files(repoRoot.resolve("Cargo.toml"), repoRoot.resolve("Cargo.lock"))
+    inputs.property("rustFlags", rustFlags)
     outputs.dir(rustJniDir)
 }
 

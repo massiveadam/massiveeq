@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ["android/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Build unsigned release APKs for reproducibility checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,15 +20,24 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      matrix:
+        source: ${{ fromJSON(inputs.release && '["source-a", "source-b"]' || '["source-a"]') }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.source }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: ${{ matrix.source }}
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
+          cache-dependency-path: ${{ matrix.source }}/android/**/*.gradle*
 
       # compileSdk 37.2 and the NDK pinned in android/app/build.gradle.kts.
       - name: Install Android SDK packages
@@ -33,24 +47,49 @@ jobs:
           "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
 
       - name: Install Rust
+        env:
+          RUST_TOOLCHAIN: ${{ inputs.release && '1.100.1' || 'stable' }}
         run: |
-          rustup toolchain install stable --profile minimal \
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
             --target aarch64-linux-android,x86_64-linux-android
-          rustup default stable
+          rustup default "$RUST_TOOLCHAIN"
           cargo install cargo-ndk --locked --version 4.1.2
+
+      - name: Use a separate Cargo registry path for each release build
+        if: inputs.release
+        env:
+          SOURCE_DIRECTORY: ${{ matrix.source }}
+        run: |
+          printf 'CARGO=%s\n' "$(command -v cargo)" >> "$GITHUB_ENV"
+          printf 'CARGO_HOME=%s/%s-cargo\n' "$RUNNER_TEMP" "$SOURCE_DIRECTORY" >> "$GITHUB_ENV"
 
       # libsndfile and libsamplerate, built by android/native/build-deps.sh.
       - uses: actions/cache@v4
+        if: "!inputs.release"
         with:
-          path: android/native/prefix
-          key: android-native-${{ hashFiles('android/native/build-deps.sh') }}
+          path: ${{ matrix.source }}/android/native/prefix
+          key: android-native-${{ hashFiles(format('{0}/android/native/build-deps.sh', matrix.source)) }}
 
       - name: Build the debug APK
-        working-directory: android
+        if: "!inputs.release"
+        working-directory: ${{ matrix.source }}/android
         run: ./gradlew --no-daemon assembleDebug
 
       - uses: actions/upload-artifact@v4
+        if: "!inputs.release"
         with:
           name: massiveeq-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: ${{ matrix.source }}/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Build the unsigned release APK
+        if: inputs.release
+        working-directory: ${{ matrix.source }}/android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: massiveeq-release-${{ matrix.source }}
+          path: ${{ matrix.source }}/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
