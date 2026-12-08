@@ -32,6 +32,7 @@ pkgbase = massiveeq-git
 	provides = massiveeq
 	conflicts = massiveeq
 	options = !debug
+	options = !lto
 	source = massiveeq-git::git+https://github.com/massiveadam/massiveeq.git
 	sha256sums = SKIP
 
