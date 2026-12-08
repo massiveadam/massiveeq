@@ -1,0 +1,28 @@
+Source: massiveeq
+Section: sound
+Priority: optional
+Maintainer: massiveadam <massiveadam@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+ cargo-web | cargo (>= 1.92),
+ rustc-web | rustc (>= 1.92),
+ clang,
+ libclang-dev,
+ pkgconf | pkg-config,
+ libgtk-4-dev (>= 4.18),
+ libadwaita-1-dev (>= 1.7),
+ libpipewire-0.3-dev (>= 1.2),
+ libsndfile1-dev,
+ libsamplerate0-dev
+Standards-Version: 4.7.0
+Homepage: https://massiveeq.org
+Rules-Requires-Root: no
+
+Package: massiveeq
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, pipewire (>= 1.2), wireplumber, curl
+Recommends: python3, pipewire-jack
+Suggests: lsp-plugins-lv2
+Description: Device-aware system equalizer for PipeWire
+ MassiveEQ is a parametric equalizer for PipeWire desktops. Each output
+ keeps its own profile, with Equalizer APO, AutoEQ, Squiglink and REW
+ imports, measurements and targets, convolution and microphone processing.

@@ -1,0 +1,4 @@
+<package name="massiveeq" project="@PROJECT@">
+  <title>MassiveEQ</title>
+  <description>Device-aware system equalizer for PipeWire.</description>
+</package>

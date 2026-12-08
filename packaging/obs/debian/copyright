@@ -1,0 +1,15 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: MassiveEQ
+Source: https://github.com/massiveadam/massiveeq
+
+Files: *
+Copyright: MassiveEQ contributors
+License: MIT
+
+Files: vendor/*
+Copyright: The authors of each vendored Rust crate
+License: various
+ Each crate under vendor/ carries its own license files.
+
+License: MIT
+ See /usr/share/doc/massiveeq/LICENSE.
