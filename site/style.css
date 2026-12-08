@@ -132,13 +132,7 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: clamp(2rem, 5vw, 4rem) 0; }
-.meta {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin-bottom: clamp(2rem, 5vw, 4rem);
-}
+.hero { padding-block: clamp(3rem, 8vw, 6.5rem) 0; }
 .hero .actions { margin-top: 2.25rem; }
 
 /* Figures: a hairline frame with registration corners and a numbered caption. */
@@ -230,7 +224,6 @@ footer a:hover { color: var(--ink); }
 
 @media (max-width: 900px) {
   :root { --cell: 160px; }
-  .meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gallery, .platforms, .split, .specs { grid-template-columns: 1fr; }
   .specs > div:nth-child(odd) { padding-right: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
