@@ -1,5 +1,5 @@
 //! Shared node-anchored panel positioning for playback and microphone EQ.
-use crate::{PanelSide, best_panel_side, graph, knob::Knob, panel_origin};
+use crate::{PanelSide, graph, knob::Knob, panel_origin, steady_panel_side};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::{cell::Cell, rc::Rc};
@@ -11,7 +11,7 @@ pub struct Anchor {
     pub graph_dragging: bool,
 }
 
-/// Keep controls beside their node, avoiding response lines and graph edges.
+/// Keep controls just below or above their node, inside the graph.
 /// Hold their position while hovering, dragging a knob, or typing a value.
 pub fn attach(
     overlay: &gtk::Overlay,
@@ -19,7 +19,6 @@ pub fn attach(
     panel: &gtk::Box,
     knobs: &[&Knob],
     anchor: impl Fn() -> Option<Anchor> + 'static,
-    lines: impl Fn(f64, f64) -> Vec<(f64, f64)> + 'static,
 ) {
     // The panel follows its node, but holds still while the pointer is on it
     // or one of its knobs is dragged: a panel moving under the pointer would
@@ -51,8 +50,7 @@ pub fn attach(
             }
         });
     }
-    // Sit beside the node wherever the panel hides the least of the curves,
-    // above all near the band's own frequency, which is what is being tuned.
+    // Sit just below or above the node, the same way every time.
     let side = Rc::new(Cell::new(PanelSide::Below));
     overlay.connect_get_child_position({
         let graph = graph.clone();
@@ -86,7 +84,6 @@ pub fn attach(
             let (_, panel_height, _, _) =
                 panel.measure(gtk::Orientation::Vertical, panel_width as i32);
             let size = (panel_width, panel_height as f64);
-            let lines = lines(width, height);
             let previous = (placed
                 .get()
                 .is_some_and(|(placed_index, _)| placed_index == index))
@@ -95,7 +92,7 @@ pub fn attach(
             // letting it hop around under the pointer.
             let chosen = match previous {
                 Some(previous) if anchor.graph_dragging => previous,
-                _ => best_panel_side(node, size, (width, floor), &lines, previous),
+                _ => steady_panel_side(node, size, (width, floor), previous),
             };
             side.set(chosen);
             let (left, top) = panel_origin(chosen, node, size, (width, floor));
