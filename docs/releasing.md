@@ -1,48 +1,41 @@
 # Releasing
 
-MassiveEQ is in beta and ships often on several channels. This page is the
-order of operations for every release, so the channels stay in step and
-F-Droid keeps accepting our builds.
+Use this guide to publish a release and verify the public downloads.
 
 | Channel | What users get | Triggered by |
 |---|---|---|
-| AUR `massiveeq-git` | Every commit on `main` | CI passing on `main`, then **Sync AUR** |
-| Other Linux distros | Source build of a tag or `main` | Users; verified by **Linux compatibility** weekly and on each release |
-| GitHub release `vX.Y.Z` | Desktop release notes | Desktop tag |
-| GitHub release `android-vX.Y.Z` | Signed APK + `SHA256SUMS` | Android tag |
+| AUR `massiveeq-git` | Rolling build of `main` | CI passing after a push to `main`, then **Sync AUR** |
+| Other Linux distros | Source build of a tag or `main` | Users build from source. **Linux compatibility** runs weekly and on each release. |
+| GitHub release `vX.Y.Z` | Desktop release notes | Publish a release from the desktop tag |
+| GitHub release `android-vX.Y.Z` | Signed APK and `SHA256SUMS` | Publish a release from the Android tag |
 | F-Droid | The same signed APK, after F-Droid rebuilds and matches it | Android tag (auto-update, once included) |
-| massiveeq.org | Site, guide and distro table | Push to `main` touching `site/` |
-| sync.massiveeq.org | Sync Worker | Push to `main` touching `sync-server/` |
+| massiveeq.org | Site, guide and distro table | **Site** workflow after changes to site files or assets on `main`, or a manual run |
+| sync.massiveeq.org | Sync Worker | Cloudflare deployment after **Sync server** checks pass |
 | macOS | To be added by the macOS port | |
 
-Anything merged to `main` reaches Arch users within minutes. Treat `main` as
-released.
+Treat pushes to `main` as release candidates for Arch. Verify the **Sync AUR**
+publish step and the live package before reporting the update.
 
 ## Release train
 
-- **One release day for all platforms.** When a change affects more than one
-  platform, tag the desktop and Android releases from the same `main` commit on
-  the same day, so a profile or sync change never exists on one side only.
-- **Version numbers stay per platform** while Android is a preview: desktop
-  `vX.Y.Z` (1.x), Android `android-vX.Y.Z` (0.x). Revisit when Android leaves
-  preview.
+- For changes to shared profiles or sync, check both desktop and Android against
+  the deployed protocol before release. Keep existing clients working during
+  the rollout.
+- Keep separate desktop `vX.Y.Z` and Android `android-vX.Y.Z` tags while
+  Android is a preview.
 - **One changelog.** `CHANGELOG.md` keeps an `Unreleased` section. Prefix
   platform-only entries with **Android:** or **Linux:**. Shared engine and sync
   changes have no prefix.
-- **Beta cadence:** release whenever `Unreleased` has a user-visible fix,
-  at most about once a week for Android, since each Android release is
-  rebuilt by F-Droid and needs the reproducibility check below.
 
 ## Before any release
 
-1. `main` is green: **CI**, **Android**, and the last **Linux compatibility** run.
-2. The last **Sync AUR** run on `main` succeeded (not skipped or failed), and
-   `massiveeq-git` on the AUR shows the current `main` commit.
-3. `python scripts/check-release-metadata.py` passes. CI runs it on every PR,
-   together with a check that `.SRCINFO` matches `PKGBUILD`.
-4. The device checklists in the current
-   [test milestone](https://github.com/massiveadam/massiveeq/milestones) have
-   been run for anything the release changes.
+1. Verify the workflows for the channels changed by the release. Run
+   **Linux compatibility** for dependency or platform support changes.
+2. Check the exact commit when reviewing CI results. A newer run can supersede
+   a failure notification for an older commit.
+3. Run `python scripts/check-release-metadata.py`. CI runs it alongside
+   the `.SRCINFO` check.
+4. Use the device checklists for the features that changed. [Test milestones](https://github.com/massiveadam/massiveeq/milestones)
 
 ## Desktop release
 
@@ -51,48 +44,98 @@ released.
    `packaging/org.massiveeq.MassiveEQ.metainfo.xml`, and rename the changelog's
    `Unreleased` heading to `X.Y.Z — YYYY-MM-DD`.
 2. If `PKGBUILD` changed, regenerate `.SRCINFO` in the Arch distrobox:
-   `makepkg --printsrcinfo > .SRCINFO`. Never edit `.SRCINFO` by hand.
+   `makepkg --printsrcinfo > .SRCINFO`.
 3. Merge to `main` with a merge commit or fast-forward (never squash a release
    branch), then tag and push together so the AUR version comes from the tag:
    `git push --atomic origin main vX.Y.Z`.
 4. Publish the GitHub release `vX.Y.Z` with the changelog section.
+5. For AUR changes, verify **Sync AUR** used the intended commit and completed
+   publishing. Confirm the public AUR Git revision and its `.SRCINFO`. The
+   package page can lag behind the Git push. A missing `options = !lto`
+   previously blocked publishing.
+
+For Linux compatibility, use [`site/distros.json`](../site/distros.json) as the
+source for the website table and the verification matrix. Run **Linux
+compatibility** for the affected distro before updating its status. Describe
+source-verified distros and packaged distros accurately in the guide.
 
 [`packaging/aur/README.md`](../packaging/aur/README.md) covers the AUR
 automation and its manual checks.
 
 ## Android release
 
-The signed APK on GitHub is the one F-Droid serves. F-Droid rebuilds the
-tagged commit with its own recipe and publishes our APK only if the rebuild
-matches byte-for-byte apart from the signature. Anything that changes the
-build output outside the source tree breaks that.
+For the F-Droid submission, the signed APK on GitHub is the reference build.
+F-Droid builds from the tagged source and verifies the upstream signature
+against its own APK.
 
 1. Bump `versionCode` (+1) and `versionName` in
    `android/app/build.gradle.kts`.
 2. Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`
    (plain text, at most 500 bytes). F-Droid shows it as the release notes.
 3. Merge to `main`. Note the full commit hash.
-4. Run **Actions → Android → Run workflow** on that commit with **release**
-   enabled. It builds the unsigned APK twice from different paths with the
-   pinned toolchain. The two APKs must be identical; if not, stop and fix the
-   build first.
-5. Sign that unsigned APK with the MassiveEQ release key, run
-   `apksigner verify`, name it `MassiveEQ-<versionName>.apk`, and write
-   `SHA256SUMS`.
-6. Tag the exact commit `android-v<versionName>` and publish the GitHub
+4. Run **Actions → Android → Run workflow** with **release** enabled. Confirm
+   the run points at the release commit. Compare the unsigned APKs with `cmp`.
+   The jobs use different checkout and Cargo registry paths to catch embedded
+   build paths. Keep the Rust paths canonical in `android/app/build.gradle.kts`.
+   Fix any mismatch before signing. See [F-Droid reproducible builds](https://f-droid.org/docs/Reproducible_Builds/).
+5. Sign one APK with the existing release key and name it
+   `MassiveEQ-<versionName>.apk`. Keep the key and password out of the repo,
+   workflow logs, and build artifacts. Use `apksigner verify --print-certs` and
+   compare the signer SHA-256 with the previous public Android release.
+6. Check signature copying onto the second unsigned APK with
+   `apksigcopier compare --unsigned SIGNED.apk UNSIGNED.apk`. Match the
+   alignment step in the F-Droid recipe as described below. Write
+   `SHA256SUMS` after verification.
+7. Tag the exact commit `android-v<versionName>` and publish the GitHub
    release with both files. Mark it pre-release while Android is a preview.
-7. Update the APK link in `docs/android.md` and on the site.
+8. Update the APK links in `docs/android.md`, `site/index.html`, and
+   `site/guide.html` after the release asset is available. Wait for **Site**,
+   fetch the live links, and verify the downloaded APK against `SHA256SUMS`.
 
-Never:
+Keep public tags and APKs immutable so the release URL stays usable for
+reproducibility checks. Keep the F-Droid recipe in sync with build inputs in
+`android.yml`, `android/app/build.gradle.kts`, and `android/native/build-deps.sh`.
+The recipe pins the release certificate in `AllowedAPKSigningKeys`.
 
-- re-upload or replace an APK after its tag is published, or move a tag;
-  F-Droid compares against the APK at the release URL;
-- change the pinned toolchain (Rust `1.100.1`, NDK `30.0.16248370`,
-  `cargo-ndk` `4.1.2`, SDK platform 37.2, build-tools 37.0.0) or
-  `android/native/build-deps.sh` without also updating the F-Droid recipe
-  (see below) in the same release;
-- sign with any key other than the release key; F-Droid's metadata pins its
-  fingerprint (`AllowedAPKSigningKeys`).
+### Match the APK signing layout
+
+Android Build Tools 35 and later can rewrite ZIP padding during signing.
+In 0.1.2 the unsigned GitHub and F-Droid APKs matched exactly, but copying the
+signature failed until the F-Droid recipe used `reproducible-apk-tools` to
+apply the signer's padding.
+
+For the current recipe, apply the same step to the second APK before copying
+the signature.
+
+```sh
+python3 path/to/zipalign.py --page-size 16 --pad-like-apksigner --replace \
+  second-unsigned.apk aligned-unsigned.apk
+apksigcopier compare --unsigned MassiveEQ-0.1.2.apk aligned-unsigned.apk
+```
+
+Use the `zipalign.py` version pinned in the recipe. If you switch to
+`apksigner sign --alignment-preserved`, update the recipe's padding step for
+the new version and verify signature copying before publishing.
+[apksigcopier alignment notes](https://github.com/obfusk/apksigcopier)
+
+### Check Android playback on hardware
+
+- For service changes, bump `ENGINE_VERSION` so Shizuku loads the new service.
+  Test an in-place upgrade from the preceding release built with the same
+  signing key. Verify profile retention, Shizuku access, and notifications.
+- Play audio and check both filter-toggle directions. Use **Turn off** in the
+  notification and confirm that EQ stops, normal audio returns, and the
+  notification clears.
+- For routing or latency changes, play the same video through A2DP. Compare
+  lip-sync with EQ on and with **Turn off**. Switch speaker → Bluetooth →
+  speaker and test a fresh EQ start with Bluetooth already connected.
+  Check that the capture queue settles after switching and watch for new
+  underruns or dropouts.
+- Record the APK or commit, Android version, observed routes, and checks
+  completed on hardware. `adb shell dumpsys media.audio_flinger` shows queue
+  depth and underruns. Check lip-sync by listening or measuring audio against
+  video. The routing patch shipped in 0.1.2 was tested in a debug APK on a
+  Pixel 10 Pro. The signed 0.1.2 APK was verified separately.
 
 ## F-Droid
 
@@ -100,23 +143,48 @@ The recipe lives in
 [fdroiddata](https://gitlab.com/fdroid/fdroiddata) as
 `metadata/io.github.massiveadam.massiveeq.yml`, with
 `AutoUpdateMode: Version` and `UpdateCheckMode: Tags ^android-v[0-9]+\.[0-9]+\.[0-9]+$`.
-Once the app is included, a new `android-v*` tag is picked up automatically;
-no merge request is needed for a normal release.
+Once the app is included, auto-update picks up a matching tag with a higher
+`versionCode`.
 
-Open a merge request on fdroiddata only when the recipe itself changes: a new
-toolchain pin, a new build dependency, a changed build command, or the first
-submission. For every fdroiddata merge request:
+Open a merge request for initial inclusion or changes auto-update cannot infer,
+such as build dependencies, toolchain pins, build steps, signing, or update
+rules. For every fdroiddata merge request, follow these steps.
 
-- **Keep F-Droid's merge request template exactly as it is.** Tick the boxes
-  and add notes under the relevant items. Replacing the template with a custom
-  description gets the merge request closed (this happened to the first
-  submission).
-- Keep only the newest version in `Builds`; use the full commit hash, never a
-  tag or branch.
-- Don't rebase the branch unless there is a conflict.
-- Let the fdroiddata CI pipeline finish on your fork before asking for review;
-  fix its failures in the same branch.
-- One app per merge request; title `New app: MassiveEQ` for the first one.
+- Keep both abstract prompts and the full checklist from the new-app template.
+  Answer both prompts, include a screenshot from Fastlane, and check only
+  completed items. Explain open items in the description. The first submission
+  was closed because it replaced the template.
+- For initial inclusion, keep only the newest version in `Builds` and use
+  the full release commit SHA in `Builds.commit`.
+- Rebase the submission branch only to resolve a conflict.
+- Keep one submission per app. Collect verified fixes before pushing them to
+  the existing branch. Check the pipeline for the current commit before
+  acting on failure emails. Rerun CI after a relevant fix or a transient
+  failure. Once the submission is complete and CI is green, leave it open for
+  maintainer review. If GitLab asks for a phone number or credit card to run
+  CI, follow the template and ask the maintainers to trigger it.
+- Use `New app: MassiveEQ` for the initial submission. Disclose optional
+  hosted sync and the self-hosting option. Check the
+  public development history against Quality Control item 6 in the
+  [F-Droid inclusion policy](https://f-droid.org/docs/Inclusion_Policy/).
 
-The working copy of the recipe and the template text are kept outside the repo
-under `~/.local/state/massiveeq/fdroid-submission/`.
+[MassiveEQ's initial submission](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61129)
+includes the full template and working 0.1.2 recipe. Its current build and APK
+checks passed, and its verified artifact matches the public APK byte for byte.
+F-Droid publication depends on maintainer acceptance.
+
+## Deploy hosted sync
+
+1. Run `npm run check` and `npm test` in `sync-server/`, or verify the **Sync
+   server** job for the exact commit. It tests the local server.
+2. Apply new D1 migrations when needed and deploy the Worker. Follow the
+   [sync server deployment instructions](../sync-server/README.md). Keep
+   production sender settings in `wrangler.jsonc` so redeploys preserve them.
+   Store the Resend key as a Worker secret.
+3. Verify `GET https://sync.massiveeq.org/v1` and request one code for Resend's
+   simulated delivery address, `delivered@resend.dev`. Check the delivery
+   event in Resend. A health response by itself does not exercise email.
+4. Keep inbound mail for `privacy@massiveeq.org` on Cloudflare Email Routing.
+   The separate `mail.massiveeq.org` sending subdomain is for sign-in email.
+   Verify the forwarding rule and MX records after mail DNS changes. Direct
+   general support to GitHub Issues.
