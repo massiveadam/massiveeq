@@ -5,8 +5,8 @@
     {"id": "fedora-44", "name": "Fedora 44", "image": "fedora:44", "family": "fedora", "status": "verified"},
     {"id": "fedora-43", "name": "Fedora 43", "image": "fedora:43", "family": "fedora", "status": "verified"},
     {"id": "debian-13", "name": "Debian 13 (Trixie)", "image": "debian:trixie", "family": "deb", "status": "verified"},
-    {"id": "opensuse-tumbleweed", "name": "openSUSE Tumbleweed", "image": "opensuse/tumbleweed", "family": "suse", "status": "testing"},
-    {"id": "opensuse-leap-16.0", "name": "openSUSE Leap 16.0", "image": "opensuse/leap:16.0", "family": "suse", "status": "testing"}
+    {"id": "opensuse-tumbleweed", "name": "openSUSE Tumbleweed", "image": "opensuse/tumbleweed", "family": "suse", "status": "verified"},
+    {"id": "opensuse-leap-16.0", "name": "openSUSE Leap 16.0", "image": "opensuse/leap:16.0", "family": "suse", "status": "verified"}
   ],
   "families": {
     "arch": {

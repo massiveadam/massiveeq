@@ -30,7 +30,7 @@ For source builds and compatibility details, see the [Linux reference](docs/linu
 ### Android preview
 
 The preview requires Android 13 or later and [Shizuku](https://shizuku.rikka.app/).
-[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.0)
+[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.1)
 or follow the [Android setup guide](docs/android.md).
 
 ## What you can do
