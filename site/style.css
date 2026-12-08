@@ -163,6 +163,24 @@ figure { margin: 0; }
 .frame::after { right: -1px; bottom: -1px; border-right-width: 1px; border-bottom-width: 1px; }
 figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
 .shot { margin-top: 0; }
+.frame img { cursor: zoom-in; }
+.frame img:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+
+/* Full-size view of a tapped screenshot. */
+.zoom {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: var(--gutter);
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+.zoom::backdrop { background: #000000F2; }
+.zoom[open] { display: grid; place-items: center; }
+.zoom img { max-width: 100%; max-height: 100%; width: auto; height: auto; border: 1px solid var(--edge); }
 
 /* Specification sheet */
 .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 3rem; margin-bottom: 0; }
@@ -198,13 +216,10 @@ dd { margin: 0; }
 .platform h3 { margin-bottom: 1rem; font-size: clamp(1.6rem, 2.6vw, 2.2rem); }
 .platform p { color: var(--dim); }
 .platform .actions { margin-top: auto; padding-top: 1.5rem; }
-.platform-phone {
-  width: min(12rem, 60%);
-  aspect-ratio: 1080 / 1250;
-  margin: 0.25rem 0 0;
-  object-fit: cover;
-  object-position: top;
-}
+.platform .store { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 1.5rem 0 0; }
+.platform .store .dot { color: var(--ink); }
+.platform .store a { color: var(--dim); }
+.platform .store a:hover { color: var(--ink); }
 .platform-note { margin: 1rem 0 0; }
 
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 2rem 3rem; }
@@ -251,16 +266,21 @@ footer a:hover { color: var(--ink); }
   :root { --cell: 160px; }
   .platforms, .split, .specs { grid-template-columns: 1fr; }
   .trio, .pair, .pair.flip { grid-template-columns: 1fr; }
-  .pair .phone { width: min(16rem, 70%); }
+  /* Phone shots shrink to a thumbnail beside their caption; tap for full size. */
+  .pair .phone { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+  .pair .phone .frame { padding: 0.35rem; }
+  .pair .phone figcaption { margin-top: 0; }
+  .pair.flip .phone { order: 2; }
   .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
   .support .actions { justify-content: flex-start; }
 }
 
 @media (max-width: 640px) {
-  /* Logo on its own line; the two actions share the next one. */
-  .top .wrap { grid-template-columns: 1fr; }
-  .header-actions .button { flex: 1; padding-inline: 0.75rem; }
+  /* Logo left, Support right; the download CTA sits under the hero. */
+  .top .wrap { align-items: center; }
+  .header-actions [data-download] { display: none; }
+  .button { padding: 0.85em 1em; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
