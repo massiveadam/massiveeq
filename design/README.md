@@ -19,3 +19,13 @@ python design/build_brand.py DotGothic16-Regular.ttf 'Inter[opsz,wght].ttf' 'Jet
 ```
 
 The source fonts come from [google/fonts](https://github.com/google/fonts) (`ofl/dotgothic16`, `ofl/inter`, `ofl/jetbrainsmono`).
+
+## Share card and icon PNGs
+
+`design/share/card.html` is the 1200 x 630 link preview (`site/og.png`).
+`design/share/render.sh` renders it with headless Chrome, along with the site's
+touch and manifest icons (from `design/share/icon-square.svg`, the app icon
+without its rounded corners) and the F-Droid listing icon
+(`fastlane/metadata/android/en-US/images/icon.png`, 512 px, from
+`packaging/org.massiveeq.MassiveEQ.svg`). Run it again after changing the
+wordmark, the app icon or the hero screenshot.
