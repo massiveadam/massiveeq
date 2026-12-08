@@ -43,8 +43,18 @@ makepkg -si</code></pre>
 
     <h3>Update</h3>
     <p>Run <code>yay -S massiveeq-git</code>, or update through your usual AUR helper. If you built the package with <code>makepkg</code>, run <code>git pull</code> in the package checkout and then <code>makepkg -si</code>. Updates retain your profiles and output assignments.</p>
-    <p>Support for more Linux distributions is in progress. macOS support is planned.</p>
-    <p><a href="https://github.com/massiveadam/massiveeq/blob/main/docs/linux.md">Linux reference and source builds</a></p>
+    <h3 id="linux-compatibility">Linux compatibility and source builds</h3>
+    <p>Source builds need Rust 1.92 or later, GTK 4.18, libadwaita 1.7, PipeWire 1.4, and WirePlumber 0.5 or later. Verification covers x86-64 containers. Ubuntu 24.04 and its derivatives ship older versions of the desktop and audio libraries.</p>
+
+<!-- DISTRO COMPATIBILITY -->
+
+    <p>Install the dependencies for your distribution and <a href="https://rustup.rs/">install Rust</a>. Clone MassiveEQ, then build and test it.</p>
+    <pre><code>git clone https://github.com/massiveadam/massiveeq.git
+cd massiveeq
+cargo build --workspace --release --locked
+cargo test --workspace --release --locked</code></pre>
+    <p>Run <code>target/release/massiveeqd</code> in one terminal and <code>target/release/massiveeq</code> in another. To update a source build, pull and rebuild, then restart both processes.</p>
+    <p>The in-app package updater and optional microphone plugin installer use Arch package commands. For setup and troubleshooting on Linux, see the <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/linux.md">Linux reference</a>.</p>
 
     <h2 id="android">Install the Android preview</h2>
     <ol>

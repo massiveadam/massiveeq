@@ -1,0 +1,60 @@
+name: Linux compatibility
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: Distro ID from site/distros.json (empty runs the full matrix)
+        type: string
+  schedule:
+    - cron: '23 5 * * 1'
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - site/distros.json
+      - scripts/distro-compat.py
+      - scripts/verify-linux-distro.sh
+      - .github/workflows/distro-compat.yml
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        env:
+          DISTRO: ${{ inputs.distro }}
+        run: |
+          matrix=$(python3 scripts/distro-compat.py matrix --distro "$DISTRO")
+          printf 'value=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: ${{ matrix.name }}
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify Linux audio and the editor
+        env:
+          DISTRO_IMAGE: ${{ matrix.image }}
+          DISTRO_FAMILY: ${{ matrix.family }}
+          BUILD_PACKAGES: ${{ matrix.packages }}
+          TEST_PACKAGES: ${{ matrix.test_packages }}
+        run: |
+          git archive HEAD | docker run --rm -i \
+            --env DISTRO_FAMILY --env BUILD_PACKAGES --env TEST_PACKAGES \
+            --mount "type=bind,src=$PWD/scripts/verify-linux-distro.sh,dst=/verify.sh,readonly" \
+            "$DISTRO_IMAGE" bash /verify.sh

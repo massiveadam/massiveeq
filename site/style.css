@@ -181,6 +181,7 @@ dd { margin: 0; }
 .prose th { color: var(--dim); }
 .guide h1 { margin-bottom: 1rem; }
 .guide h3 { margin: 1.5rem 0 0.5rem; font-size: 1.12rem; letter-spacing: -0.02em; }
+.guide h4 { margin: 1.25rem 0 0.5rem; }
 .guide li + li { margin-top: 0.4rem; }
 
 footer { border-top: 1px solid var(--edge); padding-block: 1.5rem 2rem; color: var(--dim); font-size: 0.9rem; }

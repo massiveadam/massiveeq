@@ -9,6 +9,7 @@ on:
       - "site/**"
       - "packaging/org.massiveeq.MassiveEQ.svg"
       - "docs/screenshots/editor-overview.png"
+      - "scripts/distro-compat.py"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
@@ -35,6 +36,7 @@ jobs:
           cp -r site/. _site/
           cp packaging/org.massiveeq.MassiveEQ.svg _site/icon.svg
           cp docs/screenshots/editor-overview.png _site/editor.png
+          python3 scripts/distro-compat.py render _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

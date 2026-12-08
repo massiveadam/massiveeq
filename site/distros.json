@@ -1,0 +1,33 @@
+{
+  "distros": [
+    {"id": "arch", "name": "Arch Linux", "image": "archlinux:base-devel", "family": "arch", "status": "packaged"},
+    {"id": "ubuntu-26.04", "name": "Ubuntu 26.04 LTS", "image": "ubuntu:26.04", "family": "deb", "status": "verified"},
+    {"id": "fedora-44", "name": "Fedora 44", "image": "fedora:44", "family": "fedora", "status": "verified"},
+    {"id": "fedora-43", "name": "Fedora 43", "image": "fedora:43", "family": "fedora", "status": "verified"},
+    {"id": "debian-13", "name": "Debian 13 (Trixie)", "image": "debian:trixie", "family": "deb", "status": "verified"},
+    {"id": "opensuse-tumbleweed", "name": "openSUSE Tumbleweed", "image": "opensuse/tumbleweed", "family": "suse", "status": "testing"},
+    {"id": "opensuse-leap-16.0", "name": "openSUSE Leap 16.0", "image": "opensuse/leap:16.0", "family": "suse", "status": "testing"}
+  ],
+  "families": {
+    "arch": {
+      "install": "pacman -Syu --needed",
+      "packages": "base-devel git clang gtk4 libadwaita libsndfile libsamplerate curl pipewire wireplumber",
+      "test_packages": "dbus python jq xorg-server-xvfb xorg-xauth"
+    },
+    "deb": {
+      "install": "apt-get install",
+      "packages": "build-essential git pkg-config clang libclang-dev libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libsndfile1-dev libsamplerate0-dev curl ca-certificates pipewire pipewire-bin wireplumber",
+      "test_packages": "dbus python3 jq xvfb xauth"
+    },
+    "fedora": {
+      "install": "dnf install",
+      "packages": "gcc gcc-c++ git pkgconf-pkg-config clang clang-libs gtk4-devel libadwaita-devel pipewire-devel libsndfile-devel libsamplerate-devel curl pipewire pipewire-utils wireplumber",
+      "test_packages": "dbus-daemon python3 jq xorg-x11-server-Xvfb xorg-x11-xauth"
+    },
+    "suse": {
+      "install": "zypper install",
+      "packages": "gcc gcc-c++ git pkgconf-pkg-config clang gtk4-devel libadwaita-devel pipewire-devel libsndfile-devel libsamplerate-devel curl pipewire pipewire-tools wireplumber",
+      "test_packages": "dbus-1 python3 jq xvfb-run xauth"
+    }
+  }
+}

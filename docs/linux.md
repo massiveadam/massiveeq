@@ -2,11 +2,10 @@
 
 ## Build from source
 
-Direct source builds are intended for development. For a normal system
-installation, use the [AUR package](https://massiveeq.org/guide.html#linux) so
-all desktop and service files install together.
-
-Source builds need libadwaita 1.7 or later.
+Use the [AUR package](https://massiveeq.org/guide.html#linux) for a packaged
+installation on Arch Linux x86-64. The [compatibility table and dependency
+commands](https://massiveeq.org/guide.html#linux-compatibility) cover source
+builds on other distributions.
 
 ```sh
 sudo pacman -S --needed base-devel git clang rust gtk4 libadwaita inter-font \
@@ -40,14 +39,13 @@ supported. Version 1.0 has been tested on:
 - Automated DSP reference tests at 44.1, 48, 96, and 192 kHz, including a
   match with Equalizer APO's filter design within 0.0002 dB
 
-Container verification covered source builds, desktop tests, and a live
-PipeWire, WirePlumber, and GTK smoke test on Ubuntu 26.04, Fedora 43 and 44,
-and Debian 13. Debian used the libadwaita 1.7 API target. The Arch package is
-the packaged Linux installation path.
-
-openSUSE Tumbleweed and Leap 16.0 compiled and passed DSP tests. The headless
-editor test hit a GTK Cairo renderer error on both, so editor compatibility
-on those releases is still under investigation.
+The [Linux compatibility workflow](https://github.com/massiveadam/massiveeq/actions/workflows/distro-compat.yml)
+checks each distribution in a container. It runs the Rust and microphone
+tests, starts a private PipeWire and WirePlumber session, assigns a profile to
+a virtual output, and opens the GTK editor on a 24-bit Xvfb display.
+To add a distribution or change its published status, edit
+[`site/distros.json`](../site/distros.json). Run the workflow with the distro
+ID to verify one target, or leave it empty to run the full matrix.
 
 GNOME, KDE Plasma, surround and professional multichannel interfaces, and ARM
 systems have not been tested by hand yet. They are expected to work wherever

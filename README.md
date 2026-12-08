@@ -16,8 +16,8 @@ playback EQ and shares the desktop filter engine and profile format.
 ### Linux
 
 The packaged desktop build currently targets fully updated Arch Linux on
-x86-64. Support for more Linux distributions is in progress. macOS support
-is planned.
+x86-64. See [Linux compatibility](https://massiveeq.org/guide.html#linux-compatibility)
+for source builds on other distributions. macOS support is planned.
 
 ```sh
 yay -S massiveeq-git
