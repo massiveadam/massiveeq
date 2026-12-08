@@ -688,12 +688,11 @@ fn build_ui(app: &adw::Application) {
     status.set_visible(false);
     notes.append(&status);
     notes.append(&curve_context);
-    // The bottom of the plot holds the status notes and, under them, the band
-    // rail. Both float over the graph inside its axes.
+    // The bottom of the plot holds the status notes and, under them, the
+    // playback controls (bypass, tone, volume, output). Both float over the
+    // graph inside its axes, leaving the footer's width to the band chips.
     let plot_foot = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    // Full plot width, so the chips' height is measured for the rows they
-    // actually wrap to.
-    plot_foot.set_halign(gtk::Align::Fill);
+    plot_foot.set_halign(gtk::Align::Start);
     plot_foot.set_valign(gtk::Align::End);
     plot_foot.set_margin_start(graph::LEFT as i32 + 8);
     plot_foot.set_margin_end(graph::RIGHT as i32 + 8);
@@ -740,10 +739,9 @@ fn build_ui(app: &adw::Application) {
     text_page.append(&text_scroll);
     main_stack.add_named(&text_page, Some("text"));
 
-    // Band chips select bands; the panel on the graph edits them. They
-    // float along the bottom of the plot, so every band stays one click away
-    // at any window width: the rail has the plot's full width, wraps onto
-    // more rows as bands are added, and scrolls only past three rows.
+    // Band chips select bands; the panel on the graph edits them. They have
+    // the footer to themselves apart from the knobs, wrap onto more rows as
+    // bands are added, and scroll only past three rows.
     let filter_list = gtk::FlowBox::new();
     filter_list.set_orientation(gtk::Orientation::Horizontal);
     filter_list.set_min_children_per_line(1);
@@ -751,7 +749,7 @@ fn build_ui(app: &adw::Application) {
     filter_list.set_selection_mode(gtk::SelectionMode::None);
     filter_list.set_column_spacing(6);
     filter_list.set_row_spacing(BAND_CHIP_SPACING as u32);
-    filter_list.set_valign(gtk::Align::End);
+    filter_list.set_valign(gtk::Align::Start);
     filter_list.set_halign(gtk::Align::Start);
     filter_list.add_css_class("band-chips");
     let chips_scroll = gtk::ScrolledWindow::builder()
@@ -760,10 +758,10 @@ fn build_ui(app: &adw::Application) {
         .propagate_natural_height(true)
         .min_content_height(BAND_CHIP_HEIGHT)
         .max_content_height(3 * BAND_CHIP_HEIGHT + 2 * BAND_CHIP_SPACING)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
         .child(&filter_list)
         .build();
-    chips_scroll.add_css_class("band-rail");
-    plot_foot.append(&chips_scroll);
     let add_filter_button = gtk::Button::from_icon_name("list-add-symbolic");
     add_filter_button.add_css_class("band-chip");
     add_filter_button.add_css_class("add");
@@ -905,19 +903,19 @@ fn build_ui(app: &adw::Application) {
     listen_group.append(&listen_menu);
     let volume_ui = build_volume_controls(&model, &device_drop);
 
-    // Footer, as on a plugin: bypass and listening, then the macro knobs and
-    // the secondary editors. The bands live on the graph.
+    // Playback controls float at the bottom left of the graph.
+    let plot_controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    plot_controls.add_css_class("plot-controls");
+    plot_controls.set_halign(gtk::Align::Start);
+    plot_controls.append(&device_bypass);
+    plot_controls.append(&listen_group);
+    plot_controls.append(&volume_ui.menu);
+    plot_foot.append(&plot_controls);
+    // Footer, as on a plugin: the bands, then the macro knobs and the
+    // secondary editors.
     let footer = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     footer.add_css_class("footer");
-    let footer_start = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    footer_start.set_valign(gtk::Align::Start);
-    footer_start.append(&device_bypass);
-    footer_start.append(&listen_group);
-    footer_start.append(&volume_ui.menu);
-    footer.append(&footer_start);
-    let footer_gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    footer_gap.set_hexpand(true);
-    footer.append(&footer_gap);
+    footer.append(&chips_scroll);
     let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     footer_end.set_valign(gtk::Align::Start);
     let macro_knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
@@ -999,22 +997,22 @@ fn build_ui(app: &adw::Application) {
     for breakpoint in [&crowded, &narrow, &compact] {
         breakpoint.connect_apply({
             let header = header.clone();
-            let footer_start = footer_start.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
                 if device_drop.is_ancestor(&header) {
                     header.remove(&device_drop);
-                    footer_start.append(&device_drop);
+                    plot_controls.append(&device_drop);
                 }
             }
         });
         breakpoint.connect_unapply({
             let header = header.clone();
-            let footer_start = footer_start.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.parent().as_ref() == Some(footer_start.upcast_ref()) {
-                    footer_start.remove(&device_drop);
+                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&device_drop);
                     header.pack_end(&device_drop);
                 }
             }
@@ -7079,20 +7077,11 @@ fn install_css() {
             padding: 10px 14px;
         }
 
-        /* The band rail floats over the plot: chips get the ground colour
-           so the curves behind them don't show through. */
-        .band-rail,
-        .band-rail > viewport {
-            background: transparent;
-        }
-
-        .band-rail button.band-chip,
-        .band-rail button.band-chip:checked,
-        .band-rail label.band-chip {
-            background-color: alpha(@ground, 0.92);
-        }
-
-        .band-rail button.band-chip.add {
+        /* The playback controls float over the plot: they get the ground
+           colour so the curves behind them don't show through. */
+        .plot-controls button,
+        .plot-controls menubutton > button,
+        .plot-controls dropdown > button {
             background-color: alpha(@ground, 0.92);
         }
 
