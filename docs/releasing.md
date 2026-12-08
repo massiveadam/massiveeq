@@ -172,6 +172,8 @@ rules. For every fdroiddata merge request, follow these steps.
 includes the full template and working 0.1.2 recipe. Its current build and APK
 checks passed, and its verified artifact matches the public APK byte for byte.
 F-Droid publication depends on maintainer acceptance.
+When F-Droid publishes the app, replace the "F-Droid in review" line in the
+Android card of `site/index.html` with a link to the F-Droid listing.
 
 ## Deploy hosted sync
 
