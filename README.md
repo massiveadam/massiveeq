@@ -27,10 +27,16 @@ Open **MassiveEQ** from your application menu. For manual installation and
 updates, see the [Linux setup guide](https://massiveeq.org/guide.html#linux).
 For source builds and compatibility details, see the [Linux reference](docs/linux.md).
 
+Package repositories for Fedora, openSUSE, Debian and Ubuntu are coming soon.
+[Cloudsmith](https://cloudsmith.com) hosts them for free through its
+open-source program.
+
+[![OSS hosting by Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
+
 ### Android preview
 
 The preview requires Android 13 or later and [Shizuku](https://shizuku.rikka.app/).
-[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.1)
+[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.3)
 or follow the [Android setup guide](docs/android.md).
 
 ## What you can do
