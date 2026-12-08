@@ -1,0 +1,128 @@
+name: OBS packages
+
+# Builds the Fedora, openSUSE, Debian and Ubuntu packages in clean distro
+# containers, then publishes the sources to the Open Build Service, which
+# rebuilds them and serves signed, auto-updating repositories.
+# Publishing follows the AUR: every push to main that passes CI.
+
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - scripts/obs-*.sh
+      - Cargo.lock
+      - .github/workflows/obs.yml
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obs-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  source:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version comes from git describe.
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Build OBS sources
+        run: scripts/obs-source.sh obs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obs-sources
+          path: obs/
+          retention-days: 7
+
+  test-build:
+    name: ${{ matrix.name }}
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Fedora 44, image: 'fedora:44', kind: rpm }
+          - { name: Fedora 43, image: 'fedora:43', kind: rpm }
+          - { name: openSUSE Tumbleweed, image: 'opensuse/tumbleweed', kind: rpm }
+          - { name: openSUSE Leap 16.0, image: 'opensuse/leap:16.0', kind: rpm }
+          - { name: Debian 13, image: 'debian:trixie', kind: deb }
+          - { name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: obs-sources
+          path: obs
+      - name: Build, install and check the package
+        run: |
+          docker run --rm \
+            --mount "type=bind,src=$PWD/obs,dst=/obs" \
+            --mount "type=bind,src=$PWD/scripts/obs-test-build.sh,dst=/test.sh,readonly" \
+            "${{ matrix.image }}" bash /test.sh "${{ matrix.kind }}"
+
+  publish:
+    needs: test-build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      OBS_USERNAME: ${{ secrets.OBS_USERNAME }}
+      OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+      OBS_PROJECT: ${{ vars.OBS_PROJECT }}
+    steps:
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$OBS_USERNAME" ] || [ -z "$OBS_PASSWORD" ]; then
+            echo "::notice::OBS_USERNAME and OBS_PASSWORD are not set; skipping publish."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ready == 'true'
+      - uses: actions/download-artifact@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          name: obs-sources
+          path: obs
+      - name: Publish to the Open Build Service
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osc
+          project=${OBS_PROJECT:-home:$OBS_USERNAME:massiveeq}
+          mkdir -p ~/.config/osc
+          umask 077
+          cat > ~/.config/osc/oscrc <<EOF
+          [general]
+          apiurl = https://api.opensuse.org
+          [https://api.opensuse.org]
+          user = $OBS_USERNAME
+          pass = $OBS_PASSWORD
+          credentials_mgr_class = osc.credentials.PlainTextConfig
+          EOF
+          sed "s/@PROJECT@/$project/; s/@USER@/$OBS_USERNAME/" packaging/obs/project.xml | osc meta prj "$project" -F -
+          sed "s/@PROJECT@/$project/" packaging/obs/package.xml | osc meta pkg "$project" massiveeq -F -
+          cd "$RUNNER_TEMP"
+          osc checkout "$project" massiveeq
+          cd "$project/massiveeq"
+          find . -maxdepth 1 -type f ! -name '.*' -delete
+          cp "$GITHUB_WORKSPACE"/obs/massiveeq-*.tar.xz "$GITHUB_WORKSPACE"/obs/massiveeq.spec \
+             "$GITHUB_WORKSPACE"/obs/massiveeq.dsc "$GITHUB_WORKSPACE"/obs/debian.tar.xz .
+          osc addremove
+          osc commit -m "massiveeq $(cat "$GITHUB_WORKSPACE/obs/VERSION")"
