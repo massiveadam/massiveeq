@@ -15,7 +15,9 @@ optdepends=('carla: native VST3/LV2 microphone plugin hosting'
             'noise-suppression-for-voice: microphone RNNoise noise reduction')
 provides=('massiveeq')
 conflicts=('massiveeq')
-options=('!debug')
+# makepkg's lto builds ring's C code as GCC LTO objects, which Rust's
+# default linker (rust-lld) cannot read.
+options=('!debug' '!lto')
 install=massiveeq.install
 source=("$pkgname::git+https://github.com/massiveadam/massiveeq.git")
 sha256sums=('SKIP')
@@ -42,12 +44,14 @@ prepare() {
 
 build() {
   cd "$pkgname"
-  cargo build --release --frozen
+  # The desktop packages only; the workspace also holds the Android library.
+  cargo build --release --frozen \
+    -p massiveeq -p massiveeqd -p massiveeq-tray -p massiveeqctl
 }
 
 check() {
   cd "$pkgname"
-  cargo test --workspace --release --frozen
+  cargo test --workspace --exclude massiveeq-android --release --frozen
   PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_microphone.py -v
 }
 

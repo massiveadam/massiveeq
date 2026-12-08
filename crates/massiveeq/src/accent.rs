@@ -211,7 +211,8 @@ pub fn install() {
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        // Over the main stylesheet (see install_css).
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
     );
     PROVIDER.with(|slot| *slot.borrow_mut() = Some(provider));
     let manager = adw::StyleManager::default();

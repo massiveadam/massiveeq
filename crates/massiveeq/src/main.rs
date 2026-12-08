@@ -5078,6 +5078,16 @@ fn rebuild_filter_list(
         sync_band_ui(model);
         return;
     }
+    // + stays the last chip; take it out of its holder before clearing the
+    // row, or a holder still alive (it had focus, say) keeps it parented and
+    // the insert below fails, leaving the row without +.
+    if let Some(holder) = add
+        .as_ref()
+        .and_then(|add| add.parent())
+        .and_downcast::<gtk::FlowBoxChild>()
+    {
+        holder.set_child(None::<&gtk::Widget>);
+    }
     list.remove_all();
     let syncing = model
         .bands
@@ -7626,10 +7636,13 @@ fn install_css() {
         "#,
     );
     if let Some(display) = gtk::gdk::Display::default() {
+        // Above the user's ~/.config/gtk-4.0/gtk.css: GTK themes installed
+        // there restyle every button, and their light text and fills wash
+        // out the Input view's paper.
         gtk::style_context_add_provider_for_display(
             &display,
             &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
         );
     }
 }

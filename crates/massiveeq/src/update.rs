@@ -24,7 +24,10 @@ const TERMINALS: [(&str, &[&str]); 11] = [
     ("xterm", &["-e"]),
 ];
 /// Runs the upgrade in the terminal and keeps it open to read the result.
-const UPDATE_SCRIPT: &str = r#"printf 'Updating MassiveEQ with %s...\n\n' "$1"
+/// Bash runs the script, so the window is titled for MassiveEQ rather than
+/// left reading "bash".
+const UPDATE_SCRIPT: &str = r#"printf '\033]0;MassiveEQ update\007'
+printf 'Updating MassiveEQ with %s...\n\n' "$1"
 if "$1" -S "$2"; then
   printf '\nMassiveEQ is updated. The audio service and tray restart on their own;\n'
   printf 'click RESTART in the editor to reopen it on the new version.\n'
@@ -196,7 +199,7 @@ pub fn install_input_support() -> bool {
     let Some(terminal) = terminal() else {
         return false;
     };
-    let script = "sudo pacman -S --needed carla pipewire-jack python lsp-plugins-lv2 noise-suppression-for-voice\nprintf '\\n'\nread -rp 'Press Enter to close. ' _";
+    let script = "printf '\\033]0;MassiveEQ microphone support\\007'\nsudo pacman -S --needed carla pipewire-jack python lsp-plugins-lv2 noise-suppression-for-voice\nprintf '\\n'\nread -rp 'Press Enter to close. ' _";
     let command = terminal_script(&terminal, script, &["massiveeq-input-install"]);
     let arguments = command.iter().map(OsStr::new).collect::<Vec<_>>();
     gio::Subprocess::newv(&arguments, gio::SubprocessFlags::NONE).is_ok()
