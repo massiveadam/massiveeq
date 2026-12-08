@@ -300,10 +300,40 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
 
-        track.addOnRoutingChangedListener({ routed: AudioTrack ->
-            routed.routedDevice?.let(::reportRoute)
-        }, callbackHandler)
+        val captureBufferFrames = record.bufferSizeInFrames
+        var limitedA2dpBuffer = false
         currentTrack = track
+        track.addOnRoutingChangedListener(routeChanged@ { routed: AudioTrack ->
+            if (routed !== currentTrack) return@routeChanged
+            val device = routed.routedDevice ?: return@routeChanged
+            val a2dp = device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            if (a2dp || limitedA2dpBuffer) {
+                // Keep enough room for the loopback recorder's bursts. Leaving the
+                // entire output queue writable adds delay on top of the Bluetooth sink.
+                runCatching {
+                    val currentFrames = routed.bufferSizeInFrames
+                    val targetFrames = if (a2dp) {
+                        minOf(currentFrames, captureBufferFrames)
+                    } else {
+                        routed.bufferCapacityInFrames
+                    }
+                    val actualFrames = if (targetFrames > 0 && targetFrames != currentFrames) {
+                        routed.setBufferSizeInFrames(targetFrames)
+                    } else {
+                        currentFrames
+                    }
+                    if (actualFrames > 0) {
+                        limitedA2dpBuffer = a2dp
+                        if (actualFrames != currentFrames) {
+                            Log.d(TAG, "Playback buffer: $currentFrames -> $actualFrames frames, route type ${device.type}")
+                        }
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Could not adjust playback buffer", it)
+                }
+            }
+            reportRoute(device)
+        }, callbackHandler)
 
         running = true
         lastError = ""
