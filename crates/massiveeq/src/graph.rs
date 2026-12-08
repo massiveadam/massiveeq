@@ -9,10 +9,10 @@ use std::{
     rc::Rc,
 };
 
-const LEFT: f64 = 58.0;
-const RIGHT: f64 = 24.0;
+pub const LEFT: f64 = 58.0;
+pub const RIGHT: f64 = 24.0;
 const TOP: f64 = 34.0;
-const BOTTOM: f64 = 42.0;
+pub const BOTTOM: f64 = 42.0;
 /// Half the vertical range: ±10 dB for EQ alone, wider behind curves.
 const EQ_RANGE_DB: f64 = 10.0;
 const CURVE_RANGE_DB: f64 = 20.0;
