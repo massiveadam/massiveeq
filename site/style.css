@@ -46,7 +46,7 @@ a { color: var(--ink); text-decoration-color: var(--dim); text-underline-offset:
 a:hover { text-decoration-color: var(--ink); }
 :focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
 p { margin: 0 0 1rem; }
-h1, h2, h3 { margin: 0; font-weight: 300; letter-spacing: -0.035em; line-height: 1.05; text-wrap: balance; }
+h1, h2, h3 { margin: 0; font-weight: 300; letter-spacing: -0.005em; line-height: 1.12; text-wrap: balance; }
 h1 { font-size: clamp(2.6rem, 7vw, 6.2rem); }
 h2 { font-size: clamp(2rem, 4.4vw, 3.6rem); }
 h3 { font-size: 1.9rem; }
@@ -156,9 +156,10 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 .shot { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
 
 /* Specification sheet */
-.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border-top: 1px solid var(--edge); }
-.specs > div { display: grid; grid-template-columns: 11rem 1fr; gap: 1rem; padding: 0.9rem 0; border-bottom: 1px solid var(--edge); background: var(--ground); }
-.specs > div:nth-child(odd) { padding-right: 2rem; }
+.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 3rem; margin-bottom: 0; }
+.specs > div:nth-child(-n + 2) { border-top: 1px solid var(--edge); }
+/* Label and value share a baseline. */
+.specs > div { display: grid; grid-template-columns: 11rem 1fr; align-items: baseline; gap: 1rem; padding: 1.1rem 0; border-bottom: 1px solid var(--edge); background: var(--ground); }
 dt { color: var(--dim); }
 dd { margin: 0; }
 
@@ -225,7 +226,7 @@ footer a:hover { color: var(--ink); }
 @media (max-width: 900px) {
   :root { --cell: 160px; }
   .gallery, .platforms, .split, .specs { grid-template-columns: 1fr; }
-  .specs > div:nth-child(odd) { padding-right: 0; }
+  .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
   .support .actions { justify-content: flex-start; }
 }
