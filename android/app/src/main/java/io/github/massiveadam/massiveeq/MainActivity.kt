@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.massiveadam.massiveeq.ui.ApkUpdatePrompt
 import io.github.massiveadam.massiveeq.ui.EditorModel
 import io.github.massiveadam.massiveeq.ui.Gutter
 import io.github.massiveadam.massiveeq.ui.SetupItem
@@ -108,6 +109,8 @@ private enum class Tab(val title: String, val glyph: Glyph) {
 @Composable
 private fun Main(controller: Controller) {
     val editor: EditorModel = viewModel { EditorModel(controller) }
+    val context = LocalContext.current.applicationContext
+    val updates: ApkUpdates = viewModel { ApkUpdates(context) }
     val library by controller.libraryState.collectAsState()
     val engine by controller.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -137,6 +140,7 @@ private fun Main(controller: Controller) {
     // Coming back to the app is when other devices' edits matter: catch up.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         controller.appOpened()
+        updates.appOpened()
         onPauseOrDispose { }
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -186,11 +190,14 @@ private fun Main(controller: Controller) {
                     when (Tab.entries[tab]) {
                         Tab.Library -> LibraryScreen(controller, onOpen = { editor.open(it); navigate(0) }, modifier = rest)
                         Tab.Outputs -> OutputsScreen(controller, rest)
-                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, rest)
+                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, updates, rest)
                     }
                 }
             }
         }
+    }
+    updates.prompt?.let { release ->
+        ApkUpdatePrompt(release) { updates.dismiss(release) }
     }
 }
 
