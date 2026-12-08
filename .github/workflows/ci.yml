@@ -29,6 +29,22 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      # The AUR sync refuses to publish when these drift, so catch it before merge.
+      - name: Check AUR .SRCINFO matches PKGBUILD
+        run: |
+          useradd --create-home packager
+          scratch=$(mktemp -d)
+          cp PKGBUILD massiveeq.install "$scratch/"
+          chown -R packager:packager "$scratch"
+          runuser -u packager -- bash -c 'cd "$1" && makepkg --printsrcinfo > .SRCINFO' _ "$scratch"
+          diff -u .SRCINFO "$scratch/.SRCINFO" || {
+            echo "::error file=.SRCINFO::Regenerate with: makepkg --printsrcinfo > .SRCINFO"
+            exit 1
+          }
+
+      - name: Check release metadata
+        run: python scripts/check-release-metadata.py
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 

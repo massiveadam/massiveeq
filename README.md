@@ -49,3 +49,4 @@ or follow the [Android setup guide](docs/android.md).
 - [Desktop editor and supported profile formats](docs/desktop-editor.md)
 - [Build on Linux, configure desktop integrations, and troubleshoot](docs/linux.md)
 - [MassiveEQ and other projects](docs/credits.md)
+- [Release process for maintainers](docs/releasing.md)
