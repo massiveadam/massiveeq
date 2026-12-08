@@ -1,7 +1,13 @@
 # MassiveEQ for Android
 
-Status: in development on `massiveadam/Systemwide-Android`. Playback EQ only;
-the desktop Input workspace (microphone EQ and voice controls) is out of scope.
+MassiveEQ for Android is available as a preview build for Android 13 and later.
+It provides playback EQ. The microphone EQ and voice controls are on Linux.
+
+To try it, sign in to GitHub and open the latest successful
+[Android build on `main`](https://github.com/massiveadam/massiveeq/actions/workflows/android.yml?query=branch%3Amain).
+Download `massiveeq-debug-apk` under Artifacts, extract the ZIP, and install the
+APK. Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
+prompted. Allow notifications to see the EQ status and playback controls.
 
 ## Why this route
 
