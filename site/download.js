@@ -1,8 +1,8 @@
-// Points the header's Download button at the visitor's platform.
-// Without JavaScript it links to the download section.
+// Points every Download button (data-download) at the visitor's platform.
+// Without JavaScript they link to the download section.
 (() => {
-  const button = document.getElementById("download");
-  if (!button) return;
+  const buttons = document.querySelectorAll("[data-download]");
+  if (!buttons.length) return;
   const ua = navigator.userAgent;
   const platform = (navigator.userAgentData && navigator.userAgentData.platform) || ua;
   const home = document.body.classList.contains("home") ? "" : "./";
@@ -22,12 +22,14 @@
     label = "macOS — planned";
     icon = "apple";
   }
-  button.textContent = icon === "apple" ? label : `${label} ↓`;
-  button.href = href;
-  if (icon) {
-    const img = document.createElement("img");
-    img.src = `icons/${icon}.svg`;
-    img.alt = "";
-    button.prepend(img);
+  for (const button of buttons) {
+    button.textContent = icon === "apple" ? label : `${label} ↓`;
+    button.href = href;
+    if (icon) {
+      const img = document.createElement("img");
+      img.src = `icons/${icon}.svg`;
+      img.alt = "";
+      button.prepend(img);
+    }
   }
 })();

@@ -101,28 +101,31 @@ pre code::before { content: "$ "; color: var(--dim); }
 .brand img { width: auto; height: clamp(2.6rem, 6vw, 5.75rem); }
 /* Link text sits on the logo's top edge, as the button boxes do. */
 .links { display: flex; align-items: flex-start; justify-content: flex-end; gap: clamp(1rem, 2.2vw, 2rem); line-height: 1; }
-.header-actions { display: flex; gap: 0.75rem; }
+/* Same box as a button, without the border, so menu and button text share a line. */
+.links a:not(.button) { padding: calc(0.5em + 1px) 0; }
+.header-actions { display: flex; gap: 0.6rem; }
 .header-actions .button { white-space: nowrap; }
 .links a:not(.button) { color: var(--dim); text-decoration: none; }
 .links a:not(.button):hover { color: var(--ink); }
 .links a span { color: var(--edge); }
 
+/* Slim buttons, set like the menu text: one line of mono capitals in a hairline box. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
-  min-height: 2.6rem;
-  padding: 0.55rem 1rem;
+  gap: 0.5rem;
+  padding: 0.5em 0.8em;
   border: 1px solid var(--ink);
   background: var(--ground);
   color: var(--ink);
+  line-height: 1;
   text-decoration: none;
 }
 .button:hover { background: var(--ink); color: var(--ground); }
 .button.primary { background: var(--ink); color: var(--ground); }
 .button.primary:hover { background: var(--ground); color: var(--ink); }
-.button img { width: 0.95rem; height: 0.95rem; }
+.button img { width: 1em; height: 1em; }
 .button.primary img, .button:hover img { filter: invert(1); }
 .button.primary:hover img { filter: none; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; }
@@ -138,6 +141,7 @@ pre code::before { content: "$ "; color: var(--dim); }
 /* Hero */
 .hero { padding-block: 0; }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+.hero-copy .actions { margin-top: 2rem; }
 .hero .actions { margin-top: 2.25rem; }
 
 /* Figures: a hairline frame with registration corners and a numbered caption. */
