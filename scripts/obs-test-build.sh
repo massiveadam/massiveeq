@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and installs the OBS packages inside a clean distro container, the
 # way OBS will, then checks the installed files. Run inside the container
-# with the scripts/obs-source.sh output mounted at /obs:
+# with the scripts/obs-source.sh output mounted at /obs. The built package
+# is copied to /obs/dist for publishing.
 #   scripts/obs-test-build.sh rpm|deb
 set -euxo pipefail
 kind=$1
@@ -20,6 +21,7 @@ rpm)
   fi
   rpmbuild -bb --define "_sourcedir /obs" --define "_topdir /tmp/rpm" massiveeq.spec
   rpm_file=$(ls /tmp/rpm/RPMS/*/massiveeq-*.rpm)
+  mkdir -p /obs/dist && cp "$rpm_file" /obs/dist/
   if command -v zypper >/dev/null; then
     zypper -n --no-gpg-checks in "$rpm_file"
   else
@@ -36,7 +38,9 @@ deb)
   tar -xJf /obs/debian.tar.xz
   mk-build-deps --install --remove --tool 'apt-get -y --no-install-recommends' debian/control
   dpkg-buildpackage -b -us -uc
-  apt-get install -y "/tmp/deb/massiveeq_${version}-1_$(dpkg --print-architecture).deb"
+  deb_file="/tmp/deb/massiveeq_${version}-1_$(dpkg --print-architecture).deb"
+  apt-get install -y "$deb_file"
+  mkdir -p /obs/dist && cp "$deb_file" /obs/dist/
   ;;
 *) echo "unknown kind $kind" >&2; exit 2 ;;
 esac

@@ -1,8 +1,9 @@
-name: OBS packages
+name: Linux packages
 
 # Builds the Fedora, openSUSE, Debian and Ubuntu packages in clean distro
-# containers, then publishes the sources to the Open Build Service, which
-# rebuilds them and serves signed, auto-updating repositories.
+# containers, installs and checks each one, then publishes the same files to
+# Cloudsmith, which serves signed, auto-updating repositories. The sources
+# also go to the Open Build Service once it has credentials.
 # Publishing follows the AUR: every push to main that passes CI.
 
 on:
@@ -11,7 +12,7 @@ on:
       - packaging/**
       - scripts/obs-*.sh
       - Cargo.lock
-      - .github/workflows/obs.yml
+      - .github/workflows/linux-packages.yml
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -21,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: obs-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: linux-packages-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -56,12 +57,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Fedora 44, image: 'fedora:44', kind: rpm }
-          - { name: Fedora 43, image: 'fedora:43', kind: rpm }
-          - { name: openSUSE Tumbleweed, image: 'opensuse/tumbleweed', kind: rpm }
-          - { name: openSUSE Leap 16.0, image: 'opensuse/leap:16.0', kind: rpm }
-          - { name: Debian 13, image: 'debian:trixie', kind: deb }
-          - { name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb }
+          - { id: fedora-44, name: Fedora 44, image: 'fedora:44', kind: rpm, cloudsmith: fedora/44 }
+          - { id: fedora-43, name: Fedora 43, image: 'fedora:43', kind: rpm, cloudsmith: fedora/43 }
+          - { id: opensuse-tumbleweed, name: openSUSE Tumbleweed, image: 'opensuse/tumbleweed', kind: rpm, cloudsmith: opensuse/tumbleweed }
+          - { id: opensuse-leap-16.0, name: openSUSE Leap 16.0, image: 'opensuse/leap:16.0', kind: rpm, cloudsmith: opensuse/16.0 }
+          - { id: debian-13, name: Debian 13, image: 'debian:trixie', kind: deb, cloudsmith: debian/trixie }
+          - { id: ubuntu-26.04, name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb, cloudsmith: ubuntu/resolute }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -74,8 +75,49 @@ jobs:
             --mount "type=bind,src=$PWD/obs,dst=/obs" \
             --mount "type=bind,src=$PWD/scripts/obs-test-build.sh,dst=/test.sh,readonly" \
             "${{ matrix.image }}" bash /test.sh "${{ matrix.kind }}"
+      - name: Record the Cloudsmith target
+        run: echo "${{ matrix.kind }} ${{ matrix.cloudsmith }}" | sudo tee obs/dist/TARGET
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.id }}
+          path: obs/dist/
+          retention-days: 7
 
-  publish:
+  cloudsmith:
+    needs: test-build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+      REPO: ${{ vars.CLOUDSMITH_OWNER || 'massiveadam' }}/${{ vars.CLOUDSMITH_REPO || 'massiveeq' }}
+    steps:
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDSMITH_API_KEY" ]; then
+            echo "::notice::CLOUDSMITH_API_KEY is not set; skipping publish."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          pattern: package-*
+          path: packages
+      - name: Publish the tested packages
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          pip install --quiet cloudsmith-cli
+          for dir in packages/package-*; do
+            read -r kind target < "$dir/TARGET"
+            for file in "$dir"/*."$kind"; do
+              # Same version again (a rerun) replaces the earlier upload.
+              cloudsmith push "$kind" "$REPO/$target" "$file" --republish
+            done
+          done
+
+  obs:
     needs: test-build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
