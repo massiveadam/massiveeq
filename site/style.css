@@ -97,7 +97,7 @@ pre code::before { content: "$ "; color: var(--dim); }
   padding-block: 1rem;
 }
 .brand { display: block; }
-.brand img { width: clamp(8.5rem, 14vw, 11.5rem); }
+.brand img { width: clamp(12rem, 26vw, 22rem); }
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem clamp(1rem, 2.5vw, 2.25rem); }
 .links a:not(.button) { color: var(--dim); text-decoration: none; }
 .links a:not(.button):hover { color: var(--ink); }
@@ -222,6 +222,8 @@ dd { margin: 0; }
 
 footer { padding-block: 2.5rem; color: var(--dim); }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 1.5rem; }
+/* The logo set full width as the last thing on the page. */
+.footer-mark { display: block; width: 100%; height: auto; margin-top: clamp(2.5rem, 6vw, 5rem); }
 footer nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; }
 footer a { color: var(--dim); text-decoration: none; }
 footer a:hover { color: var(--ink); }
