@@ -1,0 +1,1 @@
+System-wide parametric playback EQ for Android with Shizuku

@@ -5,6 +5,7 @@
 # the desktop does.
 #
 # Usage: build-deps.sh [target...]
+#        build-deps.sh --fetch-only
 #   targets: aarch64-linux-android x86_64-linux-android host (default: both Android ABIs)
 # Output:  android/native/prefix/<target>/lib/lib{sndfile,samplerate}.a
 #
@@ -41,6 +42,10 @@ fetch "libsndfile-$sndfile_version.tar.xz" \
 fetch "libsamplerate-$samplerate_version.tar.xz" \
   "https://github.com/libsndfile/libsamplerate/releases/download/$samplerate_version/libsamplerate-$samplerate_version.tar.xz" \
   "$samplerate_sha256"
+
+if [[ "${1:-}" == --fetch-only ]]; then
+  exit 0
+fi
 
 build() {
   local target="$1"

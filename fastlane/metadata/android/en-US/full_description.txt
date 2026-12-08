@@ -1,0 +1,10 @@
+MassiveEQ is a free, open-source parametric equalizer for audio playback on Android. Use it to tune headphones and speakers across music, games, and other media apps.
+
+• Drag filters on the response graph. Set frequency, gain, and Q, or adjust the left and right channels separately.
+• Save profiles for different outputs and switch between them when you change devices.
+• Import and edit Equalizer APO filter text, and load your own measurement and target curves.
+• See the active EQ and toggle filters from the notification.
+
+MassiveEQ requires Android 13 or later and a running Shizuku service. Shizuku can run without root. The desktop microphone processing tools are available on Linux.
+
+Local equalization works without an account. Optional profile sync shares profiles between supported devices and can connect to a self-hosted server.

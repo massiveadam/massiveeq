@@ -19,7 +19,7 @@ android {
         minSdk = 33
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0-dev"
+        versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -63,7 +63,7 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     commandLine(
         cargo, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "31",
         "-o", rustJniDir.get().asFile.absolutePath,
-        "build", "--release", "-p", "massiveeq-android",
+        "build", "--release", "--locked", "-p", "massiveeq-android",
     )
     inputs.files(fileTree(repoRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") })
     inputs.file(repoRoot.resolve("Cargo.lock"))

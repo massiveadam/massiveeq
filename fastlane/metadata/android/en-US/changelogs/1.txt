@@ -1,0 +1,1 @@
+First Android preview. Edit playback EQ on the response graph, save per-output profiles, import Equalizer APO profiles, and toggle filters from the notification. Requires Android 13 or later and Shizuku.
