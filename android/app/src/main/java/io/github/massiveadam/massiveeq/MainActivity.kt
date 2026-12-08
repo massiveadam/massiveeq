@@ -61,6 +61,7 @@ import io.github.massiveadam.massiveeq.ui.Glyph
 import io.github.massiveadam.massiveeq.ui.EditorScreen
 import io.github.massiveadam.massiveeq.ui.LibraryScreen
 import io.github.massiveadam.massiveeq.ui.MassiveTheme
+import io.github.massiveadam.massiveeq.ui.MassiveWordmark
 import io.github.massiveadam.massiveeq.ui.OutputsScreen
 import io.github.massiveadam.massiveeq.ui.Palette
 import io.github.massiveadam.massiveeq.ui.Pill
@@ -215,7 +216,7 @@ private fun Drawer(selected: Int, engine: EngineState, setupProblems: Int, onSel
         modifier = Modifier.width(280.dp),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
-            Text("MASSIVEEQ", style = Type.label, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
+            MassiveWordmark(Modifier.padding(start = 12.dp, bottom = 8.dp).height(24.dp))
             Text(
                 engine.profileName ?: "Nothing playing",
                 style = Type.title,

@@ -989,7 +989,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     root.add_css_class("paper");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let brand = crate::accent::brand_menu();
+    let (brand, _) = crate::accent::brand_menu(true);
     header.pack_start(&brand);
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");

@@ -80,17 +80,20 @@ fun EditorScreen(
                 IconButton(Glyph.Menu, "Menu", onClick = it)
                 Spacer(Modifier.width(10.dp))
             }
-            Column(Modifier.weight(1f).clickable { renaming = true }) {
-                Text(state.name.ifEmpty { "—" }, style = Type.title, maxLines = 1)
-                Text(
-                    when {
-                        state.error != null -> state.error!!
-                        !state.saved -> "EDITING"
-                        else -> "SAVED"
-                    },
-                    style = Type.label.copy(color = if (state.error != null) Palette.error else Palette.muted),
-                    maxLines = 1,
-                )
+            Column(Modifier.weight(1f)) {
+                MassiveWordmark(Modifier.height(16.dp))
+                Column(Modifier.fillMaxWidth().clickable { renaming = true }.padding(top = 3.dp)) {
+                    Text(state.name.ifEmpty { "—" }, style = Type.title, maxLines = 1)
+                    Text(
+                        when {
+                            state.error != null -> state.error!!
+                            !state.saved -> "EDITING"
+                            else -> "SAVED"
+                        },
+                        style = Type.label.copy(color = if (state.error != null) Palette.error else Palette.muted),
+                        maxLines = 1,
+                    )
+                }
             }
             Knob(
                 value = state.tone.tiltDbPerOctave,

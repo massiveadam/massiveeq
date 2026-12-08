@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MassiveEQ — System-wide EQ for Linux and Android</title>
-  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Arch Linux and Android.">
+  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux and Android.">
+  <meta name="theme-color" content="#080909">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="home">
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img src="icon.svg" alt="" width="32" height="32">MassiveEQ</a>
+      <a class="brand" href="./"><img src="wordmark.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
         <a href="#get">Download</a>
         <a href="#sync">Sync</a>
@@ -21,24 +22,26 @@
   </header>
 
   <main>
-    <section class="wrap hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <h1 id="hero-title">System-wide<br> parametric EQ</h1>
-        <p>Tune your headphones and speakers across music, games, and video. Free and open source for Linux and Android.</p>
-        <div class="actions">
-          <a class="button primary" href="#linux">Get for Linux</a>
-          <a class="button" href="#android">Try on Android</a>
-        </div>
-      </div>
-
-      <figure class="product">
-        <div class="devices">
-          <img class="desktop" src="editor.png" alt="MassiveEQ on Linux showing measured frequency response, target curves and EQ filters on one graph" width="1600" height="1000" fetchpriority="high">
-          <div class="phone">
-            <img src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410">
+    <section class="hero-field" aria-labelledby="hero-title">
+      <div class="wrap hero">
+        <div class="hero-copy">
+          <h1 id="hero-title">System-wide parametric EQ</h1>
+          <p>Tune your headphones and speakers across music, games, and video. Free and open source for Linux and Android.</p>
+          <div class="actions">
+            <a class="button primary" href="#linux">Get for Linux</a>
+            <a class="button" href="#android">Try on Android</a>
           </div>
         </div>
-      </figure>
+
+        <figure class="product" aria-label="MassiveEQ on Linux and Android">
+          <div class="devices">
+            <img class="desktop" src="editor.png" alt="MassiveEQ on Linux showing measured frequency response, target curves and EQ filters on one graph" width="1600" height="1000" fetchpriority="high">
+            <div class="phone">
+              <img src="android-editor.png" alt="MassiveEQ on Android with a selected filter and controls for frequency, gain and Q" width="1080" height="2410">
+            </div>
+          </div>
+        </figure>
+      </div>
     </section>
 
     <section class="section" id="get" aria-labelledby="get-title">
@@ -93,7 +96,7 @@
         <h2 id="sync-title">Take your profiles with you</h2>
         <div>
           <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
-          <p>Hosted sign-in is pending email setup. You can run the open-source sync server on your own Cloudflare account today.</p>
+          <p>Sign in with an email code or run the open-source sync server on your own Cloudflare account.</p>
           <div class="actions">
             <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide</a>
             <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host</a>

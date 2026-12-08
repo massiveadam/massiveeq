@@ -1,6 +1,8 @@
 package io.github.massiveadam.massiveeq.ui
 
 import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -8,14 +10,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.massiveadam.massiveeq.R
 
 /**
  * The desktop's instrument display (crates/massiveeq/src/theme.rs): a black
@@ -69,6 +74,16 @@ fun BottomSafeSpace() = androidx.compose.foundation.layout.Spacer(
 )
 
 val Sans = FontFamily.Default
+
+@Composable
+fun MassiveWordmark(modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.wordmark),
+        contentDescription = "MassiveEQ",
+        modifier = modifier,
+        alignment = Alignment.CenterStart,
+    )
+}
 
 object Type {
     val label = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Palette.muted)

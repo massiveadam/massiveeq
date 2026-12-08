@@ -290,7 +290,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.add_css_class("instrument-root");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let brand = accent::brand_menu();
+    let (brand, brand_stack) = accent::brand_menu(false);
     header.pack_start(&brand);
     // Primary navigation comes before profile/history controls so it cannot
     // be clipped behind the output selector when the header gets crowded.
@@ -984,9 +984,11 @@ fn build_ui(app: &adw::Application) {
             Some(&gtk::Orientation::Vertical.to_value()),
         );
     }
-    if let Some(wordmark) = brand.child() {
-        compact.add_setter(&wordmark, "label", Some(&"M/EQ".to_value()));
-    }
+    compact.add_setter(
+        &brand_stack,
+        "visible-child-name",
+        Some(&"monogram".to_value()),
+    );
     compact.add_setter(&previous_profile, "visible", Some(&false.to_value()));
     compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
     // Move the output picker before either narrow header can crowd navigation.
@@ -6566,11 +6568,7 @@ fn install_css() {
         }
 
         .brand {
-            font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 16px;
-            font-weight: 600;
-            letter-spacing: -0.3px;
-            margin: 0 14px 0 4px;
+            margin: 0 8px 0 4px;
         }
 
         .brand-menu > button {
@@ -6580,8 +6578,8 @@ fn install_css() {
             padding: 4px 0;
         }
 
-        .brand-menu > button:hover .brand {
-            color: @accent_color;
+        .brand-menu > button:hover {
+            background-color: alpha(@ink, 0.08);
         }
 
         .accent-swatch {
@@ -7469,6 +7467,10 @@ fn install_css() {
 
         .paper button:hover {
             background-color: alpha(@paper_ink, 0.05);
+        }
+
+        .paper .brand-menu > button:hover {
+            background-color: alpha(@paper_ink, 0.08);
         }
 
         .paper button.flat,

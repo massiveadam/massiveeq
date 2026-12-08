@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "crates/massiveeq/assets/wordmark.svg"
       - "packaging/org.massiveeq.MassiveEQ.svg"
       - "docs/screenshots/editor-overview.png"
       - "scripts/distro-compat.py"
@@ -34,6 +35,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r site/. _site/
+          cp crates/massiveeq/assets/wordmark.svg _site/wordmark.svg
           cp packaging/org.massiveeq.MassiveEQ.svg _site/icon.svg
           cp docs/screenshots/editor-overview.png _site/editor.png
           python3 scripts/distro-compat.py render _site

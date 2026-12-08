@@ -1,30 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- MassiveEQ: a hi-fi spectrum meter of square segments in the display's
-       signal colours, blue through green to red, with an even 16 px margin. -->
-  <rect x="8" y="8" width="112" height="112" rx="22" fill="#0b0b0c"/>
-  <rect x="24" y="92" width="12" height="12" fill="#6f82ff"/>
-  <rect x="24" y="75" width="12" height="12" fill="#6f82ff"/>
-  <rect x="24" y="58" width="12" height="12" fill="#6f82ff"/>
-  <rect x="24" y="41" width="12" height="12" fill="#18181b"/>
-  <rect x="24" y="24" width="12" height="12" fill="#18181b"/>
-  <rect x="41" y="92" width="12" height="12" fill="#6f82ff"/>
-  <rect x="41" y="75" width="12" height="12" fill="#6f82ff"/>
-  <rect x="41" y="58" width="12" height="12" fill="#6f82ff"/>
-  <rect x="41" y="41" width="12" height="12" fill="#6f82ff"/>
-  <rect x="41" y="24" width="12" height="12" fill="#18181b"/>
-  <rect x="58" y="92" width="12" height="12" fill="#35e08f"/>
-  <rect x="58" y="75" width="12" height="12" fill="#35e08f"/>
-  <rect x="58" y="58" width="12" height="12" fill="#35e08f"/>
-  <rect x="58" y="41" width="12" height="12" fill="#35e08f"/>
-  <rect x="58" y="24" width="12" height="12" fill="#35e08f"/>
-  <rect x="75" y="92" width="12" height="12" fill="#35e08f"/>
-  <rect x="75" y="75" width="12" height="12" fill="#35e08f"/>
-  <rect x="75" y="58" width="12" height="12" fill="#35e08f"/>
-  <rect x="75" y="41" width="12" height="12" fill="#18181b"/>
-  <rect x="75" y="24" width="12" height="12" fill="#18181b"/>
-  <rect x="92" y="92" width="12" height="12" fill="#ff4f5e"/>
-  <rect x="92" y="75" width="12" height="12" fill="#ff4f5e"/>
-  <rect x="92" y="58" width="12" height="12" fill="#18181b"/>
-  <rect x="92" y="41" width="12" height="12" fill="#18181b"/>
-  <rect x="92" y="24" width="12" height="12" fill="#18181b"/>
+  <defs>
+    <radialGradient id="face">
+      <stop stop-color="#444242"/>
+      <stop offset=".54" stop-color="#161515"/>
+      <stop offset="1" stop-color="#000"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="29" fill="url(#face)"/>
+  <path fill="#FCFBF7" d="M41.119 22H48.746V34.6773H55.0331V53.8479H61.4233V79.3055H66.6798V53.8479H73.0699V34.6773H79.4601V22H86.881V106H79.4601V54.8785H74.2037V80.4393H67.8135V99.5067H60.2896V80.4393H54.0025V54.8785H48.746V106H41.119Z"/>
 </svg>

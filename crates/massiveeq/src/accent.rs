@@ -250,12 +250,46 @@ fn choose(choice: String) {
     refresh();
 }
 
-/// The MASSIVE/EQ wordmark as a menu button that holds the accent choice.
-pub fn brand_menu() -> gtk::MenuButton {
-    let label = gtk::Label::new(Some("MASSIVE/EQ"));
-    label.add_css_class("brand");
+fn brand_image(svg: &str, paper: bool, fallback: &str) -> gtk::Widget {
+    let svg = if paper {
+        svg.replace("#FCFBF7", "#161B18").into_bytes()
+    } else {
+        svg.as_bytes().to_vec()
+    };
+    let stream = gtk::gio::MemoryInputStream::from_bytes(&gtk::glib::Bytes::from_owned(svg));
+    match gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+        &stream,
+        -1,
+        22,
+        true,
+        gtk::gio::Cancellable::NONE,
+    ) {
+        Ok(pixbuf) => {
+            let picture = gtk::Picture::for_paintable(&gtk::gdk::Texture::for_pixbuf(&pixbuf));
+            picture.set_can_shrink(false);
+            picture.set_halign(gtk::Align::Center);
+            picture.set_valign(gtk::Align::Center);
+            picture.upcast()
+        }
+        Err(_) => gtk::Label::new(Some(fallback)).upcast(),
+    }
+}
+
+/// The MASSIVE wordmark also opens the appearance menu.
+pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
+    let brand = gtk::Stack::new();
+    brand.set_hhomogeneous(false);
+    brand.add_css_class("brand");
+    brand.add_named(
+        &brand_image(include_str!("../assets/wordmark.svg"), paper, "MASSIVE"),
+        Some("wordmark"),
+    );
+    brand.add_named(
+        &brand_image(include_str!("../assets/monogram.svg"), paper, "M"),
+        Some("monogram"),
+    );
     let menu = gtk::MenuButton::new();
-    menu.set_child(Some(&label));
+    menu.set_child(Some(&brand));
     menu.add_css_class("brand-menu");
     menu.set_valign(gtk::Align::Center);
     menu.set_tooltip_text(Some("Appearance"));
@@ -414,7 +448,7 @@ pub fn brand_menu() -> gtk::MenuButton {
             );
         }
     });
-    menu
+    (menu, brand)
 }
 
 #[cfg(test)]
