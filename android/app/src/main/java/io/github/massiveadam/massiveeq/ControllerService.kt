@@ -69,6 +69,7 @@ class ControllerService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFF35E08F.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)
