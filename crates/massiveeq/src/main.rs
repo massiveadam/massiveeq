@@ -913,10 +913,10 @@ fn build_ui(app: &adw::Application) {
     plot_foot.append(&plot_controls);
     // Footer, as on a plugin: the bands, then the macro knobs and the
     // secondary editors.
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 24);
     footer.add_css_class("footer");
     footer.append(&chips_scroll);
-    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 20);
     footer_end.set_valign(gtk::Align::Start);
     let macro_knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     footer_end.append(&macro_knobs);
@@ -6694,7 +6694,9 @@ fn install_css() {
             background-color: @ground;
             border-bottom: 1px solid @rule;
             box-shadow: none;
-            min-height: 52px;
+            min-height: 60px;
+            padding-top: 6px;
+            padding-bottom: 6px;
         }
 
         .workspace-switcher {
@@ -6723,14 +6725,14 @@ fn install_css() {
         }
 
         .brand {
-            margin: 0 8px 0 4px;
+            margin: 0 12px 0 10px;
         }
 
         .brand-menu > button {
             background: none;
             box-shadow: none;
             min-height: 0;
-            padding: 4px 0;
+            padding: 6px 4px;
         }
 
         .brand-menu > button:hover {
@@ -7074,7 +7076,7 @@ fn install_css() {
         .footer {
             background-color: @ground;
             border-top: 1px solid @rule;
-            padding: 10px 14px;
+            padding: 16px 22px 18px;
         }
 
         /* The playback controls float over the plot: they get the ground
