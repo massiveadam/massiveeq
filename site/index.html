@@ -12,7 +12,7 @@
 <body class="home">
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3614" height="975"></a>
+      <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
         <a href="#features"><span>01</span> Features</a>
         <a href="#specs"><span>02</span> Specs</a>
@@ -27,14 +27,16 @@
 
   <main>
     <section class="wrap hero" aria-labelledby="hero-title">
-      <h1 id="hero-title">One EQ for every app you listen with.</h1>
-      <p class="lede">Tune headphones and speakers across music, games and video, on Linux and Android. Each output keeps its own profile.</p>
       <figure class="shot">
         <div class="frame">
           <img src="editor.png" alt="MassiveEQ on Linux: a headphone measurement, target range and EQ curve on one graph, with the selected filter's frequency, gain and Q controls" width="1600" height="1000" fetchpriority="high">
         </div>
         <figcaption><span class="label">Fig. 01 — Editor</span><span class="label">Linux · GTK</span></figcaption>
       </figure>
+      <div class="hero-copy">
+        <h1 id="hero-title">One EQ for every app you listen with.</h1>
+        <p class="lede">Tune headphones and speakers across music, games and video, on Linux and Android. Each output keeps its own profile.</p>
+      </div>
     </section>
 
     <section class="section" id="features" aria-labelledby="features-title">
@@ -43,42 +45,50 @@
         <h2 id="features-title">The graph is the editor.</h2>
         <p class="lede">Double-click to add a band. Drag it for frequency and gain, scroll for Q. Everything else sits one click away from the graph.</p>
         <div class="gallery">
-          <figure class="wide">
-            <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 02 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear at the held frequency.</p></figcaption>
-          </figure>
-          <figure class="phone">
-            <div class="frame"><img src="shots/android-editor.png" alt="MassiveEQ on Android with a selected filter and its frequency, gain and Q dials" width="1080" height="1400" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 03 — Editor <span class="tag">Android</span></span><p>The same graph on your phone. Drag a handle, pinch for Q.</p></figcaption>
-          </figure>
-          <figure class="phone">
-            <div class="frame"><img src="shots/android-library.png" alt="The Android profile library" width="1080" height="1400" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 04 — Library <span class="tag">Android</span></span><p>Profiles per output, with import and paste from Equalizer APO text.</p></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 05 — Level-matched A/B</span><p>Compare an edit with the starting sound, or switch between up to nine profiles.</p></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame"><img src="shots/preference-bounds.png" alt="A corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 06 — Measurements and targets</span><p>Load your own measurements and a target or range, and see the predicted result.</p></figcaption>
-          </figure>
-          <figure class="phone">
-            <div class="frame"><img src="shots/android-drawer.png" alt="The Android side drawer with Equalizer, Library, Outputs and Settings" width="1080" height="1400" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 07 — Drawer <span class="tag">Android</span></span><p>Equalizer, library, outputs and settings, one swipe away.</p></figcaption>
-          </figure>
-          <figure class="third">
-            <div class="frame"><img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 08 — Convolution</span><p>Load an impulse response and EQ on top of it, per ear.</p></figcaption>
-          </figure>
-          <figure class="third">
-            <div class="frame"><img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 09 — Equalizer APO text</span><p>Graph and text edit the same profile.</p></figcaption>
-          </figure>
-          <figure class="third">
-            <div class="frame"><img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 10 — Microphone input</span><p>EQ, noise suppression, a gate and a compressor for your mic.</p></figcaption>
-          </figure>
+          <div class="pair">
+            <figure class="wide">
+              <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 02 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear at the held frequency.</p></figcaption>
+            </figure>
+            <figure class="phone">
+              <div class="frame"><img src="shots/android-editor.png" alt="MassiveEQ on Android with a selected filter and its frequency, gain and Q dials" width="1080" height="2270" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 03 — Editor <span class="tag">Android</span></span><p>The same graph on your phone. Drag a handle, pinch for Q.</p></figcaption>
+            </figure>
+          </div>
+          <div class="pair flip">
+            <figure class="phone">
+              <div class="frame"><img src="shots/android-library.png" alt="The Android profile library" width="1080" height="2270" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 04 — Library <span class="tag">Android</span></span><p>Profiles per output, with import and paste from Equalizer APO text.</p></figcaption>
+            </figure>
+            <figure class="wide">
+              <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 05 — Level-matched A/B</span><p>Compare an edit with the starting sound, or switch between up to nine profiles.</p></figcaption>
+            </figure>
+          </div>
+          <div class="pair">
+            <figure class="wide">
+              <div class="frame"><img src="shots/preference-bounds.png" alt="A corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 06 — Measurements and targets</span><p>Load your own measurements and a target or range, and see the predicted result.</p></figcaption>
+            </figure>
+            <figure class="phone">
+              <div class="frame"><img src="shots/android-drawer.png" alt="The Android side drawer with Equalizer, Library, Outputs and Settings" width="1080" height="2270" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 07 — Drawer <span class="tag">Android</span></span><p>Equalizer, library, outputs and settings, one swipe away.</p></figcaption>
+            </figure>
+          </div>
+          <div class="trio">
+            <figure class="third">
+              <div class="frame"><img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 08 — Convolution</span><p>Load an impulse response and EQ on top of it, per ear.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 09 — Equalizer APO text</span><p>Graph and text edit the same profile.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 10 — Microphone input</span><p>EQ, noise suppression, a gate and a compressor for your mic.</p></figcaption>
+            </figure>
+          </div>
         </div>
       </div>
     </section>
@@ -180,7 +190,7 @@
         <a href="https://github.com/massiveadam/massiveeq/blob/main/CHANGELOG.md">Changelog</a>
         <a href="privacy.html">Privacy</a>
       </nav>
-      <img class="footer-mark" src="logo.svg" alt="" width="3614" height="975" loading="lazy">
+      <img class="footer-mark" src="logo.svg" alt="" width="3174" height="815" loading="lazy">
     </div>
   </footer>
   <script src="download.js"></script>

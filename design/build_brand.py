@@ -64,7 +64,10 @@ for color, suffix in ((INK, ""), (PAPER, "-light")):
     body = (f'<path fill="{color}" transform="translate(0 {lift})" d="{word_d}"/>'
             f'<path fill="{color}" d="{eq}"/>')
     svg(f"lockup-massive-eq{suffix}.svg", ex - 0.42 * 28 + 0.42 * 40, 815 + lift, body, "MassiveEQ")
-(ROOT / "site" / "logo.svg").write_text((OUT / "lockup-massive-eq-light.svg").read_text())
+# The site logo is the MASSIVE wordmark alone, in the display white.
+(ROOT / "site" / "logo.svg").write_text(
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {word_w:g} 815" role="img">'
+    f'<title>MassiveEQ</title><path fill="{PAPER}" d="{word_d}"/></svg>\n')
 
 # The meter tile: "eq" over a 3x5 segment meter, two segments unlit.
 cells = []

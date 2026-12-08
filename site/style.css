@@ -132,7 +132,8 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: clamp(3rem, 8vw, 6.5rem) 0; }
+.hero { padding-block: clamp(1rem, 3vw, 2rem) 0; }
+.hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
 .hero .actions { margin-top: 2.25rem; }
 
 /* Figures: a hairline frame with registration corners and a numbered caption. */
@@ -153,7 +154,7 @@ figure { margin: 0; }
 .frame::before { top: -1px; left: -1px; border-top-width: 1px; border-left-width: 1px; }
 .frame::after { right: -1px; bottom: -1px; border-right-width: 1px; border-bottom-width: 1px; }
 figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
-.shot { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+.shot { margin-top: 0; }
 
 /* Specification sheet */
 .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 3rem; margin-bottom: 0; }
@@ -163,10 +164,13 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 dt { color: var(--dim); }
 dd { margin: 0; }
 
-/* Feature index: desktop shots span two columns, phone shots one, so each row lines up. */
-.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(2rem, 4vw, 3.5rem) clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
-.gallery .wide { grid-column: span 2; }
-.gallery .phone img { aspect-ratio: 4 / 5; object-fit: cover; object-position: top; }
+/* Feature index. Each pair is a desktop shot (16:10) beside a full phone
+   screen (1080 x 2270): the phone column is 0.319 of the desktop's, which,
+   with the frames' padding, makes both frames the same height. */
+.gallery { display: grid; gap: clamp(3rem, 6vw, 5rem); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.319fr); gap: clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
+.pair.flip { grid-template-columns: minmax(0, 0.319fr) minmax(0, 1fr); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.25rem, 2.5vw, 2rem); align-items: start; }
 .tag { margin-left: 0.5rem; padding: 0.1rem 0.35rem; border: 1px solid var(--edge); color: var(--dim); }
 .gallery figcaption { display: block; margin-top: 1rem; }
 .gallery figcaption .label { display: block; margin-bottom: 0.4rem; color: var(--ink); }
@@ -231,8 +235,8 @@ footer a:hover { color: var(--ink); }
 @media (max-width: 900px) {
   :root { --cell: 160px; }
   .platforms, .split, .specs { grid-template-columns: 1fr; }
-  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gallery .wide { grid-column: 1 / -1; }
+  .trio, .pair, .pair.flip { grid-template-columns: 1fr; }
+  .pair .phone { width: min(16rem, 70%); }
   .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
   .support .actions { justify-content: flex-start; }

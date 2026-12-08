@@ -7,7 +7,8 @@ A black instrument display, white lettering, and three signal colours: blue, red
 | Wordmark (MASSIVE) | `crates/massiveeq/assets/wordmark.svg` |
 | Monogram (M) | `crates/massiveeq/assets/monogram.svg` |
 | App icon | `packaging/org.massiveeq.MassiveEQ.svg` |
-| MASSIVE<sup>EQ</sup> (site and README logo), M_EQ and M<sup>EQ</sup> lockups, dark and light | `brand/lockup-*.svg` |
+| Site logo (the wordmark in display white) | `site/logo.svg` |
+| MASSIVE<sup>EQ</sup>, M_EQ and M<sup>EQ</sup> lockups, dark and light | `brand/lockup-*.svg` |
 | Meter tile | `brand/tile-eq.svg` |
 
 Lettering is DotGothic16 and appears only in the marks, which are drawn as paths. Text is Inter in light and regular weights; labels, figures and numbers are JetBrains Mono in small capitals. The site stays black and white; the signal colours belong to the app. All three are under the SIL Open Font License (`fonts/`). To rebuild the lockups and the site's web-font subsets:
