@@ -50,7 +50,58 @@ pub fn attach(
             }
         });
     }
-    // Sit just below or above the node, the same way every time.
+    // Dragging the panel's background moves it, and it stays where it was
+    // put until another band is picked. Knobs and buttons claim their own
+    // presses, so only empty parts of the panel start a move.
+    let pinned = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
+    // The band being moved, and where in the panel the pointer took hold.
+    let grab = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
+    let drag = gtk::GestureDrag::new();
+    drag.connect_drag_begin({
+        let placed = placed.clone();
+        let grab = grab.clone();
+        let panel = panel.clone();
+        move |_, x, y| {
+            grab.set(placed.get().map(|(index, _)| (index, (x, y))));
+            panel.set_cursor_from_name(Some("grabbing"));
+        }
+    });
+    drag.connect_drag_update({
+        let grab = grab.clone();
+        let pinned = pinned.clone();
+        let overlay = overlay.clone();
+        let panel = panel.clone();
+        move |gesture, _, _| {
+            // Measured against the overlay, which stays put while the panel
+            // moves under the pointer.
+            let Some((index, (grab_x, grab_y))) = grab.get() else {
+                return;
+            };
+            let Some((x, y)) = gesture.point(None) else {
+                return;
+            };
+            let Some(point) =
+                panel.compute_point(&overlay, &gtk::graphene::Point::new(x as f32, y as f32))
+            else {
+                return;
+            };
+            pinned.set(Some((
+                index,
+                (f64::from(point.x()) - grab_x, f64::from(point.y()) - grab_y),
+            )));
+            overlay.queue_allocate();
+        }
+    });
+    drag.connect_drag_end({
+        let panel = panel.clone();
+        let grab = grab.clone();
+        move |_, _, _| {
+            grab.set(None);
+            panel.set_cursor(None::<&gtk::gdk::Cursor>);
+        }
+    });
+    panel.add_controller(drag);
+    // Otherwise sit just below or above the node, the same way every time.
     let side = Rc::new(Cell::new(PanelSide::Below));
     overlay.connect_get_child_position({
         let graph = graph.clone();
@@ -61,17 +112,6 @@ pub fn attach(
             }
             let anchor = anchor()?;
             let index = anchor.index;
-            if (hovered.get()
-                || dragging.get()
-                || panel
-                    .root()
-                    .and_then(|root| root.focus())
-                    .is_some_and(|focus| focus.is::<gtk::Text>() && focus.is_ancestor(&panel)))
-                && let Some((placed_index, rectangle)) = placed.get()
-                && placed_index == index
-            {
-                return Some(rectangle);
-            }
             let (frequency, gain_db) = (anchor.frequency, anchor.gain_db);
             let (width, height) = (graph.width() as f64, graph.height() as f64);
             let node = graph::filter_point_position(frequency, gain_db, width, height);
@@ -84,6 +124,39 @@ pub fn attach(
             let (_, panel_height, _, _) =
                 panel.measure(gtk::Orientation::Vertical, panel_width as i32);
             let size = (panel_width, panel_height as f64);
+            // A panel moved for one band goes back to automatic placement
+            // once another band is picked.
+            if pinned
+                .get()
+                .is_some_and(|(pinned_index, _)| pinned_index != index)
+            {
+                pinned.set(None);
+            }
+            if let Some((pinned_index, (left, top))) = pinned.get()
+                && pinned_index == index
+            {
+                let left = left.clamp(8.0, (width - panel_width - 8.0).max(8.0));
+                let top = top.clamp(8.0, (floor - size.1 - 8.0).max(8.0));
+                let rectangle = gtk::gdk::Rectangle::new(
+                    left as i32,
+                    top as i32,
+                    panel_width as i32,
+                    panel_height,
+                );
+                placed.set(Some((index, rectangle)));
+                return Some(rectangle);
+            }
+            if (hovered.get()
+                || dragging.get()
+                || panel
+                    .root()
+                    .and_then(|root| root.focus())
+                    .is_some_and(|focus| focus.is::<gtk::Text>() && focus.is_ancestor(&panel)))
+                && let Some((placed_index, rectangle)) = placed.get()
+                && placed_index == index
+            {
+                return Some(rectangle);
+            }
             let previous = (placed
                 .get()
                 .is_some_and(|(placed_index, _)| placed_index == index))
