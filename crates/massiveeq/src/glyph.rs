@@ -80,6 +80,79 @@ pub fn set_kind(area: &gtk::DrawingArea, kind: FilterKind) {
     area.queue_draw();
 }
 
+/// The editor's view switch, drawn as the Android app draws it: a page of
+/// text to open the text editor, or the response curve to go back.
+pub fn draw_view(cr: &cairo::Context, text: bool, width: f64, height: f64) {
+    let (w, h) = (width, height);
+    cr.set_line_width(1.5);
+    cr.set_line_cap(cairo::LineCap::Round);
+    cr.set_line_join(cairo::LineJoin::Round);
+    if text {
+        // A page, so it never reads as a ☰ menu.
+        let (x, y, pw, ph, r) = (w * 0.16, 0.75, w * 0.68, h - 1.5, w * 0.1);
+        cr.new_sub_path();
+        cr.arc(x + pw - r, y + r, r, -PI / 2.0, 0.0);
+        cr.arc(x + pw - r, y + ph - r, r, 0.0, PI / 2.0);
+        cr.arc(x + r, y + ph - r, r, PI / 2.0, PI);
+        cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+        cr.close_path();
+        let _ = cr.stroke();
+        for (line, end) in [(0.3, 0.66), (0.5, 0.62), (0.7, 0.5)] {
+            cr.move_to(w * 0.34, h * line);
+            cr.line_to(w * end, h * line);
+        }
+        let _ = cr.stroke();
+    } else {
+        cr.move_to(0.75, h * 0.65);
+        cr.curve_to(w * 0.25, h * 0.65, w * 0.3, h * 0.15, w * 0.5, h * 0.15);
+        cr.curve_to(w * 0.7, h * 0.15, w * 0.75, h * 0.85, w - 0.75, h * 0.85);
+        let _ = cr.stroke();
+    }
+}
+
+/// A toggle that switches the editor between graph and text, showing what
+/// it switches to.
+pub fn view_toggle() -> gtk::ToggleButton {
+    let button = gtk::ToggleButton::new();
+    let area = gtk::DrawingArea::builder()
+        .content_width(16)
+        .content_height(16)
+        .valign(gtk::Align::Center)
+        .halign(gtk::Align::Center)
+        .build();
+    area.set_draw_func({
+        let button = button.downgrade();
+        move |area, cr, width, height| {
+            let color = area.color();
+            cr.set_source_rgba(
+                color.red() as f64,
+                color.green() as f64,
+                color.blue() as f64,
+                color.alpha() as f64,
+            );
+            let text_showing = button.upgrade().is_some_and(|button| button.is_active());
+            draw_view(cr, !text_showing, width as f64, height as f64);
+        }
+    });
+    button.set_child(Some(&area));
+    button.connect_toggled(move |button| {
+        area.queue_draw();
+        let (tip, name) = if button.is_active() {
+            ("Back to the graph (Ctrl+E)", "Show graph")
+        } else {
+            (
+                "Edit the profile as Equalizer APO text (Ctrl+E)",
+                "Edit as text",
+            )
+        };
+        button.set_tooltip_text(Some(tip));
+        button.update_property(&[gtk::accessible::Property::Label(name)]);
+    });
+    button.set_tooltip_text(Some("Edit the profile as Equalizer APO text (Ctrl+E)"));
+    button.update_property(&[gtk::accessible::Property::Label("Edit as text")]);
+    button
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

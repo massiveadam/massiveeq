@@ -59,6 +59,16 @@ mod imp {
             // the graph's arrow keys keep editing the selected band.
             knob.set_focusable(true);
             knob.set_focus_on_click(false);
+            // Knobs drag up and down; say so, and lift the body on hover.
+            knob.set_cursor_from_name(Some("ns-resize"));
+            knob.connect_state_flags_changed(|knob, previous| {
+                let now = knob.state_flags();
+                if now.contains(gtk::StateFlags::PRELIGHT)
+                    != previous.contains(gtk::StateFlags::PRELIGHT)
+                {
+                    knob.queue_draw();
+                }
+            });
 
             let drag = gtk::GestureDrag::new();
             drag.connect_drag_begin({
@@ -69,6 +79,7 @@ mod imp {
                         imp.drag_start.set(knob.fraction());
                         imp.drag_origin.set(window_y(gesture));
                         knob.notify_dragging(true);
+                        knob.queue_draw();
                     }
                 }
             });
@@ -103,6 +114,7 @@ mod imp {
                     if let Some(knob) = knob.upgrade() {
                         knob.imp().drag_origin.set(None);
                         knob.notify_dragging(false);
+                        knob.queue_draw();
                     }
                 }
             });
@@ -402,11 +414,17 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     // Body and pointer
     cr.new_sub_path();
     cr.set_line_width(1.0);
-    theme::source(
-        cr,
-        theme::palette().ink,
-        if knob.has_focus() { 0.7 } else { 0.22 },
-    );
+    // Rest, hover, keyboard focus and drag each read differently.
+    let body = if knob.is_dragging() {
+        0.75
+    } else if knob.has_focus() {
+        0.6
+    } else if !disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+        0.4
+    } else {
+        0.22
+    };
+    theme::source(cr, theme::palette().ink, body);
     cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
     let _ = cr.stroke();
     cr.set_line_width(1.6);
