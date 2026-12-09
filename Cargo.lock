@@ -1276,6 +1276,7 @@ name = "massiveeq"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "async-channel",
  "gtk4",
  "libadwaita",
  "massiveeq-core",

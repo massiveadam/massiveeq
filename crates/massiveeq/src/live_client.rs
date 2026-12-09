@@ -87,6 +87,9 @@ pub struct LiveClient {
     queue: Arc<(Mutex<Queue>, Condvar)>,
     tone: Arc<(Mutex<ToneQueue>, Condvar)>,
     results: mpsc::Receiver<Completion>,
+    /// Signals the main loop that completions are waiting, so it can sleep
+    /// instead of polling for them.
+    ready: async_channel::Receiver<()>,
     poll: Arc<Mutex<Option<Result<Poll, String>>>>,
     stopped: Arc<AtomicBool>,
 }
@@ -95,6 +98,7 @@ impl LiveClient {
     pub fn new(client: Client) -> Self {
         let queue = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
         let (tx, results) = mpsc::channel();
+        let (notify, ready) = async_channel::bounded(1);
         let poll = Arc::new(Mutex::new(None));
         let stopped = Arc::new(AtomicBool::new(false));
         let polling = poll.clone();
@@ -118,6 +122,7 @@ impl LiveClient {
         let tone_work = tone.clone();
         let tone_client = client.clone();
         let tone_errors = tx.clone();
+        let tone_notify = notify.clone();
         std::thread::spawn(move || {
             loop {
                 let (lock, ready) = &*tone_work;
@@ -145,6 +150,7 @@ impl LiveClient {
                 {
                     break;
                 }
+                let _ = tone_notify.try_send(());
                 if stopped {
                     break;
                 }
@@ -221,12 +227,14 @@ impl LiveClient {
                 {
                     break;
                 }
+                let _ = notify.try_send(());
             }
         });
         Self {
             queue,
             tone,
             results,
+            ready,
             poll,
             stopped,
         }
@@ -289,6 +297,11 @@ impl LiveClient {
 
     pub fn take_poll(&self) -> Option<Result<Poll, String>> {
         self.poll.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// Yields whenever completions may be waiting; ends once the workers stop.
+    pub fn ready(&self) -> async_channel::Receiver<()> {
+        self.ready.clone()
     }
 
     pub fn completions(&self) -> Vec<Completion> {

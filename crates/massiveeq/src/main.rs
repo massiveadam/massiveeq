@@ -34,6 +34,9 @@ use client::Client;
 struct Model {
     tasks: editor_tasks::EditorTasks,
     client: Client,
+    /// The service status from the latest background poll. Reading it here
+    /// keeps D-Bus round trips off the UI thread.
+    service_status: RefCell<serde_json::Value>,
     profiles: RefCell<Vec<ProfileInfo>>,
     devices: RefCell<Vec<DeviceInfo>>,
     comparisons: RefCell<HashMap<String, ComparisonSet>>,
@@ -267,6 +270,7 @@ fn build_ui(app: &adw::Application) {
         hear_reference: Cell::new(false),
         tone_hold: Cell::new(None),
         live_worker: live_client::LiveClient::new(client.clone()),
+        service_status: RefCell::new(engine_status.clone()),
         live_revision: Cell::new(0),
         pending_live: RefCell::new(None),
         graph_dragging: Cell::new(false),
@@ -714,7 +718,7 @@ fn build_ui(app: &adw::Application) {
     ));
     let trim = output.knob.clone();
     let (tone_page, tone_ui) = build_tone_page();
-    let (graph_listen, graph_tone) = build_graph_tone(&tone_ui, &model.tasks);
+    let (graph_listen, graph_tone) = build_graph_tone(&tone_ui);
     let listen_play = graph_tone.play.clone();
     *model.graph_tone.borrow_mut() = Some(graph_tone);
 
@@ -1053,50 +1057,53 @@ fn build_ui(app: &adw::Application) {
     macro_knobs.append(&listening_controls.bass.root);
     macro_knobs.append(&listening_controls.tilt.root);
     macro_knobs.append(&output.root);
-    let completion_timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), {
+    // Woken by the worker as each preview or save finishes; idle otherwise.
+    // The loop ends when the worker shuts down with the window.
+    gtk::glib::spawn_future_local({
         let model = model.clone();
         let graph = graph.clone();
         let analysis_label = analysis_label.clone();
         let status = status.clone();
-        move || {
-            for result in model.live_worker.completions() {
-                if result.id.is_empty() {
-                    if let Some(listener) = model.graph_tone.borrow().as_ref() {
-                        listener.tone.play.set_active(false);
+        let ready = model.live_worker.ready();
+        async move {
+            while ready.recv().await.is_ok() {
+                for result in model.live_worker.completions() {
+                    if result.id.is_empty() {
+                        if let Some(listener) = model.graph_tone.borrow().as_ref() {
+                            listener.tone.play.set_active(false);
+                        }
+                        if let Some(error) = result.error {
+                            status.set_text(&error);
+                        }
+                        continue;
                     }
-                    if let Some(error) = result.error {
-                        status.set_text(&error);
-                    }
-                    continue;
-                }
-                let current = model.current_id.borrow().as_deref() == Some(&result.id)
-                    && result.revision == model.live_revision.get();
-                if current {
-                    if result.saved.is_some() {
-                        model.unsaved.set(false);
-                    }
-                    if result.saved.is_some() && model.bank_names_dirty.replace(false) {
-                        resort_profiles(&model);
-                    }
-                    if let Some(error) = result.error {
-                        status.set_text(&error);
-                    } else if result.saved.is_some() {
-                        status.set_text(if model.tone_hold.get().is_some() {
-                            "Saved and applied · level held for the tone"
-                        } else {
-                            "Saved and applied · comparison level matched"
-                        });
-                    }
-                    if let Some(analysis) = result.analysis {
-                        store_service_analysis(&model, analysis, &analysis_label);
-                        graph.queue_draw();
+                    let current = model.current_id.borrow().as_deref() == Some(&result.id)
+                        && result.revision == model.live_revision.get();
+                    if current {
+                        if result.saved.is_some() {
+                            model.unsaved.set(false);
+                        }
+                        if result.saved.is_some() && model.bank_names_dirty.replace(false) {
+                            resort_profiles(&model);
+                        }
+                        if let Some(error) = result.error {
+                            status.set_text(&error);
+                        } else if result.saved.is_some() {
+                            status.set_text(if model.tone_hold.get().is_some() {
+                                "Saved and applied · level held for the tone"
+                            } else {
+                                "Saved and applied · comparison level matched"
+                            });
+                        }
+                        if let Some(analysis) = result.analysis {
+                            store_service_analysis(&model, analysis, &analysis_label);
+                            graph.queue_draw();
+                        }
                     }
                 }
             }
-            gtk::glib::ControlFlow::Continue
         }
     });
-    model.tasks.track(completion_timer);
     let preview_timer = gtk::glib::timeout_add_seconds_local(2, {
         let model = model.clone();
         move || {
@@ -1276,6 +1283,7 @@ fn build_ui(app: &adw::Application) {
         let profile_list = profile_list.clone();
         let volume_ui = volume_ui.clone();
         let sync_generation = Cell::new(None::<u64>);
+        let comparison_inputs = RefCell::new(None);
         move || {
             let Some(poll) = model.live_worker.take_poll() else {
                 return gtk::glib::ControlFlow::Continue;
@@ -1290,6 +1298,7 @@ fn build_ui(app: &adw::Application) {
                     return gtk::glib::ControlFlow::Continue;
                 }
             };
+            *model.service_status.borrow_mut() = poll.status.clone();
             {
                 let devices = poll.devices;
                 if let Some(index) = device_focus_target(&model.devices.borrow(), &devices) {
@@ -1337,8 +1346,24 @@ fn build_ui(app: &adw::Application) {
                 // The candidate rows are an unsaved draft while this popover
                 // is open. Rebuilding them on the health poll loses clicks
                 // and can destroy the widget currently handling input.
-                if !comparison_ui.menu.is_active() {
+                // Most polls change nothing, and rebuilding the rows then
+                // would only burn CPU.
+                let inputs = (
+                    drop.selected(),
+                    model.devices.borrow().clone(),
+                    model.comparisons.borrow().clone(),
+                    model
+                        .profiles
+                        .borrow()
+                        .iter()
+                        .map(|profile| (profile.id.clone(), profile.name.clone()))
+                        .collect::<Vec<_>>(),
+                );
+                if !comparison_ui.menu.is_active()
+                    && comparison_inputs.borrow().as_ref() != Some(&inputs)
+                {
                     refresh_comparison_ui(&model, &drop, &comparison_ui);
+                    *comparison_inputs.borrow_mut() = Some(inputs);
                 }
             }
             let service_status = poll.status;
@@ -1374,8 +1399,14 @@ fn build_ui(app: &adw::Application) {
                 .and_then(serde_json::Value::as_bool)
             {
                 let engine_changed = model.engine_off.replace(engine_off) != engine_off;
-                engine_readout.set_markup(&header_markup(&service_status, &model));
-                engine_readout.set_tooltip_text(Some(&engine_tooltip_for(&service_status, &model)));
+                let markup = header_markup(&service_status, &model);
+                if engine_readout.label() != markup {
+                    engine_readout.set_markup(&markup);
+                }
+                let tooltip = engine_tooltip_for(&service_status, &model);
+                if engine_readout.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+                    engine_readout.set_tooltip_text(Some(&tooltip));
+                }
                 update_compact_output_latency(&compact_latency, &service_status, &model);
                 engine.set_sensitive(true);
                 model.syncing_engine.set(true);
@@ -4049,10 +4080,7 @@ fn sweep_position(start: f64, elapsed_seconds: f64, full_seconds: f64) -> f64 {
     (start + elapsed_seconds.max(0.0) / full_seconds.max(1.0)).clamp(0.0, 1.0)
 }
 
-fn build_graph_tone(
-    tone: &Rc<ToneUi>,
-    tasks: &editor_tasks::EditorTasks,
-) -> (adw::WrapBox, GraphToneUi) {
+fn build_graph_tone(tone: &Rc<ToneUi>) -> (adw::WrapBox, GraphToneUi) {
     let row = adw::WrapBox::builder()
         .child_spacing(8)
         .line_spacing(8)
@@ -4150,10 +4178,13 @@ fn build_graph_tone(
         });
     }
     let clock = Rc::new(RefCell::new(None::<(std::time::Instant, f64)>));
+    // The sweep advances on the frame clock, only while it runs.
+    let ticking = Rc::new(RefCell::new(None::<gtk::TickCallbackId>));
     sweep.connect_toggled({
         let tone = tone.clone();
         let clock = clock.clone();
         let speed = speed.clone();
+        let ticking = ticking.clone();
         move |button| {
             if button.is_active() {
                 tone.signal.buttons[0].set_active(true);
@@ -4164,9 +4195,34 @@ fn build_graph_tone(
                 *clock.borrow_mut() = Some((std::time::Instant::now(), start));
                 start_sweep(&tone, start, speed_seconds(&speed));
                 tone.play.set_active(true);
+                if ticking.borrow().is_none() {
+                    let tick = button.add_tick_callback({
+                        let tone = tone.clone();
+                        let clock = clock.clone();
+                        let speed = speed.clone();
+                        move |sweep, _| {
+                            let Some((start, position)) = *clock.borrow() else {
+                                return gtk::glib::ControlFlow::Break;
+                            };
+                            let seconds = speed_seconds(&speed);
+                            let next =
+                                sweep_position(position, start.elapsed().as_secs_f64(), seconds);
+                            tone.frequency.set_value(next);
+                            if next >= 1.0 {
+                                sweep.set_active(false);
+                                tone.play.set_active(false);
+                            }
+                            gtk::glib::ControlFlow::Continue
+                        }
+                    });
+                    *ticking.borrow_mut() = Some(tick);
+                }
             } else {
                 *clock.borrow_mut() = None;
                 tone.sweep.set(None);
+                if let Some(tick) = ticking.borrow_mut().take() {
+                    tick.remove();
+                }
             }
         }
     });
@@ -4182,25 +4238,6 @@ fn build_graph_tone(
             }
         }
     });
-    let sweep_timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(25), {
-        let tone = tone.clone();
-        let sweep = sweep.clone();
-        let clock = clock.clone();
-        move || {
-            let running = *clock.borrow();
-            if let Some((start, position)) = running {
-                let seconds = speed_seconds(&speed);
-                let next = sweep_position(position, start.elapsed().as_secs_f64(), seconds);
-                tone.frequency.set_value(next);
-                if next >= 1.0 {
-                    sweep.set_active(false);
-                    tone.play.set_active(false);
-                }
-            }
-            gtk::glib::ControlFlow::Continue
-        }
-    });
-    tasks.track(sweep_timer);
     (
         row,
         GraphToneUi {
@@ -5958,13 +5995,14 @@ fn update_device_controls(
             .map(|profile| profile.name.clone())
     });
     let selected_matches = device.assigned_profile.as_ref() == model.current_id.borrow().as_ref();
-    let engine_error = model.client.status().ok().and_then(|status| {
+    let engine_error = {
+        let status = model.service_status.borrow();
         status
             .pointer("/engine/errors")
             .and_then(|errors| errors.get(device.key.as_storage_key()))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
-    });
+    };
     let comparison = model
         .comparisons
         .borrow()
@@ -5973,13 +6011,14 @@ fn update_device_controls(
         .cloned();
     let has_ab_source = comparison.is_some() || assigned_name.is_some();
 
+    let action: &str;
     if let Some(error) = engine_error {
         state.set_text(&format!("Last valid audio retained · {error}"));
-        assign.set_label("Retry profile");
+        action = "Retry profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if device.channels > 2 {
         state.set_text("Unsupported surround output · bypassed");
-        assign.set_label("Unavailable");
+        action = "Unavailable";
         assign.set_sensitive(false);
     } else if let Some(comparison) = comparison {
         let active_name = comparison_candidate_name(model, &comparison.active_profile_id);
@@ -5990,18 +6029,18 @@ fn update_device_controls(
         } else {
             format!("Comparing · {active_name} · level matched")
         });
-        assign.set_label("Set selected as normal profile");
+        action = "Set selected as normal profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if displayed_bypassed {
         state.set_text(&match assigned_name {
             Some(name) => format!("Filters off · level matched to {name}"),
             None => "Not applied · filters unavailable".to_owned(),
         });
-        assign.set_label(if selected_matches {
+        action = if selected_matches {
             "Unassign from output"
         } else {
             "Apply selected profile"
-        });
+        };
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if let Some(name) = assigned_name {
         let surround = device.assigned_profile.as_ref().is_some_and(|id| {
@@ -6014,15 +6053,15 @@ fn update_device_controls(
         } else {
             format!("Active · {name}")
         });
-        assign.set_label(if selected_matches {
+        action = if selected_matches {
             "Unassign from output"
         } else {
             "Replace with selected"
-        });
+        };
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else {
         state.set_text("Not applied · output is unchanged");
-        assign.set_label("Apply selected profile");
+        action = "Apply selected profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     }
 
@@ -6031,11 +6070,7 @@ fn update_device_controls(
     );
     // The accent is for actions that put a profile on the output. The bar
     // shows a short verb; the full action is its name and tooltip.
-    let action = assign
-        .label()
-        .map(|label| label.to_string())
-        .unwrap_or_default();
-    let (short, primary) = match action.as_str() {
+    let (short, primary) = match action {
         "Apply selected profile" => ("Apply", true),
         "Replace with selected" => ("Replace", true),
         "Retry profile" => ("Retry", true),
@@ -6048,10 +6083,12 @@ fn update_device_controls(
     } else {
         assign.remove_css_class("primary");
     }
-    assign.set_tooltip_text(Some(&action));
-    assign.update_property(&[gtk::accessible::Property::Label(&action)]);
-    let short = short.to_owned();
-    assign.set_label(&short);
+    assign.set_tooltip_text(Some(action));
+    assign.update_property(&[gtk::accessible::Property::Label(action)]);
+    // Set only on change: a label that changes text relayouts the window.
+    if assign.label().as_deref() != Some(short) {
+        assign.set_label(short);
+    }
     std::mem::drop(pending_bypass);
     update_live_indicators(model);
 }

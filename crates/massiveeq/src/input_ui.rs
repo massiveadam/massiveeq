@@ -13,7 +13,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::mpsc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// The last item of the profile list: choosing it adds a profile.
@@ -125,11 +125,10 @@ struct State {
     pending: RefCell<Option<gtk::glib::SourceId>>,
     history: RefCell<editing::History>,
     tasks: EditorTasks,
-    tx: mpsc::Sender<Reply>,
+    tx: ReplySender,
     rx: mpsc::Receiver<Reply>,
     poll_busy: Cell<bool>,
     action_busy: Cell<bool>,
-    last_poll: Cell<Instant>,
     clock_rate: Cell<Option<u32>>,
     clock_quantum: Cell<Option<u32>>,
     service_status: Cell<ServiceStatus>,
@@ -520,7 +519,7 @@ impl State {
                     }
                     serde_json::from_slice::<Vec<Source>>(&o.stdout).map_err(|e| e.to_string())
                 });
-            let _ = tx.send(Reply::Sources(result));
+            tx.send(Reply::Sources(result));
             let doctor = std::process::Command::new(helper())
                 .arg("doctor")
                 .output()
@@ -528,7 +527,7 @@ impl State {
                 .filter(|o| o.status.success())
                 .and_then(|o| serde_json::from_slice(&o.stdout).ok())
                 .unwrap_or(serde_json::Value::Null);
-            let _ = tx.send(Reply::Doctor(doctor));
+            tx.send(Reply::Doctor(doctor));
         });
     }
 
@@ -536,7 +535,6 @@ impl State {
         if self.poll_busy.replace(true) {
             return;
         }
-        self.last_poll.set(Instant::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let output = std::process::Command::new("systemctl")
@@ -566,7 +564,7 @@ impl State {
                 .and_then(|p| std::fs::read(p.join("massiveeq-input-status.json")).ok())
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                 .unwrap_or(serde_json::Value::Null);
-            let _ = tx.send(Reply::Status {
+            tx.send(Reply::Status {
                 active,
                 pid,
                 runtime,
@@ -627,7 +625,7 @@ impl State {
                         Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
                     }
                 });
-            let _ = tx.send(Reply::Action(result));
+            tx.send(Reply::Action(result));
         });
     }
 
@@ -756,8 +754,20 @@ impl State {
                 }
             }
         }
-        if self.last_poll.get().elapsed() >= Duration::from_secs(2) {
-            self.poll();
+    }
+}
+
+/// Hands a helper thread's reply to the main loop and wakes it to read it.
+#[derive(Clone)]
+struct ReplySender {
+    tx: mpsc::Sender<Reply>,
+    wake: async_channel::Sender<()>,
+}
+
+impl ReplySender {
+    fn send(&self, reply: Reply) {
+        if self.tx.send(reply).is_ok() {
+            let _ = self.wake.try_send(());
         }
     }
 }
@@ -1294,6 +1304,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         .build();
     root.set_content(Some(&scroll));
     let (tx, rx) = mpsc::channel();
+    let (wake, woken) = async_channel::bounded(1);
     let state = Rc::new(State {
         library: RefCell::new(library),
         path: path.ok(),
@@ -1310,11 +1321,10 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         pending: RefCell::new(None),
         history: RefCell::new(editing::History::default()),
         tasks: EditorTasks::default(),
-        tx,
+        tx: ReplySender { tx, wake },
         rx,
         poll_busy: Cell::new(false),
         action_busy: Cell::new(false),
-        last_poll: Cell::new(Instant::now()),
         clock_rate: Cell::new(None),
         clock_quantum: Cell::new(None),
         service_status: Cell::new(ServiceStatus::Off),
@@ -1405,17 +1415,43 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     );
     state.refresh_sources();
     state.poll();
+    // Replies wake the main loop; it sleeps between them.
+    gtk::glib::spawn_future_local({
+        let weak = Rc::downgrade(&state);
+        async move {
+            while woken.recv().await.is_ok() {
+                let Some(state) = weak.upgrade() else {
+                    break;
+                };
+                if state.tasks.is_closed() {
+                    break;
+                }
+                state.replies();
+            }
+        }
+    });
+    // The service status only matters while the page is on screen.
     let weak = Rc::downgrade(&state);
-    state.tasks.track(gtk::glib::timeout_add_local(
-        Duration::from_millis(250),
-        move || {
+    let page = root.clone();
+    state
+        .tasks
+        .track(gtk::glib::timeout_add_seconds_local(2, move || {
             let Some(state) = weak.upgrade() else {
                 return gtk::glib::ControlFlow::Break;
             };
-            state.replies();
+            if page.is_mapped() {
+                state.poll();
+            }
             gtk::glib::ControlFlow::Continue
-        },
-    ));
+        }));
+    root.connect_map({
+        let weak = Rc::downgrade(&state);
+        move |_| {
+            if let Some(state) = weak.upgrade() {
+                state.poll();
+            }
+        }
+    });
     InputView {
         root,
         header,
