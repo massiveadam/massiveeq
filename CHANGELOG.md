@@ -7,6 +7,9 @@
 - Target BASS and TREBLE (CURVES menu): shelve the loaded target to taste,
   with marks for where the middle 90% of listeners set each in Harman's
   published 2015 study. Saved per profile; Fit bass to target follows it.
+- WINDOW BUTTONS › Always show (MASSIVE menu): show minimize, maximize and
+  close even where the desktop hides them. Off follows the desktop, as
+  before. Requested by sedna.wav.
 
 ### Fixed
 

@@ -140,25 +140,63 @@ fn settings_path() -> Option<std::path::PathBuf> {
     Some(gtk::glib::user_config_dir().join("massiveeq/appearance.json"))
 }
 
-/// "system", or a `#rrggbb` color.
-fn load_choice() -> String {
+fn load_settings() -> serde_json::Map<String, serde_json::Value> {
     settings_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value.get("accent")?.as_str().map(str::to_owned))
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
+/// Store one appearance setting, keeping the others.
+fn save_setting(key: &str, value: serde_json::Value) {
+    let Some(path) = settings_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut settings = load_settings();
+    settings.insert(key.to_owned(), value);
+    let text = serde_json::Value::Object(settings).to_string();
+    let temporary = path.with_extension("json.tmp");
+    if std::fs::write(&temporary, text).is_ok() {
+        let _ = std::fs::rename(&temporary, &path);
+    }
+}
+
+/// "system", or a `#rrggbb` color.
+fn load_choice() -> String {
+    load_settings()
+        .get("accent")
+        .and_then(|value| value.as_str().map(str::to_owned))
         .filter(|choice| choice == "system" || Rgb::parse(choice).is_some())
         .unwrap_or_else(|| "system".to_owned())
 }
 
 fn save_choice(choice: &str) {
-    let Some(path) = settings_path() else { return };
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let text = serde_json::json!({ "accent": choice }).to_string();
-    let temporary = path.with_extension("json.tmp");
-    if std::fs::write(&temporary, text).is_ok() {
-        let _ = std::fs::rename(&temporary, &path);
+    save_setting("accent", serde_json::Value::from(choice));
+}
+
+/// Minimize, maximize and close, for desktops whose own titlebar setting
+/// leaves them out (some tiling setups and KDE without GTK settings).
+const ALL_WINDOW_BUTTONS: &str = "menu:minimize,maximize,close";
+
+fn window_buttons_forced() -> bool {
+    load_settings()
+        .get("window_buttons")
+        .and_then(serde_json::Value::as_str)
+        == Some("always")
+}
+
+/// Follow the desktop's titlebar buttons, or show all three. Setting the
+/// layout on GtkSettings reaches every header bar, including later windows.
+fn apply_window_buttons(always: bool) {
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
+    if always {
+        settings.set_gtk_decoration_layout(Some(ALL_WINDOW_BUTTONS));
+    } else {
+        settings.reset_property("gtk-decoration-layout");
     }
 }
 
@@ -215,6 +253,9 @@ pub fn install() {
         gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
     );
     PROVIDER.with(|slot| *slot.borrow_mut() = Some(provider));
+    if window_buttons_forced() {
+        apply_window_buttons(true);
+    }
     let manager = adw::StyleManager::default();
     manager.connect_accent_color_notify(|_| refresh());
     manager.connect_system_supports_accent_colors_notify(|_| refresh());
@@ -358,6 +399,27 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     status.set_max_width_chars(28);
     content.append(&status);
 
+    let buttons_title = gtk::Label::new(Some("WINDOW BUTTONS"));
+    buttons_title.add_css_class("panel-title");
+    buttons_title.set_xalign(0.0);
+    buttons_title.set_margin_top(6);
+    content.append(&buttons_title);
+    let always_buttons = gtk::CheckButton::with_label("Always show");
+    always_buttons.set_tooltip_text(Some(
+        "Show minimize, maximize and close even when your desktop hides them. \
+         Off follows the desktop's titlebar setting.",
+    ));
+    always_buttons.set_active(window_buttons_forced());
+    always_buttons.connect_toggled(|button| {
+        let always = button.is_active();
+        save_setting(
+            "window_buttons",
+            serde_json::Value::from(if always { "always" } else { "desktop" }),
+        );
+        apply_window_buttons(always);
+    });
+    content.append(&always_buttons);
+
     let popover = gtk::Popover::new();
     popover.set_child(Some(&content));
     menu.set_popover(Some(&popover));
@@ -390,7 +452,12 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     };
     popover.connect_show({
         let sync = sync.clone();
-        move |_| sync()
+        let always_buttons = always_buttons.clone();
+        // The Output and Input headers each have this menu; show the saved value.
+        move |_| {
+            sync();
+            always_buttons.set_active(window_buttons_forced());
+        }
     });
     system.connect_toggled({
         let sync = sync.clone();
