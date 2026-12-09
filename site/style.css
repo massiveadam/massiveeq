@@ -151,7 +151,7 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: 0; }
+.hero { padding-block: 0 clamp(3rem, 7vw, 6rem); }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
 .hero-copy .actions { margin-top: 2rem; }
 .hero .actions { margin-top: 2.25rem; }
@@ -176,6 +176,7 @@ figure { margin: 0; }
 figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
 .shot { margin-top: 0; }
 .frame img { cursor: zoom-in; }
+.hero-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--ground); }
 .frame img:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
 /* Full-size view of a tapped screenshot. */
