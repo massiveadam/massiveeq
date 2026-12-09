@@ -2,6 +2,7 @@ package io.github.massiveadam.massiveeq.ui
 
 import android.content.Context
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -10,15 +11,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.github.massiveadam.massiveeq.R
 
@@ -34,6 +37,7 @@ object Palette {
     val surface = Color(0xFF0B0B0D)
     val raised = Color(0xFF141417)
     val border = Color(0xFF34343A)
+    val rule = Color(0xFF2A2A2F)
     val grid = Color(0xFF232327)
     val gridStrong = Color(0xFF34343A)
     val text = Color(0xFFF2F2EE)
@@ -57,7 +61,6 @@ object Palette {
     }
 }
 
-/** Inter is the desktop face; Android's default sans is the nearest built-in. */
 /** The one side margin every screen lines up on. */
 val Gutter = 16.dp
 
@@ -73,19 +76,29 @@ fun BottomSafeSpace() = androidx.compose.foundation.layout.Spacer(
     androidx.compose.ui.Modifier.height(bottomSafePadding()),
 )
 
-val Sans = FontFamily.Default
-
 @Composable
 fun MassiveWordmark(modifier: Modifier = Modifier) {
+    val painter = painterResource(R.drawable.wordmark)
     Image(
-        painter = painterResource(R.drawable.wordmark),
+        painter = painter,
         contentDescription = "MassiveEQ",
-        modifier = modifier,
-        alignment = Alignment.CenterStart,
+        modifier = modifier.aspectRatio(painter.intrinsicSize.width / painter.intrinsicSize.height),
+        contentScale = ContentScale.FillBounds,
     )
 }
 
 object Type {
+    val interfaceTitle = TextStyle(
+        fontFamily = FontFamily(Font(R.font.inter_light, weight = FontWeight.Light)),
+        fontSize = 22.sp,
+        fontWeight = FontWeight.Light,
+        color = Palette.text,
+    )
+    val interfaceLabel = TextStyle(
+        fontFamily = FontFamily(Font(R.font.jetbrains_mono_regular)),
+        fontSize = 12.sp,
+        letterSpacing = 0.08.em,
+    )
     val label = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Palette.muted)
     val value = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.text, fontFeatureSettings = "tnum")
     val title = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = Palette.text)

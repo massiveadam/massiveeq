@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -19,15 +20,31 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class Glyph { Graph, Text, Undo, Redo, Delete, Eq, Library, Outputs, Settings, Menu }
+enum class Glyph { Delete, Eq, Library, Outputs, Settings, Menu }
 
 /** A bare glyph, for tabs. */
 @Composable
-fun GlyphIcon(glyph: Glyph, color: Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
-    Canvas(Modifier.size(size)) { draw(glyph, color) }
+fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp) {
+    Canvas(Modifier.size(size)) { draw(glyph, color, lineWidth = 1.25.dp) }
+}
+
+@Composable
+fun MenuButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .border(1.dp, Palette.border)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Menu" },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(Glyph.Menu, Palette.text)
+    }
 }
 
 /** A round outlined icon button, drawn so the app needs no icon font. */
@@ -54,74 +71,58 @@ fun IconButton(
     }
 }
 
-private fun DrawScope.draw(glyph: Glyph, color: Color) {
+private fun DrawScope.draw(glyph: Glyph, color: Color, lineWidth: Dp = 1.6.dp) {
     val w = size.width
     val h = size.height
-    val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val stroke = Stroke(lineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (glyph) {
-        Glyph.Graph -> {
-            val path = Path().apply {
-                moveTo(0f, h * 0.65f)
-                cubicTo(w * 0.25f, h * 0.65f, w * 0.3f, h * 0.15f, w * 0.5f, h * 0.15f)
-                cubicTo(w * 0.7f, h * 0.15f, w * 0.75f, h * 0.85f, w, h * 0.85f)
-            }
-            drawPath(path, color, style = stroke)
-        }
-        Glyph.Text -> {
-            // A page of text, so it never reads as the ☰ menu.
-            drawRoundRect(
-                color, Offset(w * 0.14f, 0f), androidx.compose.ui.geometry.Size(w * 0.72f, h),
-                androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = stroke,
-            )
-            listOf(0.28f to 0.66f, 0.5f to 0.6f, 0.72f to 0.5f).forEach { (y, end) ->
-                drawLine(color, Offset(w * 0.34f, h * y), Offset(w * end, h * y), stroke.width, StrokeCap.Round)
-            }
-        }
         Glyph.Menu -> {
-            listOf(0.2f, 0.5f, 0.8f).forEach { y ->
-                drawLine(color, Offset(w * 0.05f, h * y), Offset(w * 0.95f, h * y), stroke.width, StrokeCap.Round)
+            listOf(0.25f to 0.85f, 0.5f to 0.85f, 0.75f to 0.62f).forEach { (y, right) ->
+                drawLine(color, Offset(w * 0.15f, h * y), Offset(w * right, h * y), stroke.width)
             }
         }
         Glyph.Eq -> {
-            // Three faders at different heights.
-            listOf(0.2f to 0.62f, 0.5f to 0.3f, 0.8f to 0.52f).forEach { (x, knob) ->
-                drawLine(color, Offset(w * x, h * 0.05f), Offset(w * x, h * 0.95f), stroke.width, StrokeCap.Round)
-                drawCircle(Palette.background, w * 0.12f, Offset(w * x, h * knob))
-                drawCircle(color, w * 0.12f, Offset(w * x, h * knob), style = stroke)
+            val response = Path().apply {
+                moveTo(w * 0.1f, h * 0.69f)
+                cubicTo(w * 0.3f, h * 0.69f, w * 0.3f, h * 0.25f, w * 0.47f, h * 0.25f)
+                cubicTo(w * 0.64f, h * 0.25f, w * 0.62f, h * 0.59f, w * 0.9f, h * 0.59f)
             }
+            drawPath(response, color, style = stroke)
+            drawLine(color, Offset(w * 0.1f, h * 0.84f), Offset(w * 0.9f, h * 0.84f), stroke.width)
         }
         Glyph.Library -> {
-            // A stack of profiles.
-            val r = androidx.compose.ui.geometry.CornerRadius(w * 0.08f)
-            drawRoundRect(color, Offset(w * 0.05f, h * 0.38f), androidx.compose.ui.geometry.Size(w * 0.9f, h * 0.57f), r, style = stroke)
-            drawLine(color, Offset(w * 0.15f, h * 0.22f), Offset(w * 0.85f, h * 0.22f), stroke.width, StrokeCap.Round)
-            drawLine(color, Offset(w * 0.27f, h * 0.06f), Offset(w * 0.73f, h * 0.06f), stroke.width, StrokeCap.Round)
+            val back = Path().apply {
+                moveTo(w * 0.26f, h * 0.25f)
+                lineTo(w * 0.26f, h * 0.13f)
+                lineTo(w * 0.86f, h * 0.13f)
+                lineTo(w * 0.86f, h * 0.74f)
+            }
+            drawPath(back, color, style = stroke)
+            drawRect(color, Offset(w * 0.13f, h * 0.33f), Size(w * 0.59f, h * 0.55f), style = stroke)
+            drawLine(color, Offset(w * 0.25f, h * 0.54f), Offset(w * 0.58f, h * 0.54f), stroke.width)
+            drawLine(color, Offset(w * 0.25f, h * 0.69f), Offset(w * 0.48f, h * 0.69f), stroke.width)
         }
         Glyph.Outputs -> {
-            // Headphones.
-            drawArc(color, 180f, 180f, false, Offset(w * 0.08f, h * 0.08f), androidx.compose.ui.geometry.Size(w * 0.84f, h * 0.84f), style = stroke)
-            val cup = androidx.compose.ui.geometry.Size(w * 0.2f, h * 0.38f)
-            val r = androidx.compose.ui.geometry.CornerRadius(w * 0.07f)
-            drawRoundRect(color, Offset(w * 0.06f, h * 0.55f), cup, r)
-            drawRoundRect(color, Offset(w * 0.74f, h * 0.55f), cup, r)
+            val headband = Path().apply {
+                moveTo(w * 0.18f, h * 0.56f)
+                lineTo(w * 0.18f, h * 0.45f)
+                cubicTo(w * 0.18f, h * 0.04f, w * 0.82f, h * 0.04f, w * 0.82f, h * 0.45f)
+                lineTo(w * 0.82f, h * 0.56f)
+            }
+            drawPath(headband, color, style = stroke)
+            val cup = Size(w * 0.21f, h * 0.28f)
+            drawRect(color, Offset(w * 0.1f, h * 0.56f), cup, style = stroke)
+            drawRect(color, Offset(w * 0.69f, h * 0.56f), cup, style = stroke)
         }
         Glyph.Settings -> {
-            // A gear: eight teeth around a ring.
-            val c = Offset(w / 2, h / 2)
-            for (i in 0 until 8) {
-                val a = Math.toRadians(i * 45.0)
-                val inner = w * 0.32f
-                val outer = w * 0.47f
-                drawLine(
-                    color,
-                    Offset(c.x + inner * kotlin.math.cos(a).toFloat(), c.y + inner * kotlin.math.sin(a).toFloat()),
-                    Offset(c.x + outer * kotlin.math.cos(a).toFloat(), c.y + outer * kotlin.math.sin(a).toFloat()),
-                    stroke.width * 1.6f,
-                    StrokeCap.Round,
-                )
+            val knob = Size(w * 0.19f, h * 0.19f)
+            listOf(0.33f to 0.28f, 0.68f to 0.55f).forEach { (center, left) ->
+                val y = h * center
+                val x = w * left
+                drawLine(color, Offset(w * 0.1f, y), Offset(x, y), stroke.width)
+                drawRect(color, Offset(x, y - knob.height / 2), knob, style = stroke)
+                drawLine(color, Offset(x + knob.width, y), Offset(w * 0.9f, y), stroke.width)
             }
-            drawCircle(color, w * 0.32f, c, style = stroke)
-            drawCircle(color, w * 0.12f, c, style = stroke)
         }
         Glyph.Delete -> {
             // A bin: lid, handle, body with two ribs.
@@ -136,23 +137,6 @@ private fun DrawScope.draw(glyph: Glyph, color: Color) {
             drawPath(body, color, style = stroke)
             drawLine(color, Offset(w * 0.42f, h * 0.4f), Offset(w * 0.42f, h * 0.78f), stroke.width, StrokeCap.Round)
             drawLine(color, Offset(w * 0.58f, h * 0.4f), Offset(w * 0.58f, h * 0.78f), stroke.width, StrokeCap.Round)
-        }
-        Glyph.Undo, Glyph.Redo -> {
-            val flip = glyph == Glyph.Redo
-            fun x(v: Float) = if (flip) w - v else v
-            val path = Path().apply {
-                moveTo(x(w * 0.15f), h * 0.4f)
-                lineTo(x(w * 0.65f), h * 0.4f)
-                cubicTo(x(w * 0.95f), h * 0.4f, x(w * 0.95f), h * 0.85f, x(w * 0.65f), h * 0.85f)
-                lineTo(x(w * 0.35f), h * 0.85f)
-            }
-            drawPath(path, color, style = stroke)
-            val head = Path().apply {
-                moveTo(x(w * 0.35f), h * 0.18f)
-                lineTo(x(w * 0.12f), h * 0.4f)
-                lineTo(x(w * 0.35f), h * 0.62f)
-            }
-            drawPath(head, color, style = stroke)
         }
     }
 }

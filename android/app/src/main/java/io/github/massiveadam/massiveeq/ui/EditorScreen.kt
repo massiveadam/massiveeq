@@ -13,18 +13,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,27 +77,31 @@ fun EditorScreen(
 
     Column(modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = if (onMenu != null) Gutter - 4.dp else Gutter, end = Gutter - 4.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            onMenu?.let {
-                IconButton(Glyph.Menu, "Menu", onClick = it)
-                Spacer(Modifier.width(10.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                MassiveWordmark(Modifier.height(16.dp))
-                Column(Modifier.fillMaxWidth().clickable { renaming = true }.padding(top = 3.dp)) {
-                    Text(state.name.ifEmpty { "—" }, style = Type.title, maxLines = 1)
-                    Text(
-                        when {
-                            state.error != null -> state.error!!
-                            !state.saved -> "EDITING"
-                            else -> "SAVED"
-                        },
-                        style = Type.label.copy(color = if (state.error != null) Palette.error else Palette.muted),
-                        maxLines = 1,
-                    )
-                }
+            onMenu?.let { MenuButton(onClick = it) }
+            Column(Modifier.weight(1f).clickable { renaming = true }) {
+                Text(
+                    state.name.ifEmpty { "—" },
+                    style = Type.interfaceTitle.copy(fontSize = 16.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    when {
+                        state.error != null -> state.error!!
+                        !state.saved -> "EDITING"
+                        else -> "SAVED"
+                    },
+                    style = Type.interfaceLabel.copy(
+                        color = if (state.error != null) Palette.error else Palette.muted,
+                        fontSize = 9.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Knob(
                 value = state.tone.tiltDbPerOctave,
@@ -109,7 +117,6 @@ fun EditorScreen(
                 bipolar = true,
                 size = 30.dp,
                 compact = true,
-                modifier = Modifier.width(52.dp),
             )
             Knob(
                 value = state.trimDb,
@@ -124,13 +131,7 @@ fun EditorScreen(
                 bipolar = true,
                 size = 30.dp,
                 compact = true,
-                modifier = Modifier.width(52.dp),
             )
-            Spacer(Modifier.width(6.dp))
-            IconButton(
-                if (textMode) Glyph.Graph else Glyph.Text,
-                description = if (textMode) "Show graph" else "Edit as text",
-            ) { textMode = !textMode }
         }
 
         if (!playingHere && outputLabel != null && state.profileId != null) {
@@ -148,9 +149,9 @@ fun EditorScreen(
         }
 
         if (textMode) {
-            TextEditor(model, Modifier.weight(1f))
+            TextEditor(model, Modifier.weight(1f), onShowGraph = { textMode = false })
         } else {
-            GraphEditor(model, state, Modifier.weight(1f))
+            GraphEditor(model, state, Modifier.weight(1f), onShowText = { textMode = true })
         }
     }
 
@@ -168,7 +169,7 @@ fun EditorScreen(
 }
 
 @Composable
-private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier) {
+private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier, onShowText: () -> Unit) {
     val filters = state.document.filters
     val callbacks = remember(model) {
         object : GraphCallbacks {
@@ -199,15 +200,20 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
         )
         state.analysis?.let { a -> Readout(a) }
         BandDock(model, state.selected, filters)
-        Row(
-            Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter - 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("BANDS  ${filters.size}", style = Type.label, modifier = Modifier.weight(1f))
-            Pill("+ BAND") { model.addBand(1000.0, 0.0) }
-            Spacer(Modifier.width(4.dp))
-            IconButton(Glyph.Undo, "Undo", enabled = state.canUndo) { model.undo() }
-            IconButton(Glyph.Redo, "Redo", enabled = state.canRedo) { model.redo() }
+        EditorActions {
+            Text(
+                "BANDS ${filters.size}",
+                style = Type.interfaceLabel.copy(color = Palette.muted),
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (state.selected != null) {
+                EditorAction("+ BAND") { model.addBand(1000.0, 0.0) }
+            }
+            EditorAction("UNDO", enabled = state.canUndo, onClick = model::undo)
+            EditorAction("REDO", enabled = state.canRedo, onClick = model::redo)
+            EditorAction("TEXT", onClick = onShowText)
         }
         BandList(model, filters, state.selected, Modifier.weight(1f))
     }
@@ -237,9 +243,7 @@ private fun BandList(
         }
     }
     if (filters.isEmpty()) {
-        Box(modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, bottom = bottomSafePadding()), contentAlignment = Alignment.Center) {
-            Text("No bands. Double-tap the graph or press + BAND.", style = Type.label)
-        }
+        Spacer(modifier)
         return
     }
     LazyColumn(
@@ -323,7 +327,7 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
             if (filter != null) {
                 BandPanel(model, selected!!, filter)
             } else {
-                // Sized by an invisible panel; the hint covers it and takes its touches.
+                // Keep the same height as the selected panel. The action sits above its hidden controls.
                 Box(Modifier.alpha(0f).clearAndSetSemantics {}) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
                 Box(
                     Modifier.matchParentSize().pointerInput(Unit) {
@@ -331,10 +335,7 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        "Tap a band to edit it. On the graph: drag a handle to move it, pinch to change Q, double-tap to add a band.",
-                        style = Type.label.copy(textAlign = TextAlign.Center),
-                    )
+                    EditorAction("+ BAND", primary = true) { model.addBand(1000.0, 0.0) }
                 }
             }
         }
@@ -501,23 +502,23 @@ private fun KindMenu(kind: FilterKind, onSelect: (FilterKind) -> Unit) {
 }
 
 @Composable
-private fun TextEditor(model: EditorModel, modifier: Modifier) {
+private fun TextEditor(model: EditorModel, modifier: Modifier, onShowGraph: () -> Unit) {
     val scope = rememberCoroutineScope()
     val state by model.state.collectAsState()
     var text by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.profileId) { text = model.text() }
-    Column(modifier.padding(start = Gutter, end = Gutter, bottom = bottomSafePadding() - 16.dp)) {
+    Column(modifier) {
         Text(
             "Equalizer APO text. Apply replaces the profile; it is checked first.",
             style = Type.label,
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
         )
         OutlinedTextField(
             value = text.orEmpty(),
             onValueChange = { text = it; problem = null },
             textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, color = Palette.text),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = Gutter),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
         )
         val warnings = state.document.diagnostics
@@ -525,20 +526,57 @@ private fun TextEditor(model: EditorModel, modifier: Modifier) {
             Text(
                 problem ?: warnings.joinToString("\n") { "Line ${it.line}: ${it.message}" },
                 style = Type.label.copy(color = if (problem != null) Palette.error else Palette.accentText),
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
                 maxLines = 6,
             )
         }
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("REVERT") { scope.launch { text = model.text(); problem = null } }
-            Pill("APPLY", active = true) {
-                val current = text ?: return@Pill
+        EditorActions {
+            EditorAction("REVERT") { scope.launch { text = model.text(); problem = null } }
+            EditorAction("APPLY", enabled = text != null, primary = true) {
+                val current = text ?: return@EditorAction
                 scope.launch {
                     problem = model.applyText(current)
                     if (problem == null) text = model.text()
                 }
             }
+            Spacer(Modifier.weight(1f))
+            EditorAction("GRAPH", onClick = onShowGraph)
         }
+    }
+}
+
+@Composable
+private fun EditorActions(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun EditorAction(label: String, enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit) {
+    val filled = primary && enabled
+    val color = when {
+        filled -> Palette.background
+        enabled -> Palette.text
+        else -> Palette.muted
+    }
+    Box(
+        Modifier
+            .heightIn(min = 44.dp)
+            .background(if (filled) Palette.text else Color.Transparent)
+            .border(1.dp, if (enabled) Palette.border else Palette.rule)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = Type.interfaceLabel.copy(color = color),
+            maxLines = 1,
+        )
     }
 }
 
