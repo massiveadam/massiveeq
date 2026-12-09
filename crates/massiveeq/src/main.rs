@@ -831,15 +831,8 @@ fn build_ui(app: &adw::Application) {
     convolution_file_path.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     convolution_file_path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     convolution_file_path.set_lines(3);
-    let convolution_channel_section = menu::section(&convolution_page, "OUTPUT CHANNELS");
-    let convolution_channels = gtk::StringList::new(&["All", "Left", "Right"]);
-    let convolution_channel = gtk::DropDown::new(Some(convolution_channels), gtk::Expression::NONE);
-    convolution_channel.set_selected(0);
-    convolution_channel.set_hexpand(true);
-    convolution_channel.update_property(&[gtk::accessible::Property::Label("Output channels")]);
-    convolution_channel_section.append(&convolution_channel);
-    let convolution_actions_section = menu::section(&convolution_page, "APPLY");
     let convolution_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    convolution_actions.set_margin_top(8);
     let choose_convolution = gtk::Button::with_label("CHOOSE FILE…");
     choose_convolution.add_css_class("menu-primary");
     choose_convolution.set_hexpand(true);
@@ -855,7 +848,21 @@ fn build_ui(app: &adw::Application) {
     }
     convolution_actions.append(&choose_convolution);
     convolution_actions.append(&remove_convolution);
-    convolution_actions_section.append(&convolution_actions);
+    convolution_file.append(&convolution_actions);
+    // Which ears it feeds matters only once one is loaded.
+    let convolution_channel_section = menu::section(&convolution_page, "OUTPUT CHANNELS");
+    let convolution_channels = gtk::StringList::new(&["All", "Left", "Right"]);
+    let convolution_channel = gtk::DropDown::new(Some(convolution_channels), gtk::Expression::NONE);
+    convolution_channel.set_selected(0);
+    convolution_channel.set_hexpand(true);
+    convolution_channel.update_property(&[gtk::accessible::Property::Label("Output channels")]);
+    convolution_channel_section.append(&convolution_channel);
+    convolution_channel_section.set_visible(false);
+    remove_convolution
+        .bind_property("sensitive", &convolution_channel_section, "visible")
+        .sync_create()
+        .build();
+    let convolution_actions_section = menu::section(&convolution_page, "WITH THE EQ");
     menu::help(
         &convolution_actions_section,
         "Parametric filters and GraphicEQ apply on top of the impulse response, per ear.",
@@ -875,8 +882,16 @@ fn build_ui(app: &adw::Application) {
     text_toggle.set_valign(gtk::Align::Center);
     text_toggle.connect_toggled({
         let stack = main_stack.clone();
+        let text_view = text_view.clone();
+        let graph = graph.clone();
         move |button| {
             stack.set_visible_child_name(if button.is_active() { "text" } else { "graph" });
+            // Land where the typing or arrow keys go next.
+            if button.is_active() {
+                text_view.grab_focus();
+            } else {
+                graph.grab_focus();
+            }
         }
     });
     curves_ui.menu.add_css_class("layer-button");
@@ -891,6 +906,21 @@ fn build_ui(app: &adw::Application) {
     layers.append(&curves_ui.menu);
     layers.append(&ir_menu);
     graph_overlay.add_overlay(&layers);
+    // The curve legend continues the row, after the buttons.
+    layers.connect_map({
+        let model = model.clone();
+        let graph = graph.clone();
+        move |layers| {
+            let layers = layers.clone();
+            let model = model.clone();
+            let graph = graph.clone();
+            gtk::glib::idle_add_local_once(move || {
+                model.overlay.borrow_mut().legend_left =
+                    (layers.margin_start() + layers.width()) as f64;
+                graph.queue_draw();
+            });
+        }
+    });
     let reset_filters_button = gtk::Button::with_label("Flatten all bands");
     reset_filters_button.add_css_class("popover-action");
     reset_filters_button.set_tooltip_text(Some(
@@ -2522,9 +2552,13 @@ fn wire_actions(
         let convolution_ui = convolution_ui.clone();
         move |_, _, _| {
             model.graph_dragging.set(false);
-            if graph.cursor().is_some() {
-                graph.set_cursor_from_name(Some("grab"));
-            }
+            graph.set_cursor_from_name(if tone_cursor_active(&model) {
+                Some("col-resize")
+            } else if model.overlay.borrow().hovered.is_some() {
+                Some("grab")
+            } else {
+                None
+            });
             // The band panel held its side during the drag; place it afresh.
             if let Some(overlay) = graph.parent() {
                 overlay.queue_allocate();
@@ -2551,6 +2585,9 @@ fn wire_actions(
         let graph = graph.clone();
         let status = status.clone();
         move |click, _, x, y| {
+            if tone_cursor_active(&model) {
+                return;
+            }
             let hit = model.document.borrow().as_ref().and_then(|document| {
                 band_at(document, x, y, graph.width() as f64, graph.height() as f64)
             });
@@ -2659,11 +2696,7 @@ fn wire_actions(
         let model = model.clone();
         let graph = graph.clone();
         move |position: Option<(f64, f64)>| {
-            let tone_cursor = model
-                .graph_tone
-                .borrow()
-                .as_ref()
-                .is_some_and(|ui| ui.cursor.is_active());
+            let tone_cursor = tone_cursor_active(&model);
             let band = position.filter(|_| !tone_cursor).and_then(|(x, y)| {
                 model.document.borrow().as_ref().and_then(|document| {
                     graph::band_at(document, x, y, graph.width() as f64, graph.height() as f64)
@@ -2710,6 +2743,9 @@ fn wire_actions(
         let buffer = buffer.clone();
         let graph = graph.clone();
         move |_, _, dy| {
+            if tone_cursor_active(&model) {
+                return gtk::glib::Propagation::Proceed;
+            }
             let Some(index) = model.selected_filter.get() else {
                 return gtk::glib::Propagation::Proceed;
             };
@@ -3087,11 +3123,10 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
     });
     if let Some(ui) = model.curves_ui.borrow().as_ref() {
         let count = curves.placements.len();
-        ui.add_placement.set_sensitive(
-            curves.measurement.is_some()
-                && curves.measurement_set.is_none()
-                && count < massiveeq_core::MAX_PLACEMENTS,
-        );
+        ui.add_placement
+            .set_visible(curves.measurement.is_some() && curves.measurement_set.is_none());
+        ui.add_placement
+            .set_sensitive(count < massiveeq_core::MAX_PLACEMENTS);
         ui.clear_placements.set_visible(count > 0);
         ui.fit_bass
             .set_sensitive(curves.measurement.is_some() && curves.target.is_some());
@@ -3102,8 +3137,9 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         // A fit result describes the curves it was made from.
         ui.fit_result.set_visible(false);
         let has_measurement = curves.measurement.is_some();
-        ui.measurement_details.set_sensitive(has_measurement);
-        ui.clear_measurement.set_sensitive(has_measurement);
+        // Only what applies shows: details and clear once something is loaded.
+        ui.measurement_details.set_visible(has_measurement);
+        ui.clear_measurement.set_visible(has_measurement);
         let named = |metadata: Option<&massiveeq_core::CurveMetadata>, fallback: &str| {
             metadata
                 .map(|metadata| metadata.source.trim().to_owned())
@@ -3128,8 +3164,9 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         } else {
             ui.menu.remove_css_class("on");
         }
-        ui.target_details.set_sensitive(has_target);
-        ui.clear_target.set_sensitive(has_target);
+        ui.show_curves.set_sensitive(has_measurement || has_target);
+        ui.target_details.set_visible(has_target);
+        ui.clear_target.set_visible(has_target);
         let adjustment = curves.target_adjustment;
         model.applying_adjustment.set(true);
         for (scale, value, gain) in [
@@ -3234,7 +3271,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         clear_measurement,
     ] = <[gtk::Button; 4]>::try_from(menu::actions(
         &measurement,
-        &["Load…", "Placement +", "Details", "Clear"],
+        &["Load…", "Add placement…", "Details", "Clear"],
     ))
     .expect("four actions");
     load_measurement.set_tooltip_text(Some(format_note));
@@ -3248,7 +3285,9 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
-    add_placement.set_sensitive(false);
+    for button in [&add_placement, &measurement_details, &clear_measurement] {
+        button.set_visible(false);
+    }
     add_placement.set_tooltip_text(Some(
         "Add another measurement of this headphone after putting it on again. \
          The graph shows how much its response moves between placements.",
@@ -3267,6 +3306,8 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         <[gtk::Button; 3]>::try_from(menu::actions(&target, &["Load…", "Details", "Clear"]))
             .expect("three actions");
     load_target.set_tooltip_text(Some(format_note));
+    target_details.set_visible(false);
+    clear_target.set_visible(false);
     for (button, name) in [
         (&load_target, "Load target"),
         (&target_details, "Target details"),
@@ -4362,8 +4403,11 @@ fn build_graph_tone(tone: &Rc<ToneUi>) -> (adw::WrapBox, GraphToneUi) {
         let clock = clock.clone();
         let speed = speed.clone();
         let ticking = ticking.clone();
+        let cursor = cursor.clone();
         move |button| {
             if button.is_active() {
+                // A sweep moves the tone itself; the graph goes back to bands.
+                cursor.set_active(false);
                 tone.signal.buttons[0].set_active(true);
                 if tone.frequency.value() >= 0.999 {
                     tone.frequency.set_value(0.0);
@@ -5337,6 +5381,15 @@ fn band_at(document: &ProfileDocument, x: f64, y: f64, width: f64, height: f64) 
 /// Delete one band as its own undo step. The next band (or the last) stays
 /// selected only if this one was, so deleting from the graph or a chip
 /// does not open another band's panel. Returns whether a band was removed.
+/// While Tone cursor is on, the graph moves the tone; band gestures wait.
+fn tone_cursor_active(model: &Model) -> bool {
+    model
+        .graph_tone
+        .borrow()
+        .as_ref()
+        .is_some_and(|ui| ui.cursor.is_active())
+}
+
 fn remove_band(
     model: &Rc<Model>,
     buffer: &gtk::TextBuffer,
@@ -5345,6 +5398,8 @@ fn remove_band(
     index: usize,
 ) -> bool {
     model.history.borrow_mut().checkpoint();
+    // The ring would otherwise land on the band that takes this index.
+    model.overlay.borrow_mut().hovered = None;
     let snapshot = {
         let mut document = model.document.borrow_mut();
         let Some(document) = document.as_mut() else {
@@ -6384,8 +6439,15 @@ fn update_device_controls(
     bypass.set_sensitive(
         pending_bypassed.is_none() && has_ab_source && matches!(device.channels, 1 | 2),
     );
-    // Light the picker's dot while this profile plays on the output.
-    let routed = selected_matches && device.connected && !displayed_bypassed;
+    // Light the picker's dot only while this profile is audible on the
+    // output: not with the engine off, its filters off, or A/B on the other.
+    let routed = device.connected
+        && !model.engine_off.get()
+        && model.current_id.borrow().as_deref().is_some_and(|id| {
+            let comparisons = model.comparisons.borrow();
+            device.effective_profile_id(&comparisons) == Some(id)
+                && device.is_filtering(&comparisons, displayed_bypassed)
+        });
     if routed != drop.has_css_class("routed") {
         if routed {
             drop.add_css_class("routed");
@@ -7626,8 +7688,9 @@ fn install_css() {
             border-radius: 999px;
             box-shadow: none;
             color: @dim;
-            min-height: 34px;
-            min-width: 34px;
+            margin-left: 8px;
+            min-height: 36px;
+            min-width: 36px;
             padding: 0;
         }
 
@@ -7640,6 +7703,24 @@ fn install_css() {
             background-color: @ink;
             border-color: @ink;
             color: @ground;
+        }
+
+        /* Pressed: classed controls set their own fills, so each says how
+           it presses. */
+        .graph-layers menubutton.layer-button > button:active,
+        button.view-toggle:active,
+        button.menu-command:active {
+            background-color: alpha(@ink, 0.14);
+        }
+
+        button.view-toggle:checked:active,
+        popover button.menu-primary:active {
+            background-color: shade(@ink, 0.85);
+            color: @ground;
+        }
+
+        button.menu-action:active {
+            color: alpha(@ink, 0.7);
         }
 
         .text-page {
@@ -8296,6 +8377,10 @@ fn install_css() {
 
         .paper .knob-value {
             color: @paper_ink;
+        }
+
+        .paper entry.knob-value {
+            background-color: @paper_raised;
         }
 
         .paper .knob-value.signal-blue {

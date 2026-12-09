@@ -12,6 +12,8 @@ use std::{
 pub const LEFT: f64 = 58.0;
 pub const RIGHT: f64 = 24.0;
 pub const TOP: f64 = 52.0;
+/// The middle of the row above the plot, shared with the buttons there.
+const LEGEND_ROW: f64 = 27.0;
 pub const BOTTOM: f64 = 42.0;
 /// Half the vertical range: ±10 dB for EQ alone, wider behind curves.
 const EQ_RANGE_DB: f64 = 10.0;
@@ -51,6 +53,9 @@ pub struct Overlay {
     pub no_channel_legend: bool,
     /// The band under the pointer, which a press would pick up.
     pub hovered: Option<usize>,
+    /// Where the curve legend starts: after the buttons over the plot's
+    /// top left, on their row.
+    pub legend_left: f64,
 }
 
 impl Overlay {
@@ -680,7 +685,7 @@ fn draw_curves(
 
     // Legend, above the plot on the left: a short line, then its name.
     theme::label_font(cr, if width < 330.0 { 9.5 } else { 10.0 });
-    let mut x = if width < 330.0 { LEFT } else { LEFT + 8.0 };
+    let mut x = (if width < 330.0 { LEFT } else { LEFT + 8.0 }).max(overlay.legend_left + 16.0);
     let mut key = |label: &str, rgb: theme::Rgb, dotted: bool| {
         theme::source(cr, rgb, 0.95);
         cr.set_line_width(if dotted { 1.4 } else { 2.0 });
@@ -688,13 +693,13 @@ fn draw_curves(
             cr.set_dash(&[1.0, 3.0], 0.0);
             cr.set_line_cap(cairo::LineCap::Round);
         }
-        cr.move_to(x, 13.5);
-        cr.line_to(x + 14.0, 13.5);
+        cr.move_to(x, LEGEND_ROW);
+        cr.line_to(x + 14.0, LEGEND_ROW);
         let _ = cr.stroke();
         cr.set_dash(&[], 0.0);
         cr.set_line_cap(cairo::LineCap::Butt);
         theme::source(cr, theme::palette().dim, 1.0);
-        cr.move_to(x + 20.0, 17.0);
+        cr.move_to(x + 20.0, LEGEND_ROW + 3.5);
         let _ = cr.show_text(label);
         x += 34.0
             + cr.text_extents(label)
