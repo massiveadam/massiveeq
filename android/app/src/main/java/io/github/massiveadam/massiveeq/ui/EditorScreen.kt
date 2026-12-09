@@ -221,7 +221,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
     }
 }
 
-private fun earColor(channels: ChannelSelection) = when (channels) {
+internal fun earColor(channels: ChannelSelection) = when (channels) {
     ChannelSelection.All -> Palette.text
     ChannelSelection.Left -> Palette.blue
     ChannelSelection.Right -> Palette.red

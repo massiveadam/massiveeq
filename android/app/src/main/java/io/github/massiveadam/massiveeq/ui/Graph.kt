@@ -22,11 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.massiveadam.massiveeq.ChannelSelection
 import io.github.massiveadam.massiveeq.Filter
 import io.github.massiveadam.massiveeq.ProfileAnalysis
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
@@ -46,7 +44,8 @@ fun dbToY(db: Double, height: Float): Float = ((GRAPH_DB - db) / (2 * GRAPH_DB) 
 fun yToDb(y: Float, height: Float): Double = GRAPH_DB - (y / height) * 2 * GRAPH_DB
 
 /** Where a band's handle sits: gainless bands ride the 0 dB line. */
-private fun Filter.handleDb(): Double = if (kind.hasGain) gainDb else 0.0
+private fun Filter.handlePosition(width: Float, height: Float): Offset =
+    Offset(freqToX(frequency, width), dbToY(if (kind.hasGain) gainDb else 0.0, height))
 
 interface GraphCallbacks {
     fun select(index: Int?)
@@ -58,9 +57,8 @@ interface GraphCallbacks {
 }
 
 /**
- * The response graph: log frequency, ±20 dB, the summed response, and a
- * numbered handle per band. Drag a handle to move it, pinch to change the
- * selected band's Q, double-tap empty space to add a band.
+ * The response graph shows enabled bands as faint dots until selected.
+ * Drag a band to move it, pinch to change its Q, or double-tap empty space to add a band.
  */
 @Composable
 fun ResponseGraph(
@@ -84,20 +82,19 @@ fun ResponseGraph(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
+                val selectedAtDown = currentSelected
                 val hit = currentFilters.withIndex()
                     .filter { (_, f) -> f.enabled }
-                    .map { (i, f) -> i to hypot(freqToX(f.frequency, w) - down.position.x, dbToY(f.handleDb(), h) - down.position.y) }
+                    .map { (i, f) -> i to (f.handlePosition(w, h) - down.position).getDistance() }
                     .filter { it.second < hitRadius }
-                    .minByOrNull { it.second }?.first
+                    .minWithOrNull(compareBy<Pair<Int, Float>> { it.second }.thenBy { it.first != selectedAtDown })
+                    ?.first
                 var dragging = false
                 var pinching = false
                 var moved = false
                 var lastSpan = 0f
                 val start = down.position
-                val grab = hit?.let { i ->
-                    val f = currentFilters[i]
-                    Offset(freqToX(f.frequency, w), dbToY(f.handleDb(), h)) - start
-                } ?: Offset.Zero
+                val grab = hit?.let { currentFilters[it].handlePosition(w, h) - start } ?: Offset.Zero
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Main)
                     val pressed = event.changes.filter { it.pressed }
@@ -157,6 +154,18 @@ fun ResponseGraph(
         },
     ) {
         drawGrid(measurer)
+        // Keep the response above the ghost handles so it reads through a dense cluster.
+        val ghostStroke = Stroke(1.dp.toPx())
+        filters.forEachIndexed { index, filter ->
+            if (filter.enabled && index != selected) {
+                drawCircle(
+                    color = earColor(filter.channels).copy(alpha = 0.6f),
+                    radius = 2.75.dp.toPx(),
+                    center = filter.handlePosition(size.width, size.height),
+                    style = ghostStroke,
+                )
+            }
+        }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
             val right = a.right.response.map { it.frequency to it.gainDb }
@@ -169,7 +178,11 @@ fun ResponseGraph(
                 drawResponse(left, Palette.text)
             }
         }
-        filters.forEachIndexed { i, f -> drawHandle(measurer, i, f, i == selected) }
+        if (selected != null) {
+            filters.getOrNull(selected)?.takeIf { it.enabled }?.let { filter ->
+                drawSelectedHandle(measurer, selected, filter)
+            }
+        }
     }
 }
 
@@ -230,26 +243,12 @@ private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Co
     drawPath(path, color, style = Stroke(2.dp.toPx()))
 }
 
-private fun DrawScope.drawHandle(measurer: TextMeasurer, index: Int, filter: Filter, selected: Boolean) {
-    // As the desktop: disabled bands have no handle; rings in their ear's colour.
-    if (!filter.enabled) return
-    val center = Offset(freqToX(filter.frequency, size.width), dbToY(filter.handleDb(), size.height))
-    val ear = when (filter.channels) {
-        ChannelSelection.All -> Palette.text
-        ChannelSelection.Left -> Palette.blue
-        ChannelSelection.Right -> Palette.red
-    }
-    val radius = (if (selected) 11.5f else 10f).dp.toPx()
-    if (selected) {
-        drawCircle(ear.copy(alpha = 0.55f), radius + 5.dp.toPx(), center, style = Stroke(1.dp.toPx()))
-        drawCircle(ear, radius, center)
-    } else {
-        drawCircle(Palette.background.copy(alpha = 0.92f), radius, center)
-        drawCircle(ear.copy(alpha = 0.95f), radius, center, style = Stroke(1.4.dp.toPx()))
-    }
-    val style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Palette.background else ear)
-    val layout = measurer.measure("${index + 1}", style)
-    drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
+private fun DrawScope.drawSelectedHandle(measurer: TextMeasurer, index: Int, filter: Filter) {
+    val center = filter.handlePosition(size.width, size.height)
+    drawCircle(earColor(filter.channels), radius = 9.5.dp.toPx(), center = center)
+    val style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Palette.background)
+    val label = measurer.measure("${index + 1}", style)
+    drawText(label, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
 }
 
 /** Q change for a pinch: keep it within the editor's range. */
