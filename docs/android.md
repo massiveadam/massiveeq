@@ -11,6 +11,43 @@ CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
 signing keys. Updates from the signed 0.1.2 release install in place.
 
+## Playback mode
+
+Select a mode in **Settings → Playback mode**, then turn EQ on. Changing
+the mode stops EQ so the two audio paths cannot run together.
+
+- **Shizuku** is the default. It redirects supported playback through a
+  Shizuku user service. MassiveEQ can reconnect after Shizuku restarts.
+- **Playback capture** is experimental. It uses Android's playback capture
+  API and the same MassiveEQ DSP. It runs without a Shizuku service after
+  one-time ADB setup. Android asks for capture consent each time you start
+  it. Only apps that allow playback capture can use this mode.
+
+To enable session discovery for Playback capture, connect the phone to a
+computer with ADB and run:
+
+```sh
+adb shell pm grant io.github.massiveadam.massiveeq android.permission.DUMP
+```
+
+Return to MassiveEQ. Turn EQ on, grant the audio permission, then approve
+Android's capture prompt. The prompt describes screen sharing because Android
+uses the same consent screen for audio. MassiveEQ opens a playback recorder
+and processes its samples in memory. It doesn't open a screen capture or
+record from the microphone. If the source audio cannot be captured and
+muted, it plays unprocessed. Other session effects can prevent muting.
+An app's own volume fades and ducking may differ in the copied stream.
+
+The ADB grant lets MassiveEQ inspect Android's audio routes to identify
+the exact sessions copied to its recorder. To remove it, turn EQ off and run:
+
+```sh
+adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP
+```
+
+[Android playback capture](https://developer.android.com/media/platform/av-capture) ·
+[Rootless JamesDSP source](https://github.com/timschneeb/RootlessJamesDSP/tree/adf8180cbb62b7dc9c84387f425b07c98ec1d3a0)
+
 ## Why this route
 
 Measured on a Pixel 10 Pro (Android 17) over USB audio with an in-ear mic,

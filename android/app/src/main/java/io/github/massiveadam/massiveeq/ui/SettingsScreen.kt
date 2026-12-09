@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.massiveadam.massiveeq.Controller
 import io.github.massiveadam.massiveeq.Player
+import io.github.massiveadam.massiveeq.PlaybackMode
+import io.github.massiveadam.massiveeq.ProjectionEngine
 import kotlinx.coroutines.delay
 
 @Composable
@@ -43,6 +45,7 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
     val engine by controller.state.collectAsState()
     val settings by controller.settings.collectAsState()
     var players by remember { mutableStateOf<List<Player>>(emptyList()) }
+    val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
 
     // Live coverage while this screen is open.
     LaunchedEffect(engine.connected, engine.running) {
@@ -55,6 +58,28 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         AccountSection(controller)
+
+        SettingsSection("PLAYBACK MODE")
+        Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("SHIZUKU", active = engine.mode == PlaybackMode.Shizuku) {
+                controller.selectMode(PlaybackMode.Shizuku)
+            }
+            Pill("PLAYBACK CAPTURE", active = engine.mode == PlaybackMode.PlaybackCapture) {
+                controller.selectMode(PlaybackMode.PlaybackCapture)
+            }
+        }
+        if (engine.mode == PlaybackMode.PlaybackCapture) {
+            Note("Experimental. No Shizuku service. Allow Android playback capture each time you turn EQ on.")
+            if (!setup.first().ok) {
+                Note("From a connected computer, run this once, then return here.")
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Note("adb shell pm grant ${context.packageName} ${ProjectionEngine.DUMP_PERMISSION}")
+                }
+            }
+            engine.captureStatus?.let { Note(it) }
+        } else {
+            Note("Routes supported playback directly through MassiveEQ using Shizuku.")
+        }
 
         SettingsSection("PLAYING NOW")
         Text(
@@ -94,10 +119,10 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
         ) { on -> controller.updateSettings { it.copy(textEditor = on) } }
 
         SettingsSection("SETUP")
-        val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
         setup.forEach { item -> SetupRow(item) }
         Text(
-            "After a reboot, start Shizuku again; MassiveEQ reconnects by itself.",
+            if (engine.mode == PlaybackMode.Shizuku) "After a reboot, start Shizuku again. MassiveEQ reconnects."
+            else "After a reboot or if Android ends capture, turn EQ on again to grant a new session.",
             style = SettingsType.note,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )

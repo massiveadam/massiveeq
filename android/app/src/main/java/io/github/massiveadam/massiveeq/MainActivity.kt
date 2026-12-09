@@ -1,8 +1,12 @@
 package io.github.massiveadam.massiveeq
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,12 +87,45 @@ import io.github.massiveadam.massiveeq.ui.Type
 class MainActivity : ComponentActivity() {
     private val controller get() = (application as App).controller
 
+    private val captureConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val consent = result.data
+        if (result.resultCode == Activity.RESULT_OK && consent != null) {
+            controller.startPlaybackCapture(consent)
+        } else {
+            controller.capturePermissionDenied("Playback capture was cancelled.")
+        }
+    }
+
+    private val capturePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestPlaybackCapture()
+        else controller.capturePermissionDenied("Android requires audio permission for playback capture.")
+    }
+
+    private fun requestPlaybackCapture() {
+        if (controller.state.value.mode != PlaybackMode.PlaybackCapture || controller.state.value.enabled) return
+        when {
+            !ProjectionEngine.canReadRoutes(this) ->
+                controller.capturePermissionDenied("Complete the one-time ADB setup in Settings.")
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+                capturePermission.launch(Manifest.permission.RECORD_AUDIO)
+            else -> {
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                val request = if (Build.VERSION.SDK_INT >= 34) {
+                    manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                } else {
+                    manager.createScreenCaptureIntent()
+                }
+                captureConsent.launch(request)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         io.github.massiveadam.massiveeq.ui.Palette.useSystemAccent(this)
         handleDebugCommand(intent)
-        setContent { MassiveTheme { Main(controller) } }
+        setContent { MassiveTheme { Main(controller, ::requestPlaybackCapture) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -105,7 +142,8 @@ class MainActivity : ComponentActivity() {
     private fun handleDebugCommand(intent: Intent?) {
         if (!BuildConfig.DEBUG) return
         when (intent?.getStringExtra("cmd")) {
-            "on" -> controller.enable()
+            "on" -> if (controller.state.value.mode == PlaybackMode.Shizuku) controller.enable()
+                else requestPlaybackCapture()
             "off" -> controller.disable()
             "filters_off" -> if (!controller.state.value.filtersOff) controller.toggleFiltersOff()
             "filters_on" -> if (controller.state.value.filtersOff) controller.toggleFiltersOff()
@@ -119,7 +157,7 @@ private enum class Tab(val title: String, val glyph: Glyph) {
 }
 
 @Composable
-private fun Main(controller: Controller) {
+private fun Main(controller: Controller, requestPlaybackCapture: () -> Unit) {
     val editor: EditorModel = viewModel { EditorModel(controller) }
     val library by controller.libraryState.collectAsState()
     val engine by controller.state.collectAsState()
@@ -178,7 +216,7 @@ private fun Main(controller: Controller) {
     ) {
         Scaffold(
             containerColor = Palette.background,
-            bottomBar = { StatusBar(controller, engine, setup) { navigate(Tab.Settings.ordinal) } },
+            bottomBar = { StatusBar(controller, engine, setup, requestPlaybackCapture) { navigate(Tab.Settings.ordinal) } },
         ) { padding ->
             val modifier = Modifier.padding(padding).fillMaxSize()
             when (Tab.entries[tab]) {
@@ -295,7 +333,13 @@ private fun Drawer(selected: Int, engine: EngineState, setupProblems: Int, onSel
  * plays (or why nothing is), the filters toggle and the master switch.
  */
 @Composable
-private fun StatusBar(controller: Controller, engine: EngineState, setup: List<SetupItem>, onOpenSettings: () -> Unit) {
+private fun StatusBar(
+    controller: Controller,
+    engine: EngineState,
+    setup: List<SetupItem>,
+    requestPlaybackCapture: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val context = LocalContext.current
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     Column(Modifier.fillMaxWidth().background(Palette.surface).navigationBarsPadding()) {
@@ -333,7 +377,9 @@ private fun StatusBar(controller: Controller, engine: EngineState, setup: List<S
                 Switch(
                     checked = engine.enabled,
                     onCheckedChange = { on ->
-                        if (on) {
+                        if (on && engine.mode == PlaybackMode.PlaybackCapture) {
+                            requestPlaybackCapture()
+                        } else if (on) {
                             if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                 notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
@@ -363,19 +409,21 @@ private fun StatusBar(controller: Controller, engine: EngineState, setup: List<S
             val problems = setup.filter { !it.ok }
             problems.firstOrNull()?.let { item ->
                 Warning(item, more = problems.size - 1, onMore = onOpenSettings)
-            } ?: engine.error?.let { Text(it, style = Type.note.copy(color = Palette.error), maxLines = 3) }
+            }
+            engine.error?.let { Text(it, style = Type.note.copy(color = Palette.error), maxLines = 3) }
         }
     }
 }
 
 private fun processing(engine: EngineState) =
-    engine.enabled && engine.shizuku == ShizukuState.Ready && engine.running &&
+    engine.enabled && engine.running && (engine.mode == PlaybackMode.Shizuku || engine.captureActive) &&
         !engine.globalBypass && engine.profileName != null && !engine.filtersOff
 
 private fun playingLine(engine: EngineState): String = when {
     !engine.enabled -> "EQ off: playing unprocessed"
-    engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
+    engine.mode == PlaybackMode.Shizuku && engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
     !engine.running -> "Starting…"
+    engine.mode == PlaybackMode.PlaybackCapture && !engine.captureActive -> "Waiting for capturable audio"
     engine.globalBypass -> "All filters off"
     engine.profileName == null -> "On · no profile for this output"
     engine.filtersOff -> "${engine.profileName} (filters off)"

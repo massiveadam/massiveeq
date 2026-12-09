@@ -84,6 +84,7 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
 tasks.named("preBuild") { dependsOn(cargoNdk) }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

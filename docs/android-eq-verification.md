@@ -83,26 +83,27 @@ other EQ or audio effects.
    on Bluetooth as its own run. Report latency and dropouts separately
    from frequency-response error.
 
-## Android playback modes
+## Verify both Android playback modes
 
-The current Shizuku service redirects media through an Android audio
-policy and processes it with MassiveEQ's Rust DSP. Android returns playback
-to the regular output when that policy is removed.
+Use [the Android setup guide](android.md#playback-mode) to set up both modes.
+Run the dry and filtered headphone captures with the same player, preset,
+route and volume. Capture the overall gain and shape for each mode.
 
-A second mode could use Android's `MediaProjection` and
-`AudioPlaybackCapture` APIs and feed the same Rust engine. Playback capture
-copies audio, so the mode would also need to mute the captured source
-sessions and exclude its own output from capture. Rootless JamesDSP uses
-per-session effects for muting and offers Shizuku or ADB for session
-discovery setup. A MassiveEQ mode with one-time ADB setup could run
-without a Shizuku service. It would still require projection consent,
-and apps that opt out of capture would play without EQ.
-[Android playback capture](https://developer.android.com/media/platform/av-capture) ·
-[Rootless JamesDSP source](https://github.com/timschneeb/RootlessJamesDSP/tree/adf8180cbb62b7dc9c84387f425b07c98ec1d3a0)
+The Android 17 emulator ran both modes with the seven-filter profile
+assigned to its speaker. The test confirmed that switching away from
+Shizuku removed its route, that Playback capture left a track that opted
+out unprocessed, and that Android's Active apps stop and a forced process
+stop both removed the mute and capture route while the player kept
+running. The route checks use Android's audio-policy and AudioFlinger
+diagnostics. Headphone response, playback latency and physical route
+changes require the test above.
 
-The first prototype should use one known capturable player. Verify a
-single audible stream, unchanged playback in excluded apps, and immediate
-return to normal audio when capture stops or the muting effect loses
-control. Then measure the USB and Bluetooth paths. An app-only setup
-would still need a reliable way to identify and mute other players'
-sessions. [Android anonymizes session IDs in public playback configurations](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/media/java/android/media/AudioPlaybackConfiguration.java).
+| Scenario | What to check |
+| --- | --- |
+| Start with local 48 kHz PCM | Only the processed stream is audible. The narrow cuts and bass shelf match the reference within the spread of the baseline takes. |
+| Start with capture blocked by the player | The player stays audible and unchanged. MassiveEQ reports the session as unprocessed. |
+| Start or stop one player while another plays | No sustained double playback, silence or level jump. A second session that cannot be muted makes Playback capture fall back to the original audio. |
+| Stop EQ, revoke capture, or force-stop MassiveEQ | The original audio resumes. The processed output and its effects disappear. |
+| Change modes while audio is playing | EQ turns off. Start the other mode and verify that only its route is attached. |
+| Move between wired and Bluetooth outputs | The output and assigned profile follow the route. Record added playback delay and changes in underrun counts on each route. |
+| Reopen or reboot | The selected mode is remembered. Playback capture starts only after new Android consent. |
