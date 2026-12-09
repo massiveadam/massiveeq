@@ -15,10 +15,29 @@ fi
 : "${MEQ_SIGNING_PASSWORD:?The signing identity password is missing.}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/massiveeq-keychain.XXXXXXXX")
 keychain="$work/release.keychain-db"
-trap '/usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+search_list_changed=0
+cleanup() {
+    if [[ "$search_list_changed" == 1 ]]; then
+        /usr/bin/security list-keychains -d user -s "${prior_keychains[@]}"
+    fi
+    /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
 password=$(/usr/bin/openssl rand -hex 32)
 /usr/bin/security create-keychain -p "$password" "$keychain"
+/usr/bin/security set-keychain-settings "$keychain"
 /usr/bin/security unlock-keychain -p "$password" "$keychain"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # codesign can need the user search list even with an explicit keychain.
+    prior_keychains=()
+    search_list=$(/usr/bin/security list-keychains -d user)
+    while IFS= read -r path; do
+        if [[ -n "$path" ]]; then prior_keychains+=("$path"); fi
+    done < <(sed -n 's/^[[:space:]]*"\(.*\)"$/\1/p' <<< "$search_list")
+    /usr/bin/security list-keychains -d user -s "$keychain" ${prior_keychains[@]+"${prior_keychains[@]}"}
+    search_list_changed=1
+fi
 echo "Importing the release signing identity."
 /usr/bin/security import "$MEQ_SIGNING_P12" -t cert -f pkcs12 -k "$keychain" \
     -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
@@ -27,7 +46,7 @@ if ! /usr/bin/security find-identity -p codesigning "$keychain" | grep -Fq "$ide
     exit 1
 fi
 echo "Authorizing codesign to use the private key."
-/usr/bin/security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+/usr/bin/security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 # The explicit keychain keeps the identity out of the login keychain.
 # The private identity has no timestamp service.
 echo "Signing MassiveEQ with the pinned identity."
