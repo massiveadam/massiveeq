@@ -39,6 +39,13 @@
 (() => {
   const download = document.querySelector("[data-macos-download]");
   if (!download) return;
+  // The ZIP downloads in place, so explain the first launch while it does.
+  const steps = document.getElementById("mac-first-launch");
+  download.addEventListener("click", () => {
+    if (steps && steps.showModal && download.href.endsWith(".zip")) {
+      setTimeout(() => steps.showModal(), 0);
+    }
+  });
   fetch("https://api.github.com/repos/massiveadam/massiveeq/releases")
     .then(response => response.ok ? response.json() : null)
     .then(releases => {

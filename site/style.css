@@ -235,7 +235,22 @@ dd { margin: 0; }
 .platform .store .dot { color: var(--ink); }
 .platform .store a { color: var(--dim); }
 .platform .store a:hover { color: var(--ink); }
-.platform .first-launch, .brew-install { margin: 1rem 0 0; font-size: 0.875rem; }
+.brew-install { margin: 1rem 0 0; font-size: 0.875rem; }
+.notice {
+  width: min(36rem, calc(100vw - 2rem));
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  border: 1px solid var(--edge);
+  background: var(--ground);
+  color: var(--ink);
+}
+.notice::backdrop { background: #000000D9; }
+.notice h3 { margin: 0.75rem 0 1.25rem; font-size: clamp(1.4rem, 2.4vw, 1.9rem); }
+.notice ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.75rem; }
+.notice li { padding-left: 0.25rem; }
+.notice li::marker { font-family: var(--mono); font-size: 0.8em; color: var(--dim); }
+.notice-note { margin: 1.5rem 0 0; color: var(--dim); font-size: 0.875rem; }
+.notice .actions { margin-top: 1.75rem; }
+.notice button { cursor: pointer; }
 .brew-install summary { cursor: pointer; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
 .brew-install summary:hover, .brew-install[open] summary { color: var(--ink); }
 .brew-install pre { margin-block: 0.7rem; }
