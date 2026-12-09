@@ -1,5 +1,5 @@
 /* Colours come from design/tokens.json; scripts/check-brand.py keeps them in step.
-   Black and white only. Inter (light) for text, JetBrains Mono capitals for labels
+   Black and white, plus the brand green for measured data. Inter (light) for text, JetBrains Mono capitals for labels
    and figures; the pixel lettering lives only in the logo. */
 @font-face {
   font-family: "Inter";
@@ -21,6 +21,7 @@
   --rule: #2A2A2F;
   --ink: #F2F2EE;
   --dim: #8A8A90;
+  --green: #35E08F;
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
   --cell: 240px;
@@ -202,6 +203,39 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 .specs > div { display: grid; grid-template-columns: 11rem 1fr; align-items: baseline; gap: 1rem; padding: 1.1rem 0; border-bottom: 1px solid var(--edge); background: var(--ground); }
 dt { color: var(--dim); }
 dd { margin: 0; }
+
+/* Accuracy: the measured response over the filter math, then the difference.
+   The plots stretch to the frame (non-scaling strokes keep lines even), so the
+   axis labels are HTML placed by percentage and stay readable on phones. */
+.accuracy { margin-top: clamp(2.5rem, 5vw, 4rem); }
+.accuracy + .specs { margin-top: clamp(2rem, 4vw, 3rem); }
+.acc-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0.25rem 0 1rem 2.5rem; }
+.acc-legend .label { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); }
+.acc-key { display: inline-block; width: 1.4rem; border-top: 2px solid var(--green); }
+.acc-key.ref { border-top: 2px dashed var(--ink); }
+.acc-plot { position: relative; margin-left: 2.5rem; }
+.acc-plot.response { height: clamp(14rem, 32vw, 24rem); }
+.acc-plot.difference { height: clamp(4.5rem, 8vw, 6rem); }
+.acc-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.acc-plot path, .acc-plot line { fill: none; vector-effect: non-scaling-stroke; }
+.acc-grid line { stroke: var(--rule); stroke-width: 1; }
+.acc-grid line.zero { stroke: var(--edge); }
+.acc-ref { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 4 5; }
+.acc-meas { stroke: var(--green); stroke-width: 2; }
+.acc-band { fill: var(--green); fill-opacity: 0.1; }
+.acc-db { position: absolute; inset: 0 auto 0 -2.5rem; width: 2rem; }
+.acc-db span, .acc-hz span {
+  position: absolute;
+  font: 400 0.65rem/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  transform: translateY(-50%);
+}
+.acc-db span { right: 0; }
+.acc-sub { margin: 1.5rem 0 0.75rem 2.5rem; }
+.acc-hz { position: relative; height: 1.25rem; margin: 0.5rem 0 0 2.5rem; }
+.acc-hz span { top: 50%; transform: translate(-50%, -50%); }
+.acc-hz span:first-child { transform: translate(0, -50%); }
 
 /* Feature index. Each pair is one feature on both platforms: a desktop shot
    (16:10) beside a full phone screen (1080 x 2270), with one caption under
