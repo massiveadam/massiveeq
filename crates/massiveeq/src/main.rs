@@ -700,15 +700,39 @@ fn build_ui(app: &adw::Application) {
     status.set_visible(false);
     notes.append(&status);
     notes.append(&curve_context);
+    // An empty notes box would still take the dock's row spacing.
+    let sync_notes = {
+        let notes = notes.clone();
+        move || {
+            let mut child = notes.first_child();
+            let mut any = false;
+            while let Some(widget) = child {
+                any |= widget.is_visible();
+                child = widget.next_sibling();
+            }
+            notes.set_visible(any);
+        }
+    };
+    sync_notes();
+    for note in [
+        device_state.upcast_ref::<gtk::Widget>(),
+        status.upcast_ref(),
+        curve_context.upcast_ref(),
+    ] {
+        let sync_notes = sync_notes.clone();
+        note.connect_visible_notify(move |_| sync_notes());
+    }
     // The bottom of the plot holds the status notes and, under them, the
     // playback controls (bypass, tone, volume, output). Both float over the
     // graph inside its axes, leaving the footer's width to the band chips.
     let plot_foot = gtk::Box::new(gtk::Orientation::Vertical, 8);
     plot_foot.set_halign(gtk::Align::Start);
     plot_foot.set_valign(gtk::Align::End);
-    plot_foot.set_margin_start(graph::LEFT as i32 + 8);
+    // Inset from the plot's left and bottom axes by the same gap.
+    const DOCK_INSET: i32 = 16;
+    plot_foot.set_margin_start(graph::LEFT as i32 + DOCK_INSET);
     plot_foot.set_margin_end(graph::RIGHT as i32 + 8);
-    plot_foot.set_margin_bottom(graph::BOTTOM as i32 + 8);
+    plot_foot.set_margin_bottom(graph::BOTTOM as i32 + DOCK_INSET);
     plot_foot.append(&notes);
     plot_foot.add_css_class(band_panel::PANEL_FLOOR_CLASS);
     plot_foot.add_css_class("plot-dock");
