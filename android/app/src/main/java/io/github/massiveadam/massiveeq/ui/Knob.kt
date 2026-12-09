@@ -109,6 +109,8 @@ fun Knob(
         }
     }
     val editValue = Modifier.clickable { editing = true }
+    val valueStyle = Type.interfaceLabel.copy(color = Palette.text, letterSpacing = 0.sp)
+    val labelStyle = Type.interfaceLabel.copy(color = Palette.muted, fontSize = 10.sp)
     if (compact) {
         Row(
             modifier = modifier,
@@ -117,8 +119,8 @@ fun Knob(
         ) {
             dial()
             Column {
-                Text(label, style = Type.interfaceLabel.copy(fontSize = 9.sp, color = Palette.muted), maxLines = 1)
-                Text(display, style = Type.value.copy(fontSize = 11.sp), maxLines = 1, modifier = editValue)
+                Text(label, style = labelStyle.copy(fontSize = 9.sp), maxLines = 1)
+                Text(display, style = valueStyle.copy(fontSize = 11.sp), maxLines = 1, modifier = editValue)
             }
         }
     } else {
@@ -128,8 +130,8 @@ fun Knob(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             dial()
-            Text(display, style = Type.value, maxLines = 1, modifier = editValue)
-            Text(label, style = Type.label, maxLines = 1)
+            Text(display, style = valueStyle, maxLines = 1, modifier = editValue)
+            Text(label, style = labelStyle, maxLines = 1)
         }
     }
     if (editing) {

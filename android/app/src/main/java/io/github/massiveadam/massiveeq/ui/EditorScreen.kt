@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -24,12 +26,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -115,7 +117,7 @@ fun EditorScreen(
                 onGestureEnd = model::checkpoint,
                 parse = { it.trim().toDoubleOrNull()?.takeIf { v -> kotlin.math.abs(v) <= 1.5 } },
                 bipolar = true,
-                size = 30.dp,
+                size = 48.dp,
                 compact = true,
             )
             Knob(
@@ -129,7 +131,7 @@ fun EditorScreen(
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 bipolar = true,
-                size = 30.dp,
+                size = 48.dp,
                 compact = true,
             )
         }
@@ -321,25 +323,23 @@ private fun BandRow(model: EditorModel, index: Int, filter: io.github.massiveada
 @Composable
 private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github.massiveadam.massiveeq.Filter>) {
     val filter = selected?.let { filters.getOrNull(it) }
-    Column(Modifier.fillMaxWidth().background(Palette.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.grid))
-        Box(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().background(Palette.background)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+        Box(Modifier.fillMaxWidth()) {
             if (filter != null) {
                 BandPanel(model, selected!!, filter)
             } else {
-                // Keep the same height as the selected panel. The action sits above its hidden controls.
+                // Measure the panel so selecting a band keeps the editor in place.
                 Box(Modifier.alpha(0f).clearAndSetSemantics {}) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
                 Box(
-                    Modifier.matchParentSize().pointerInput(Unit) {
-                        awaitPointerEventScope { while (true) awaitPointerEvent() }
-                    },
+                    Modifier.matchParentSize().clickable(role = Role.Button) { model.addBand(1000.0, 0.0) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    EditorAction("+ BAND", primary = true) { model.addBand(1000.0, 0.0) }
+                    Text("+ BAND", style = Type.interfaceLabel.copy(color = Palette.text))
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.grid))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
     }
 }
 
@@ -369,10 +369,6 @@ private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis) {
     )
 }
 
-/**
- * One band's controls: a single row for what it is (number, type, ears,
- * on/off, delete), then its three dials.
- */
 @Composable
 private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massiveadam.massiveeq.Filter) {
     fun edit(change: (io.github.massiveadam.massiveeq.Filter) -> io.github.massiveadam.massiveeq.Filter) {
@@ -380,39 +376,41 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
         model.updateBand(index, change)
         model.checkpoint()
     }
-    val ear = earColor(filter.channels)
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Gutter),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("BAND ${index + 1}", style = Type.interfaceLabel.copy(color = Palette.muted), maxLines = 1)
+            KindMenu(filter.kind, Modifier.weight(1f)) { kind -> edit { it.copy(kind = kind) } }
             Box(
-                Modifier.size(28.dp).clip(CircleShape).background(if (filter.enabled) ear else Palette.raised),
+                Modifier
+                    .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    .toggleable(
+                        value = filter.enabled,
+                        role = Role.Switch,
+                        onValueChange = { enabled -> edit { it.copy(enabled = enabled) } },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "${index + 1}",
-                    style = Type.label.copy(
-                        color = if (filter.enabled) Palette.background else Palette.muted,
-                        letterSpacing = 0.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                    ),
+                    if (filter.enabled) "ON" else "OFF",
+                    style = Type.interfaceLabel.copy(color = if (filter.enabled) Palette.text else Palette.muted),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            KindMenu(filter.kind) { kind -> edit { it.copy(kind = kind) } }
-            Spacer(Modifier.weight(1f))
-            Segmented(
-                options = listOf(ChannelSelection.Left to "L", ChannelSelection.All to "L+R", ChannelSelection.Right to "R"),
-                selected = filter.channels,
-            ) { selection -> edit { it.copy(channels = selection) } }
-            Spacer(Modifier.width(8.dp))
-            Pill(if (filter.enabled) "ON" else "OFF", active = filter.enabled) {
-                edit { it.copy(enabled = !it.enabled) }
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clickable(role = Role.Button) { model.deleteBand(index) }
+                    .semantics { contentDescription = "Delete band ${index + 1}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                GlyphIcon(Glyph.Delete, Palette.muted, 17.dp)
             }
-            Spacer(Modifier.width(4.dp))
-            IconButton(Glyph.Delete, "Delete band ${index + 1}", size = 36.dp) { model.deleteBand(index) }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
             Knob(
                 value = filter.frequency,
                 label = "FREQ",
@@ -424,7 +422,8 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 parse = ::parseFrequency,
-                size = 64.dp,
+                size = 60.dp,
+                modifier = Modifier.weight(1f),
             )
             Knob(
                 value = filter.gainDb,
@@ -438,7 +437,8 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 bipolar = true,
-                size = 64.dp,
+                size = 60.dp,
+                modifier = Modifier.weight(1f),
             )
             Knob(
                 value = filter.q,
@@ -452,41 +452,56 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 parse = { it.trim().toDoubleOrNull()?.takeIf { v -> v in 0.1..20.0 } },
-                size = 64.dp,
+                size = 60.dp,
+                modifier = Modifier.weight(1f),
             )
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+        BandChannels(filter.channels) { selection -> edit { it.copy(channels = selection) } }
     }
 }
 
-/** A joined row of choices, one selected: here the ears a band applies to. */
 @Composable
-private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        Modifier.height(32.dp).clip(shape).border(1.dp, Palette.border, shape),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+private fun BandChannels(selected: ChannelSelection, onSelect: (ChannelSelection) -> Unit) {
+    val options = listOf(
+        ChannelSelection.Left to "LEFT",
+        ChannelSelection.All to "L + R",
+        ChannelSelection.Right to "RIGHT",
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).selectableGroup()) {
         options.forEach { (value, label) ->
             val on = value == selected
             Box(
                 Modifier
-                    .fillMaxHeight()
-                    .background(if (on) Palette.accent else Color.Transparent)
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = 10.dp),
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .background(if (on) Palette.raised else Color.Transparent)
+                    .border(1.dp, if (on) Palette.border else Color.Transparent)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
+                    .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.label.copy(color = if (on) Palette.onAccent else Palette.text, fontSize = 12.sp, letterSpacing = 0.5.sp))
+                Text(label, style = Type.interfaceLabel.copy(color = if (on) Palette.text else Palette.muted))
             }
         }
     }
 }
 
 @Composable
-private fun KindMenu(kind: FilterKind, onSelect: (FilterKind) -> Unit) {
+private fun KindMenu(kind: FilterKind, modifier: Modifier, onSelect: (FilterKind) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        Pill("${kind.label.uppercase()} ▾") { open = true }
+    Box(modifier) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { open = true },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                "${kind.label.uppercase()} ▾",
+                style = Type.interfaceLabel.copy(color = Palette.text),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             FilterKind.entries.forEach { k ->
                 DropdownMenuItem(

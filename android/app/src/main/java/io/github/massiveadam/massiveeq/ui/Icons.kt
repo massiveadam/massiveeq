@@ -4,13 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -30,7 +27,7 @@ enum class Glyph { Delete, Eq, Library, Outputs, Settings, Menu }
 /** A bare glyph, for tabs. */
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp = 20.dp) {
-    Canvas(Modifier.size(size)) { draw(glyph, color, lineWidth = 1.25.dp) }
+    Canvas(Modifier.size(size)) { draw(glyph, color) }
 }
 
 @Composable
@@ -47,34 +44,10 @@ fun MenuButton(onClick: () -> Unit) {
     }
 }
 
-/** A round outlined icon button, drawn so the app needs no icon font. */
-@Composable
-fun IconButton(
-    glyph: Glyph,
-    description: String,
-    enabled: Boolean = true,
-    size: androidx.compose.ui.unit.Dp = 40.dp,
-    onClick: () -> Unit,
-) {
-    val color = if (enabled) Palette.text else Palette.faint
-    Box(
-        Modifier
-            .size(size)
-            .padding(2.dp)
-            .clip(CircleShape)
-            .border(1.dp, Palette.border, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(if (size < 40.dp) 15.dp else 18.dp)) { draw(glyph, color) }
-    }
-}
-
-private fun DrawScope.draw(glyph: Glyph, color: Color, lineWidth: Dp = 1.6.dp) {
+private fun DrawScope.draw(glyph: Glyph, color: Color) {
     val w = size.width
     val h = size.height
-    val stroke = Stroke(lineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val stroke = Stroke(1.25.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     when (glyph) {
         Glyph.Menu -> {
             listOf(0.25f to 0.85f, 0.5f to 0.85f, 0.75f to 0.62f).forEach { (y, right) ->
