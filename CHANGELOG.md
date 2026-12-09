@@ -15,6 +15,14 @@
 
 ### Fixed
 
+- Outputs: a USB DAC or adapter is no longer listed twice after it comes back
+  as a different ALSA card number. Cards are recognised by serial or bus
+  position, and profiles assigned under the old ID move across.
+- Outputs: Bluetooth call mode is labelled "(call mode)" rather than appearing
+  as a second copy of the headphones, and PipeWire's Dummy Output is hidden.
+- Output picker: names use the card's own name ("USB-C to 3.5mm Headphone Jack
+  Adapter") without the "Analog Stereo" suffix, the list widens to fit them,
+  and very long names are shortened in the middle.
 - Input view: values in number fields (gate, compressor) are dark on the
   light background again, where some desktops drew them light grey.
   Reported by sedna.wav.
