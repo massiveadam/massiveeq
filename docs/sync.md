@@ -1,7 +1,7 @@
 # Profile sync
 
-Optional. Sign in with an email address on any MassiveEQ (Linux or Android)
-and your profiles follow you. Without an account nothing leaves the device.
+Sign in with the same email address in MassiveEQ on Linux, Android, and Mac
+to share profiles. Without an account, profiles stay on the device.
 
 ## What syncs
 
@@ -16,11 +16,11 @@ PC's.
 - `sync-server/`: the server, a Cloudflare Worker with D1 (accounts,
   profiles) and KV (profile files, stored by SHA-256). MIT, like the rest; anyone
   can deploy their own and point the apps at it.
-- `crates/massiveeq-sync`: the client, shared by the Linux daemon and the
-  Android app. It talks HTTPS (rustls) and works on the desktop storage
+- `crates/massiveeq-sync`: the client shared by Linux, Android, and Mac. It talks HTTPS (rustls) and works on the desktop storage
   layout through `massiveeq-core`.
 - Linux: `massiveeqd` runs sync and exposes it on D-Bus; the editor's account
-  dialog drives it. Android: the controller runs it on its library thread.
+  dialog drives it. Android runs it on the library thread. Mac account settings
+  run network requests on a background queue and reload the editor after a pull.
 
 ## Sign-in
 

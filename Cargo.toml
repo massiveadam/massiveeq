@@ -7,6 +7,7 @@ members = [
     "crates/massiveeq-tray",
     "crates/massiveeqctl",
     "crates/massiveeq-android",
+    "crates/massiveeq-macos",
     "crates/massiveeq-sync",
 ]
 resolver = "2"

@@ -420,21 +420,7 @@ fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
     }
 }
 
-/// Mean of a curve over 300 Hz–3 kHz, where curves are aligned for comparison.
-pub(crate) fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
-    let index = response.partition_point(|point| point.frequency < frequency);
-    match (
-        index.checked_sub(1).and_then(|i| response.get(i)),
-        response.get(index),
-    ) {
-        (Some(low), Some(high)) => {
-            let amount = (frequency / low.frequency).ln() / (high.frequency / low.frequency).ln();
-            low.gain_db + amount * (high.gain_db - low.gain_db)
-        }
-        (Some(only), None) | (None, Some(only)) => only.gain_db,
-        (None, None) => 0.0,
-    }
-}
+pub(crate) use massiveeq_core::analysis::response_at as eq_at;
 
 /// Target (range or line), the measurement (a band when placements were
 /// added), and the measurement with the current EQ applied. Each is aligned

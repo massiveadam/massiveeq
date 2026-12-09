@@ -8,6 +8,22 @@ pub struct ResponsePoint {
     pub gain_db: f64,
 }
 
+/// Interpolate a frequency response in log frequency, holding its endpoint levels.
+pub fn response_at(response: &[ResponsePoint], frequency: f64) -> f64 {
+    let index = response.partition_point(|point| point.frequency < frequency);
+    match (
+        index.checked_sub(1).and_then(|i| response.get(i)),
+        response.get(index),
+    ) {
+        (Some(low), Some(high)) => {
+            let amount = (frequency / low.frequency).ln() / (high.frequency / low.frequency).ln();
+            low.gain_db + amount * (high.gain_db - low.gain_db)
+        }
+        (Some(only), None) | (None, Some(only)) => only.gain_db,
+        (None, None) => 0.0,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelAnalysis {
     pub preamp_db: f64,
@@ -79,9 +95,16 @@ fn analyze_profile_with_bins(
     manual_trim_db: f64,
     bins: usize,
 ) -> ProfileAnalysis {
-    let max_frequency = 20_000.0_f64.min(sample_rate * 0.475);
+    // Sample the same frequency range as the compiled DSP response.
+    let max_frequency = 20_000.0_f64.min(sample_rate * 0.499);
     let frequencies = (0..bins)
-        .map(|index| 20.0 * (max_frequency / 20.0).powf(index as f64 / (bins - 1) as f64))
+        .map(|index| {
+            if index == bins - 1 {
+                max_frequency
+            } else {
+                20.0 * (max_frequency / 20.0).powf(index as f64 / (bins - 1) as f64)
+            }
+        })
         .collect::<Vec<_>>();
 
     let left = analyze_channel(profile, Channel::Left, sample_rate, &frequencies);
@@ -250,7 +273,7 @@ pub fn filter_coefficients(filter: &Filter, sample_rate: f64) -> ([f64; 3], [f64
 
 /// GraphicEQ gain, interpolated in dB over log frequency. Outside its points
 /// the end gains hold, as in Equalizer APO and in the audio.
-fn graphic_gain_db(eq: &GraphicEq, frequency: f64) -> f64 {
+pub fn graphic_gain_db(eq: &GraphicEq, frequency: f64) -> f64 {
     let (Some(first), Some(last)) = (eq.points.first(), eq.points.last()) else {
         return 0.0;
     };

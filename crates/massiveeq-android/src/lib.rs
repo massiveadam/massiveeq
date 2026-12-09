@@ -1,11 +1,9 @@
 //! JNI bridge for the MassiveEQ Android app (`io.github.massiveadam.massiveeq.Native`).
 //!
-//! - `library`: profile library and editor requests, JSON in and out (app process).
+//! - `massiveeq_core::profile_api`: profile library and editor requests, JSON in and out (app process).
 //! - `engine*`: the real-time engine (Shizuku service process).
 
 pub mod engine;
-pub mod library;
-pub mod sync;
 
 use engine::{Engine, Program};
 use jni::{
@@ -43,8 +41,10 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_library(
     ) else {
         return output(&mut env, r#"{"error":"missing argument"}"#);
     };
-    let response = std::panic::catch_unwind(|| library::handle(&data_dir, &config_dir, &request))
-        .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
+    let response = std::panic::catch_unwind(|| {
+        massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
+    })
+    .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
     output(&mut env, &response)
 }
 
@@ -63,8 +63,10 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_sync(
     ) else {
         return output(&mut env, r#"{"error":"missing argument"}"#);
     };
-    let response = std::panic::catch_unwind(|| sync::handle(&data_dir, &config_dir, &request))
-        .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
+    let response = std::panic::catch_unwind(|| {
+        massiveeq_sync::client_api::handle(&data_dir, &config_dir, "Android", &request)
+    })
+    .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
     output(&mut env, &response)
 }
 

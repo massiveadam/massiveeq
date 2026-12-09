@@ -1328,6 +1328,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "massiveeq-macos"
+version = "1.0.0"
+dependencies = [
+ "massiveeq-core",
+ "massiveeq-dsp",
+ "massiveeq-sync",
+ "rtrb",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "massiveeq-sync"
 version = "1.0.0"
 dependencies = [

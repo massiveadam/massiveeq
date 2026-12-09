@@ -1,0 +1,173 @@
+# Build and test MassiveEQ on macOS
+
+The Mac preview runs on Apple Silicon with macOS 14.2 or later. It applies a
+stereo playback profile to each assigned Core Audio output. The editor follows
+the system output by default. Open the output menu to inspect or assign another
+connected device. The menu bar controls playback bypass and profile selection.
+
+## Build the app
+
+Install the Xcode Command Line Tools, CMake, and the stable Rust toolchain. From
+the repository root, run:
+
+```sh
+macos/build.sh
+open macos/.build/MassiveEQ.app
+```
+
+The build tests profile import, editing, and assignment in a temporary
+library. It also passes a sample buffer through the Core Audio callback and
+checks the processed output. It bundles the audio libraries, so the app can run without Homebrew.
+CI attaches an ad hoc signed preview to each successful macOS build.
+
+Choose a profile in the header and click **Apply**. When macOS requests System Audio
+Recording access, allow MassiveEQ. **Bypass EQ** stops the tap and returns
+playback to the system. Use **Filters** to hear the current output dry at the
+profile's matched level. An assigned output waits for an app to start sending
+audio before MassiveEQ opens its audio stream. The tone generator can also
+start the stream. To restore a permission you denied, open
+**System Settings > Privacy & Security > Screen & System Audio Recording**,
+enable MassiveEQ, and relaunch the app.
+
+## Fit headphones to a target
+
+1. Select the EQ profile you want to edit. Use **Apply** to assign it
+   to your current output.
+2. Open **Target** above the graph. Import a headphone measurement and a target
+   file. The graph shows the measurement, the target line or range, and the
+   predicted corrected response.
+3. To average several measurements, open **Measurement takes**, add the files,
+   and assign each to an ear. Choose separate or merged plots and select
+   **Use measurements**. For repeat placements, use **Placements** to add a
+   new seating of the same headphones.
+4. Use **Target bass** and **Target treble** to move the target, then select
+   **Fit bass to target** to add up to four filter bands below 1 kHz. Listen with the
+   filters active and use **Undo fit** to remove that fit if needed. Select
+   **Save** or press **Cmd+S** to keep the changes. The profile menu has
+   **Revert to Saved**.
+
+## Add an impulse response
+
+Open **IR** above the graph and choose an impulse response up to 10 seconds long.
+Mac playback supports mono, stereo, and four-channel true stereo impulse
+responses. Select an ear for a per-channel impulse response. True stereo uses
+both ears. Use **Clear** to keep the parametric filters and drop the impulse
+response.
+
+The graph and bass fitting include the impulse response. The Mac preview
+supports stereo playback and processes one or two output channels. HeSuVi 7.1
+and the virtual microphone workspace are available on Linux.
+
+## Compare and tune by ear
+
+Open **A/B** to choose a bank of two to nine candidates for the selected output.
+Include **Dry** to compare against level-matched unfiltered playback. Comparison
+banks keep the assigned profile and can be ended from the same menu. When editing
+the assigned profile, use **Hear Starting Sound** to compare with the version
+from when you opened it.
+
+Select **Tone Gen** to play or stop the test tone. Drag on the graph to set its
+frequency while **Tone cursor** is on. Use the arrow beside **Tone Gen** for
+sweep, pink noise, level, and by-ear corrections. The generator holds the
+playback EQ gain while you adjust bands. Start at a low level. The tone stops
+when you close the editor or switch to the text view.
+
+**Volume** sets the selected hardware output's volume when Core Audio exposes
+that control. The optional jump guard rolls back large external increases.
+The Linux virtual volume endpoint and its even-decibel system volume keys are
+specific to Linux.
+
+## Sync profiles
+
+Open **Sync** in the editor header or **MassiveEQ > Settings**. Enter the email
+you use on Linux or Android and choose **Send Sign-In Code**. Enter the emailed
+code, then choose **Sign In**.
+The app syncs after sign-in and periodically while it is open. Save or discard
+pending edits to resume sync. Profiles include measurement and target
+curves and impulse-response files. Output assignments, bypass state, and A/B
+banks stay on each device.
+
+## Control the app from a terminal
+
+Run the command bundled with the app while MassiveEQ is open:
+
+```sh
+macos/.build/MassiveEQ.app/Contents/MacOS/massiveeqctl status
+macos/.build/MassiveEQ.app/Contents/MacOS/massiveeqctl engine off
+```
+
+Use the device key and profile ID from `status` with `assign`. The Mac command
+also accepts `unassign`, `filters`, `compare`, and `set-filter` with the same arguments as
+the Linux command. Use `status --watch` to print changes as they happen.
+
+## Check Core Audio on a Mac
+
+Quit the editor before running the non-muting audio probe. Play audio from
+another app, then run:
+
+```sh
+open -n -W macos/.build/MassiveEQ.app --args --audio-probe /tmp/massiveeq-audio-probe.txt
+cat /tmp/massiveeq-audio-probe.txt
+```
+
+The probe uses the same Core Audio callback and Rust DSP as the app. It leaves
+the original playback active and discards its own processed output. It reports
+the device, sample rate, and number of processed audio buffers.
+
+For a listening check, open the editor and assign a profile with an audible cut.
+Switch bypass on and off. Change the default output with Sound settings and
+confirm playback follows it. Check that dry playback resumes when you quit or
+force quit the app and that the assigned profile returns after relaunch. Repeat
+on speakers and Bluetooth headphones, including a sleep and wake cycle.
+
+## Update a local development copy
+
+On the Mac where you use and build MassiveEQ, select the app copy to update:
+
+```sh
+macos/dev-updates.sh enable /Applications/MassiveEQ.app
+```
+
+Pass the path to the copy you normally open. The status command flags a running
+copy outside that path. From then on, a local
+`macos/build.sh` assigns a new build number and queues the bundle after its
+code-signature and DSP smoke tests pass. The Mac installs the newest queued build after that copy quits.
+Open MassiveEQ from the same location again. The updater replaces the app
+bundle and keeps your profile library in Application Support.
+
+Use `macos/dev-updates.sh status` to see the installed and staged builds. The
+updater keeps a copy called `Previous.app` in
+`~/Library/Application Support/MassiveEQ Development`. Use
+`macos/dev-updates.sh disable` to stop development updates or
+`MEQ_DEV_UPDATE=0 macos/build.sh` to build without staging. macOS can ask for
+System Audio Recording permission again after an ad hoc signed build changes.
+
+## Configure signed releases
+
+The macOS workflow builds from the same stable `vX.Y.Z` tags used for shared
+releases. The Arch package follows its existing rolling AUR workflow.
+
+Configure the `macos-release` GitHub Actions environment with these values:
+
+| Variable | Value |
+| --- | --- |
+| `MACOS_CODESIGN_IDENTITY` | Developer ID Application signing identity |
+| `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID |
+| `MACOS_NOTARY_ISSUER` | App Store Connect API issuer ID |
+| `MACOS_SPARKLE_PUBLIC_KEY` | Sparkle EdDSA public key |
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12` | Base64-encoded Developer ID signing certificate and private key export |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for the certificate export |
+| `MACOS_NOTARY_KEY_BASE64` | Base64-encoded App Store Connect API key |
+| `MACOS_SPARKLE_PRIVATE_KEY` | Exported Sparkle EdDSA private key |
+
+Publishing a stable release runs the signing and notarization job. The job adds
+the signed ZIP to that release and uploads its Sparkle appcast to the
+`macos-updates` prerelease. Keep the signing keys across releases so installed
+copies can verify future updates.
+
+Sparkle setup and Apple signing details are in the
+[Sparkle documentation](https://sparkle-project.org/documentation/) and
+[Apple notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).

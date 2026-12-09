@@ -17,7 +17,7 @@ playback EQ and shares the desktop filter engine and profile format.
 
 The packaged desktop build currently targets fully updated Arch Linux on
 x86-64. See [Linux compatibility](https://massiveeq.org/guide.html#linux-compatibility)
-for source builds on other distributions. macOS support is planned.
+for source builds on other distributions.
 
 ```sh
 yay -S massiveeq-git
@@ -33,6 +33,11 @@ open-source program.
 
 [![OSS hosting by Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
 
+### macOS preview
+
+Build the native editor and playback EQ on Apple Silicon with macOS 14.2 or later.
+See the [macOS build and test guide](docs/macos.md).
+
 ### Android preview
 
 The preview requires Android 13 or later and [Shizuku](https://shizuku.rikka.app/).
@@ -43,10 +48,10 @@ or follow the [Android setup guide](docs/android.md).
 
 - Assign different EQ profiles to headphones and speakers, and edit filters on
   the response graph.
-- Import Equalizer APO presets and your own measurements or targets. Linux
-  also supports convolution filters.
-- On Linux, tune by ear with a test tone, compare profiles at matched levels,
-  or process your microphone with its own EQ and noise controls.
+- Import Equalizer APO presets and your own measurements or targets. Linux and
+  Mac also support convolution filters.
+- On Linux and Mac, tune by ear with a test tone and compare profiles at matched
+  levels. Linux also has microphone EQ and noise controls.
 - Use optional [profile sync](docs/sync.md) to share profiles between devices.
 
 ## Thanks

@@ -9,6 +9,7 @@ mod dsp_volume;
 mod graphic;
 mod latest_processor;
 mod runtime;
+pub mod tone;
 
 pub use analysis::{ChannelResponse, CompiledAnalysis, ResponsePoint};
 pub use audio_engine::{AudioEngine, RATE_HEADROOM};
