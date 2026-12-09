@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.massiveadam.massiveeq.ChannelSelection
 import io.github.massiveadam.massiveeq.Filter
 import io.github.massiveadam.massiveeq.ProfileAnalysis
 import kotlin.math.abs
@@ -58,8 +57,8 @@ interface GraphCallbacks {
 }
 
 /**
- * The response graph: log frequency, ±20 dB, the summed response, and a
- * marker per enabled band. Drag a marker to move it, pinch to change the
+ * The response graph: log frequency, ±20 dB, the summed response, and the
+ * selected band's handle. Drag near a band to move it, pinch to change the
  * selected band's Q, double-tap empty space to add a band.
  */
 @Composable
@@ -156,6 +155,16 @@ fun ResponseGraph(
         },
     ) {
         drawGrid(measurer)
+        val selectedBand = selected?.let(filters::getOrNull)
+        val handle = selectedBand?.handlePosition(size.width, size.height)
+        handle?.let { center ->
+            drawLine(
+                Palette.text.copy(alpha = 0.3f),
+                Offset(center.x, 0f),
+                Offset(center.x, size.height - 14.dp.toPx()),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
             val right = a.right.response.map { it.frequency to it.gainDb }
@@ -168,7 +177,10 @@ fun ResponseGraph(
                 drawResponse(left, Palette.text)
             }
         }
-        drawBandMarkers(measurer, filters, selected)
+        if (selectedBand != null && handle != null) {
+            val ink = if (selectedBand.enabled) earColor(selectedBand.channels) else Palette.muted
+            drawCircle(ink, radius = 4.dp.toPx(), center = handle, style = Stroke(1.25.dp.toPx()))
+        }
     }
 }
 
@@ -227,55 +239,6 @@ private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Co
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     drawPath(path, color, style = Stroke(2.dp.toPx()))
-}
-
-private data class BandMarker(val index: Int, val center: Offset, val color: Color)
-
-private fun DrawScope.drawBandMarkers(measurer: TextMeasurer, filters: List<Filter>, selected: Int?) {
-    val markers = filters.mapIndexedNotNull { index, filter ->
-        if (!filter.enabled) return@mapIndexedNotNull null
-        val color = when (filter.channels) {
-            ChannelSelection.All -> Palette.text
-            ChannelSelection.Left -> Palette.blue
-            ChannelSelection.Right -> Palette.red
-        }
-        BandMarker(index, filter.handlePosition(size.width, size.height), color)
-    }
-
-    // Only collapse labels that would crowd each other. Touch picking still uses the full radius.
-    val spacing = 20.dp.toPx()
-    val spacingSquared = spacing * spacing
-    val dotStroke = Stroke(1.dp.toPx())
-    for (marker in markers) {
-        if (marker.index == selected) continue
-        val crowded = markers.any { other ->
-            other.index != marker.index && (other.center - marker.center).getDistanceSquared() < spacingSquared
-        }
-        if (crowded) {
-            drawCircle(marker.color.copy(alpha = 0.72f), 2.5.dp.toPx(), marker.center, style = dotStroke)
-        } else {
-            drawBandNumber(measurer, marker, selected = false)
-        }
-    }
-    markers.firstOrNull { it.index == selected }?.let { drawBandNumber(measurer, it, selected = true) }
-}
-
-private fun DrawScope.drawBandNumber(measurer: TextMeasurer, marker: BandMarker, selected: Boolean) {
-    val (index, center, color) = marker
-    val radius = (if (selected) 9.5f else 8f).dp.toPx()
-    if (selected) {
-        drawCircle(color, radius, center)
-    } else {
-        drawCircle(Palette.background, radius, center)
-        drawCircle(color.copy(alpha = 0.72f), radius, center, style = Stroke(1.dp.toPx()))
-    }
-    val style = TextStyle(
-        fontSize = if (selected) 9.sp else 8.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = if (selected) Palette.background else color,
-    )
-    val layout = measurer.measure("${index + 1}", style)
-    drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
 }
 
 /** Q change for a pinch: keep it within the editor's range. */
