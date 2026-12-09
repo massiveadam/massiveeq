@@ -32,12 +32,20 @@ struct InstrumentButton: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: style.diameter.map { $0 / 2 } ?? 4)
+            if style.diameter != nil {
+                face(Circle())
+            } else {
+                face(RoundedRectangle(cornerRadius: 4))
+            }
+        }
+
+        private func face<Outline: InsettableShape>(_ shape: Outline) -> some View {
             let pressed = configuration.isPressed
             let ink = style.inverted ? Display.black : style.active ? style.signal : Display.ink
             let fill = style.inverted ? Display.ink.opacity(pressed ? 0.68 : hovering ? 0.86 : 1)
                 : style.signal.opacity(pressed ? 0.22 : hovering ? 0.13 : style.active ? 0.10 : 0)
-            configuration.label
+            let border = style.flat && !hovering ? Color.clear : style.active ? style.signal : Display.edge
+            return configuration.label
                 .lineLimit(1)
                 .font(.system(size: 11, weight: .medium))
                 .tracking(style.caps ? 1 : 0)
@@ -45,10 +53,9 @@ struct InstrumentButton: ButtonStyle {
                 .frame(width: style.diameter, height: style.diameter ?? 29)
                 .foregroundStyle(ink)
                 .background {
-                    shape.fill(fill)
-                        .strokeBorder(style.flat && !hovering ? .clear : style.active ? style.signal : Display.edge)
+                    shape.fill(fill).overlay { shape.strokeBorder(border) }
                 }
-                .contentShape(shape)
+                .contentShape([.interaction, .focusEffect], shape)
                 .opacity(enabled ? 1 : 0.38)
                 .onHover { hovering = $0 && enabled }
                 .animation(Display.transition, value: hovering)
