@@ -626,7 +626,7 @@ impl Manager {
             let _ = cr.show_text(&label);
         }
         // Legend, top left; with nothing loaded, say what will appear.
-        theme::label_font(cr, 9.5);
+        theme::label_font(cr, 10.0);
         let merged_view = self.output.get() == MeasurementOutput::Merged;
         let keys: &[(&str, theme::Rgb)] = if merged_view {
             &[("AVERAGE", palette.ink)]

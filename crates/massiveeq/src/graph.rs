@@ -11,7 +11,7 @@ use std::{
 
 pub const LEFT: f64 = 58.0;
 pub const RIGHT: f64 = 24.0;
-const TOP: f64 = 34.0;
+pub const TOP: f64 = 52.0;
 pub const BOTTOM: f64 = 42.0;
 /// Half the vertical range: ±10 dB for EQ alone, wider behind curves.
 const EQ_RANGE_DB: f64 = 10.0;
@@ -49,6 +49,8 @@ pub struct Overlay {
     pub hidden: bool,
     /// Leave out the STEREO / L R legend, as for a microphone.
     pub no_channel_legend: bool,
+    /// The band under the pointer, which a press would pick up.
+    pub hovered: Option<usize>,
 }
 
 impl Overlay {
@@ -167,7 +169,14 @@ pub fn response_graph(
         }
 
         if let Some(profile) = document.borrow().as_ref() {
-            draw_filter_points(context, profile, selected_filter.get(), width, height);
+            draw_filter_points(
+                context,
+                profile,
+                selected_filter.get(),
+                overlay_state.hovered,
+                width,
+                height,
+            );
         }
         if let Some(frequency) = overlay_state.tone {
             draw_tone_marker(context, frequency, width, height);
@@ -252,7 +261,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     }
 
     theme::source(cr, theme::palette().dim, 0.9);
-    theme::label_font(cr, 9.0);
+    theme::label_font(cr, 10.0);
     let db_width = cr.text_extents("dB").map_or(10.0, |e| e.width());
     cr.move_to(LEFT - db_width - 12.0, TOP - 14.0);
     let _ = cr.show_text("dB");
@@ -315,11 +324,13 @@ fn draw_curve(
 }
 
 /// Band nodes: hollow rings in their ear's colour, numbered. The selected
-/// band is a solid disc with a fine outer ring.
+/// band is a solid disc with a fine outer ring; the one under the pointer
+/// grows a little and gets a faint ring, so it is clear what a press takes.
 fn draw_filter_points(
     cr: &cairo::Context,
     profile: &ProfileDocument,
     selected: Option<usize>,
+    hovered: Option<usize>,
     width: f64,
     height: f64,
 ) {
@@ -334,10 +345,17 @@ fn draw_filter_points(
             ChannelSelection::Right => theme::palette().red,
             ChannelSelection::All => theme::palette().ink,
         };
-        let radius = if is_selected { 9.5 } else { 8.0 };
-        if is_selected {
+        let is_hovered = hovered == Some(index) && !is_selected;
+        let radius = if is_selected {
+            9.5
+        } else if is_hovered {
+            9.0
+        } else {
+            8.0
+        };
+        if is_selected || is_hovered {
             cr.new_sub_path();
-            theme::source(cr, ear, 0.55);
+            theme::source(cr, ear, if is_selected { 0.55 } else { 0.3 });
             cr.set_line_width(1.0);
             cr.arc(x, y, radius + 4.5, 0.0, std::f64::consts::TAU);
             let _ = cr.stroke();
@@ -363,7 +381,7 @@ fn draw_filter_points(
         } else {
             theme::source(cr, ear, 0.98);
         }
-        theme::strong_font(cr, 9.5);
+        theme::strong_font(cr, 10.0);
         let label = (index + 1).to_string();
         let extents = cr.text_extents(&label).ok();
         let (label_width, x_bearing) =
@@ -382,7 +400,7 @@ fn responses_match(left: &[ResponsePoint], right: &[ResponsePoint]) -> bool {
 }
 
 fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
-    theme::label_font(cr, 9.5);
+    theme::label_font(cr, 10.0);
     if stereo {
         theme::source(cr, theme::palette().dim, 0.95);
         cr.move_to(width - RIGHT - 44.0, 18.0);
@@ -661,7 +679,7 @@ fn draw_curves(
     }
 
     // Legend, above the plot on the left: a short line, then its name.
-    theme::label_font(cr, if width < 330.0 { 8.5 } else { 9.5 });
+    theme::label_font(cr, if width < 330.0 { 9.5 } else { 10.0 });
     let mut x = if width < 330.0 { LEFT } else { LEFT + 8.0 };
     let mut key = |label: &str, rgb: theme::Rgb, dotted: bool| {
         theme::source(cr, rgb, 0.95);
@@ -740,6 +758,32 @@ fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64
     cr.move_to(left, TOP + 14.0);
     let _ = cr.show_text(&label);
 }
+
+/// The enabled band a press at `x`, `y` would pick up: the nearest one
+/// within reach.
+pub fn band_at(
+    profile: &ProfileDocument,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Option<usize> {
+    profile
+        .filters
+        .iter()
+        .enumerate()
+        .filter(|(_, filter)| filter.enabled)
+        .map(|(index, filter)| {
+            let (px, py) = filter_point_position(filter.frequency, filter.gain_db, width, height);
+            (index, ((px - x).powi(2) + (py - y).powi(2)).sqrt())
+        })
+        .filter(|(_, distance)| *distance <= BAND_REACH)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index)
+}
+
+/// How far from a band's node a press still picks it up.
+pub const BAND_REACH: f64 = 34.0;
 
 pub fn point_position(frequency: f64, gain: f64, width: f64, height: f64) -> (f64, f64) {
     (x_for(frequency, width), y_for(gain, height))

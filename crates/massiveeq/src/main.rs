@@ -418,6 +418,9 @@ fn build_ui(app: &adw::Application) {
             "Master DSP switch. Turning it off removes EQ and all gain correction.",
         ),
     ]);
+    // The brand's inset on the left, mirrored here, so the power button's
+    // ring and glow clear the window edge when there are no window controls.
+    global_bypass.set_margin_end(10);
     header.pack_end(&global_bypass);
     let global_bypass_label = gtk::Label::new(Some("ENGINE"));
     global_bypass_label.add_css_class("header-data");
@@ -570,41 +573,13 @@ fn build_ui(app: &adw::Application) {
     let curves_ui = build_curves_menu();
     *model.curves_ui.borrow_mut() = Some(curves_ui.clone());
 
-    // Preset bar: step through the profile bank, or open it.
-    let previous_profile = gtk::Button::from_icon_name("go-previous-symbolic");
-    previous_profile.set_tooltip_text(Some("Previous profile"));
-    previous_profile.update_property(&[gtk::accessible::Property::Label("Previous profile")]);
-    let next_profile = gtk::Button::from_icon_name("go-next-symbolic");
-    next_profile.set_tooltip_text(Some("Next profile"));
-    next_profile.update_property(&[gtk::accessible::Property::Label("Next profile")]);
+    // Preset bar: the profile bank's menu.
     let preset = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     preset.add_css_class("linked");
     preset.add_css_class("preset");
     preset.set_valign(gtk::Align::Center);
-    preset.append(&previous_profile);
     preset.append(&profile_menu);
-    preset.append(&next_profile);
     header.pack_start(&preset);
-    for (button, step) in [(&previous_profile, -1_i32), (&next_profile, 1)] {
-        let list = profile_list.clone();
-        button.connect_clicked(move |_| {
-            let count = {
-                let mut count = 0;
-                while list.row_at_index(count).is_some() {
-                    count += 1;
-                }
-                count
-            };
-            if count == 0 {
-                return;
-            }
-            let current = list.selected_row().map_or(0, |row| row.index());
-            let next = (current + step).rem_euclid(count);
-            if let Some(row) = list.row_at_index(next) {
-                list.select_row(Some(&row));
-            }
-        });
-    }
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
     header.pack_start(&history_box);
@@ -701,7 +676,7 @@ fn build_ui(app: &adw::Application) {
     readouts_box.set_halign(gtk::Align::End);
     readouts_box.set_valign(gtk::Align::Start);
     readouts_box.set_margin_end(30);
-    readouts_box.set_margin_top(34);
+    readouts_box.set_margin_top(graph::TOP as i32);
     readouts_box.set_can_target(false);
     readouts_box.append(&analysis_label);
     readouts_box.append(&compact_latency_slot);
@@ -891,21 +866,31 @@ fn build_ui(app: &adw::Application) {
     let ir_menu = gtk::MenuButton::new();
     ir_menu.set_label("IR");
     ir_menu.set_popover(Some(&ir_popover));
-    ir_menu.add_css_class("footer-menu");
-    // Footer menus open upward; their arrows say so, as TONE GEN's does.
-    ir_menu.set_direction(gtk::ArrowType::Up);
+    ir_menu.add_css_class("layer-button");
     ir_menu.set_tooltip_text(Some("Impulse response"));
-    let text_toggle = gtk::ToggleButton::with_label("TEXT");
-    text_toggle.add_css_class("footer-flat");
-    text_toggle.set_tooltip_text(Some("Edit the profile as Equalizer APO text (Ctrl+E)"));
+    ir_menu.update_property(&[gtk::accessible::Property::Label("Impulse response")]);
+    // Graph or text, as a symbol, as on Android.
+    let text_toggle = glyph::view_toggle();
+    text_toggle.add_css_class("view-toggle");
+    text_toggle.set_valign(gtk::Align::Center);
     text_toggle.connect_toggled({
         let stack = main_stack.clone();
         move |button| {
             stack.set_visible_child_name(if button.is_active() { "text" } else { "graph" });
         }
     });
-    curves_ui.menu.add_css_class("footer-menu");
-    curves_ui.menu.set_direction(gtk::ArrowType::Up);
+    curves_ui.menu.add_css_class("layer-button");
+    // What else the graph draws: the target and measurement, and the
+    // impulse response. They sit over the plot's top left and open down.
+    let layers = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    layers.add_css_class("graph-layers");
+    layers.set_halign(gtk::Align::Start);
+    layers.set_valign(gtk::Align::Start);
+    layers.set_margin_start(graph::LEFT as i32);
+    layers.set_margin_top(12);
+    layers.append(&curves_ui.menu);
+    layers.append(&ir_menu);
+    graph_overlay.add_overlay(&layers);
     let reset_filters_button = gtk::Button::with_label("Flatten all bands");
     reset_filters_button.add_css_class("popover-action");
     reset_filters_button.set_tooltip_text(Some(
@@ -984,12 +969,7 @@ fn build_ui(app: &adw::Application) {
     footer_end.set_valign(gtk::Align::Start);
     let macro_knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     footer_end.append(&macro_knobs);
-    let editors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    editors.set_valign(gtk::Align::Center);
-    editors.append(&text_toggle);
-    editors.append(&ir_menu);
-    editors.append(&curves_ui.menu);
-    footer_end.append(&editors);
+    footer_end.append(&text_toggle);
     footer.append(&footer_end);
     let editor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main_stack.set_vexpand(true);
@@ -1055,7 +1035,6 @@ fn build_ui(app: &adw::Application) {
         "visible-child-name",
         Some(&"monogram".to_value()),
     );
-    compact.add_setter(&previous_profile, "visible", Some(&false.to_value()));
     // The narrowest header has no room for the output picker, so it joins
     // the playback dock until the window widens again.
     compact.connect_apply({
@@ -1080,7 +1059,6 @@ fn build_ui(app: &adw::Application) {
             }
         }
     });
-    compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
     // With the picker in the dock, the header keeps just the action, which
     // leaves room for Save.
     compact.add_setter(&device_slot, "visible", Some(&false.to_value()));
@@ -2416,7 +2394,7 @@ fn wire_actions(
             if let Some((index, filter)) = closest {
                 let (point_x, point_y) =
                     graph::filter_point_position(filter.frequency, filter.gain_db, width, height);
-                if ((point_x - x).powi(2) + (point_y - y).powi(2)).sqrt() <= 34.0 {
+                if ((point_x - x).powi(2) + (point_y - y).powi(2)).sqrt() <= graph::BAND_REACH {
                     // Double-clicking a band deletes it, as double-clicking
                     // empty space adds one.
                     let again = point_press.take().is_some_and(|(at, last)| {
@@ -2434,6 +2412,7 @@ fn wire_actions(
                         return;
                     }
                     point_press.set(Some((now, index)));
+                    graph.set_cursor_from_name(Some("grabbing"));
                     *state.borrow_mut() = Some((index, filter.frequency, filter.gain_db));
                     model.selected_filter.set(Some(index));
                     sync_band_ui(&model);
@@ -2543,6 +2522,9 @@ fn wire_actions(
         let convolution_ui = convolution_ui.clone();
         move |_, _, _| {
             model.graph_dragging.set(false);
+            if graph.cursor().is_some() {
+                graph.set_cursor_from_name(Some("grab"));
+            }
             // The band panel held its side during the drag; place it afresh.
             if let Some(overlay) = graph.parent() {
                 overlay.queue_allocate();
@@ -2671,10 +2653,54 @@ fn wire_actions(
     // pointer near) to change its Q, as in plugin EQs.
     let pointer = Rc::new(Cell::new((0.0_f64, 0.0_f64)));
     let motion = gtk::EventControllerMotion::new();
+    // Show what a press would do: the band it would pick up, or, with Tone
+    // cursor on, that it moves the tone along the frequency axis.
+    let hover = {
+        let model = model.clone();
+        let graph = graph.clone();
+        move |position: Option<(f64, f64)>| {
+            let tone_cursor = model
+                .graph_tone
+                .borrow()
+                .as_ref()
+                .is_some_and(|ui| ui.cursor.is_active());
+            let band = position.filter(|_| !tone_cursor).and_then(|(x, y)| {
+                model.document.borrow().as_ref().and_then(|document| {
+                    graph::band_at(document, x, y, graph.width() as f64, graph.height() as f64)
+                })
+            });
+            if model.overlay.borrow().hovered != band {
+                model.overlay.borrow_mut().hovered = band;
+                graph.queue_draw();
+            }
+            if !model.graph_dragging.get() {
+                graph.set_cursor_from_name(if tone_cursor && position.is_some() {
+                    Some("col-resize")
+                } else if band.is_some() {
+                    Some("grab")
+                } else {
+                    None
+                });
+            }
+        }
+    };
     motion.connect_motion({
         let pointer = pointer.clone();
-        move |_, x, y| pointer.set((x, y))
+        let hover = hover.clone();
+        move |_, x, y| {
+            pointer.set((x, y));
+            hover(Some((x, y)));
+        }
     });
+    motion.connect_enter({
+        let pointer = pointer.clone();
+        let hover = hover.clone();
+        move |_, x, y| {
+            pointer.set((x, y));
+            hover(Some((x, y)));
+        }
+    });
+    motion.connect_leave(move |_| hover(None));
     graph.add_controller(motion);
     let scroll = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
@@ -3070,8 +3096,8 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
         ui.fit_bass
             .set_sensitive(curves.measurement.is_some() && curves.target.is_some());
         ui.clear_placements.set_label(&format!(
-            "Clear {count} placement{}",
-            if count == 1 { "" } else { "s" }
+            "CLEAR {count} PLACEMENT{}",
+            if count == 1 { "" } else { "S" }
         ));
         // A fit result describes the curves it was made from.
         ui.fit_result.set_visible(false);
@@ -3097,6 +3123,11 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
             "None loaded".to_owned()
         });
         let has_target = curves.target.is_some();
+        if has_measurement || has_target {
+            ui.menu.add_css_class("on");
+        } else {
+            ui.menu.remove_css_class("on");
+        }
         ui.target_details.set_sensitive(has_target);
         ui.clear_target.set_sensitive(has_target);
         let adjustment = curves.target_adjustment;
@@ -3172,8 +3203,8 @@ struct CurvesUi {
 
 fn build_curves_menu() -> Rc<CurvesUi> {
     let menu = gtk::MenuButton::new();
-    menu.set_label("CURVES");
-    menu.update_property(&[gtk::accessible::Property::Label("Curves")]);
+    menu.set_label("TARGET");
+    menu.update_property(&[gtk::accessible::Property::Label("Target and measurement")]);
     menu.add_css_class("comparison-menu");
     menu.set_tooltip_text(Some(
         "Show a headphone measurement and a target behind the EQ",
@@ -3189,7 +3220,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     show_label.add_css_class("menu-caption");
     show.append(&show_label);
     show.append(&show_curves);
-    let content = menu::panel("Curves", Some(show.upcast_ref()));
+    let content = menu::panel("Target & measurement", Some(show.upcast_ref()));
     let format_note = "Text or CSV with frequency and dB per line, as AutoEQ, \
                        Squiglink, and REW export. Three columns (Hz, low, high) \
                        make a target range. Curves align at 630 Hz ± 1 octave.";
@@ -6954,6 +6985,21 @@ fn install_css() {
             background-color: alpha(@ink, 0.06);
         }
 
+        /* Every control eases between states rather than snapping. */
+        button,
+        dropdown > button,
+        menubutton > button,
+        switch,
+        switch > slider,
+        checkbutton check {
+            transition: background-color 140ms ease-out, border-color 140ms ease-out,
+                color 140ms ease-out, box-shadow 180ms ease-out;
+        }
+
+        button:active {
+            background-color: alpha(@ink, 0.12);
+        }
+
         button.flat,
         windowcontrols button,
         menubutton.flat > button,
@@ -6985,7 +7031,7 @@ fn install_css() {
         .console-status,
         .level-code,
         .device-state {
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 500;
         }
 
@@ -7014,7 +7060,7 @@ fn install_css() {
             font-size: 11px;
             font-weight: 500;
             letter-spacing: 0.4px;
-            min-height: 26px;
+            min-height: 28px;
             min-width: 0;
             padding: 0 12px;
         }
@@ -7064,42 +7110,13 @@ fn install_css() {
             min-height: 30px;
         }
 
-        .preset > button {
-            color: @dim;
-            padding: 0 8px;
-        }
-
-        .preset > button:first-child {
-            border-radius: 4px 0 0 4px;
-            border-right: none;
-        }
-
-        .preset > button:last-child {
-            border-radius: 0 4px 4px 0;
-            border-left: none;
-        }
-
         .preset-menu > button {
-            border-radius: 0;
+            border-radius: 4px;
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 500;
             min-width: 120px;
             padding: 0 12px;
-        }
-
-        /* Without the steppers beside it, the profile button rounds its
-           own corners. */
-        .preset > menubutton.preset-menu:first-child > button {
-            border-radius: 4px 0 0 4px;
-        }
-
-        .preset > menubutton.preset-menu:last-child > button {
-            border-radius: 0 4px 4px 0;
-        }
-
-        .preset > menubutton.preset-menu:only-child > button {
-            border-radius: 4px;
         }
 
         .preset.live .preset-menu > button {
@@ -7128,7 +7145,7 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @ink;
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
             min-height: 30px;
             padding: 0 11px;
@@ -7142,7 +7159,7 @@ fn install_css() {
            control; each half lights on its own hover. */
         dropdown.output-dropdown .route-dot {
             color: @faint;
-            font-size: 9px;
+            font-size: 10px;
         }
 
         dropdown.output-dropdown.routed .route-dot {
@@ -7173,7 +7190,7 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @accent_fg_color;
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 600;
             min-height: 30px;
             padding: 0 10px;
@@ -7235,7 +7252,7 @@ fn install_css() {
 
         .tile-subtitle {
             color: @dim;
-            font-size: 11.5px;
+            font-size: 12px;
         }
 
         list.profile-bank,
@@ -7247,7 +7264,7 @@ fn install_css() {
             border-radius: 0;
             border-bottom: 1px solid @rule;
             margin-bottom: 0;
-            font-size: 12.5px;
+            font-size: 13px;
         }
 
         .graph-stage .response-graph.bypassed {
@@ -7327,7 +7344,7 @@ fn install_css() {
             border-radius: 0;
             box-shadow: none;
             color: @dim;
-            min-height: 26px;
+            min-height: 28px;
             padding: 0 6px;
         }
 
@@ -7361,8 +7378,8 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @dim;
-            min-height: 26px;
-            min-width: 26px;
+            min-height: 28px;
+            min-width: 28px;
             padding: 0;
         }
 
@@ -7409,8 +7426,8 @@ fn install_css() {
 
         .knob-caption {
             color: @dim;
-            font-size: 9px;
-            letter-spacing: 1.2px;
+            font-size: 10px;
+            letter-spacing: 1px;
         }
 
         /* Footer: bypass and listening, bands, macros, editors */
@@ -7443,9 +7460,9 @@ fn install_css() {
             border: 1px solid @edge;
             box-shadow: none;
             color: @ink;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
-            letter-spacing: 1.1px;
+            letter-spacing: 1px;
             min-height: 32px;
             padding: 0 12px;
         }
@@ -7554,9 +7571,9 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @dim;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
-            letter-spacing: 1.1px;
+            letter-spacing: 1px;
             min-height: 30px;
             padding: 0 10px;
         }
@@ -7569,6 +7586,60 @@ fn install_css() {
         button.footer-flat:checked,
         .footer-menu.on > button {
             color: @accent_color;
+        }
+
+        /* The graph's layers: target and measurement, and the impulse
+           response. Quiet until something is loaded. */
+        .graph-layers menubutton.layer-button > button {
+            background-color: alpha(@ground, 0.85);
+            border: 1px solid @edge;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @dim;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            min-height: 30px;
+            padding: 0 10px 0 12px;
+        }
+
+        .graph-layers menubutton.layer-button > button:hover {
+            background-color: alpha(@ink, 0.06);
+            color: @ink;
+        }
+
+        .graph-layers menubutton.layer-button.on > button {
+            border-color: alpha(@ink, 0.45);
+            color: @ink;
+        }
+
+        .graph-layers menubutton.layer-button > button:checked {
+            background-color: alpha(@ink, 0.1);
+            border-color: @ink;
+            color: @ink;
+        }
+
+        /* Graph or text: a round symbol button, inverted while text shows. */
+        button.view-toggle {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 999px;
+            box-shadow: none;
+            color: @dim;
+            min-height: 34px;
+            min-width: 34px;
+            padding: 0;
+        }
+
+        button.view-toggle:hover {
+            border-color: alpha(@ink, 0.6);
+            color: @ink;
+        }
+
+        button.view-toggle:checked {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
         }
 
         .text-page {
@@ -7601,8 +7672,8 @@ fn install_css() {
 
         .section-label {
             color: @dim;
-            font-size: 9px;
-            letter-spacing: 1.2px;
+            font-size: 10px;
+            letter-spacing: 1px;
         }
 
         .level-code {
@@ -7637,7 +7708,7 @@ fn install_css() {
 
         .comparison-mark {
             color: @accent_color;
-            font-size: 9px;
+            font-size: 10px;
             font-weight: 600;
         }
 
@@ -7663,7 +7734,7 @@ fn install_css() {
         }
 
         popover button {
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
         }
 
@@ -7712,7 +7783,7 @@ fn install_css() {
 
         .convolution-name {
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 16px;
+            font-size: 15px;
             font-weight: 500;
         }
 
@@ -7811,14 +7882,14 @@ fn install_css() {
             font-family: "JetBrains Mono", "Adwaita Mono", monospace;
             font-size: 10px;
             font-weight: 400;
-            letter-spacing: 0.8px;
+            letter-spacing: 1px;
             margin-bottom: 4px;
         }
 
         .menu-status,
         .menu-option {
             color: @ink;
-            font-size: 13.5px;
+            font-size: 13px;
         }
 
         .menu-help {
@@ -7892,9 +7963,9 @@ fn install_css() {
             box-shadow: none;
             color: @dim;
             font-family: "JetBrains Mono", "Adwaita Mono", monospace;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 400;
-            letter-spacing: 0.8px;
+            letter-spacing: 1px;
             min-height: 26px;
             padding: 0 6px;
         }
@@ -7924,7 +7995,7 @@ fn install_css() {
         }
 
         .menu-command-title {
-            font-size: 13.5px;
+            font-size: 13px;
             font-weight: 500;
         }
 
@@ -7947,7 +8018,7 @@ fn install_css() {
 
         .dialog-lede {
             color: @dim;
-            font-size: 12.5px;
+            font-size: 13px;
         }
 
         .dialog-footer {
@@ -8099,6 +8170,28 @@ fn install_css() {
 
         .paper .menu-option {
             color: @paper_ink;
+        }
+
+        .paper .graph-layers menubutton.layer-button > button {
+            background-color: alpha(@paper_ground, 0.85);
+            border-color: @paper_edge;
+            color: @paper_dim;
+        }
+
+        .paper .graph-layers menubutton.layer-button.on > button,
+        .paper .graph-layers menubutton.layer-button > button:hover {
+            color: @paper_ink;
+        }
+
+        .paper button.view-toggle {
+            border-color: @paper_edge;
+            color: @paper_dim;
+        }
+
+        .paper button.view-toggle:checked {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
         }
 
         .paper .graph-listen button:checked {

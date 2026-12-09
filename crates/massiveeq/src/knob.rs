@@ -59,6 +59,16 @@ mod imp {
             // the graph's arrow keys keep editing the selected band.
             knob.set_focusable(true);
             knob.set_focus_on_click(false);
+            // Knobs drag up and down; say so, and lift the body on hover.
+            knob.set_cursor_from_name(Some("ns-resize"));
+            knob.connect_state_flags_changed(|knob, previous| {
+                let now = knob.state_flags();
+                if now.contains(gtk::StateFlags::PRELIGHT)
+                    != previous.contains(gtk::StateFlags::PRELIGHT)
+                {
+                    knob.queue_draw();
+                }
+            });
 
             let drag = gtk::GestureDrag::new();
             drag.connect_drag_begin({
@@ -402,11 +412,9 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     // Body and pointer
     cr.new_sub_path();
     cr.set_line_width(1.0);
-    theme::source(
-        cr,
-        theme::palette().ink,
-        if knob.has_focus() { 0.7 } else { 0.22 },
-    );
+    let lifted =
+        knob.has_focus() || (!disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT));
+    theme::source(cr, theme::palette().ink, if lifted { 0.6 } else { 0.22 });
     cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
     let _ = cr.stroke();
     cr.set_line_width(1.6);
