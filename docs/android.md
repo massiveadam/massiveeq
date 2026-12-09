@@ -22,9 +22,10 @@ one filter: peaking, 1 kHz, −9 dB, Q 8.
 | Poweramp Equalizer (DynamicsProcessing) | −5.5 to −6.5 dB |
 | EQ.Hangout, Global Audio Mix (DynamicsProcessing) | no cut; applied a flat ~−10 dB above 200 Hz for a treble-cut curve |
 
-Apps built on Android's `DynamicsProcessing` effect cannot reproduce narrow
-filters, and their effect can attach to the wrong output. MassiveEQ instead
-runs its own DSP on the samples, the way PrecisEQ does.
+The tested `DynamicsProcessing` configurations missed the intended cut on
+this output. MassiveEQ runs its own DSP on the samples, as PrecisEQ does
+in Shizuku mode. See [the digital results and headphone test procedure](android-eq-verification.md)
+for MassiveEQ's response to the seven-filter preset.
 
 ## Architecture
 
