@@ -15,32 +15,13 @@ fi
 : "${MEQ_SIGNING_PASSWORD:?The signing identity password is missing.}"
 work=$(mktemp -d "${TMPDIR:-/tmp}/massiveeq-keychain.XXXXXXXX")
 keychain="$work/release.keychain-db"
-certificate="$work/release.pem"
-runner_trusted=0
-cleanup() {
-    if [[ "$runner_trusted" == 1 ]]; then
-        sudo /usr/bin/security remove-trusted-cert -d "$certificate" >/dev/null 2>&1 || true
-    fi
-    /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
-    rm -rf "$work"
-}
-trap cleanup EXIT
+trap '/usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 password=$(/usr/bin/openssl rand -hex 32)
 /usr/bin/security create-keychain -p "$password" "$keychain"
 /usr/bin/security unlock-keychain -p "$password" "$keychain"
 echo "Importing the release signing identity."
 /usr/bin/security import "$MEQ_SIGNING_P12" -t cert -f pkcs12 -k "$keychain" \
     -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
-if [[ "${MEQ_HOSTED_SIGNING:-0}" == 1 ]]; then
-    # Older macOS signing tools only resolve trusted certificate identities.
-    # Scope that trust to code signing on the disposable GitHub-hosted VM.
-    /usr/bin/security find-certificate -c 'MassiveEQ Self-Signed' -p "$keychain" > "$certificate"
-    fingerprint=$(/usr/bin/openssl x509 -in "$certificate" -noout -sha1 -fingerprint)
-    [[ "${fingerprint#*=}" == "E9:60:1E:3C:CC:9C:BC:92:6F:3E:B6:43:63:2C:80:71:AE:2A:CF:E4" ]]
-    echo "Trusting the pinned certificate for code signing on the runner."
-    sudo /usr/bin/security add-trusted-cert -d -r trustRoot -p codeSign -k "$keychain" "$certificate"
-    runner_trusted=1
-fi
 if ! /usr/bin/security find-identity -p codesigning "$keychain" | grep -Fq "$identity"; then
     echo "The temporary keychain does not contain the pinned signing identity." >&2
     exit 1

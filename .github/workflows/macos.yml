@@ -24,7 +24,7 @@ jobs:
       github.event_name != 'release' ||
       (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) ||
       (github.event.release.prerelease && startsWith(github.event.release.tag_name, 'macos-v'))
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -52,11 +52,11 @@ jobs:
           macos/build.sh
       - name: Sign the release
         if: github.event_name == 'release' || inputs.sign
+        timeout-minutes: 2
         env:
           SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MEQ_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
           MEQ_REQUIRE_RELEASE_SIGNATURE: "1"
-          MEQ_HOSTED_SIGNING: "1"
         run: |
           if [[ -z "$SIGNING_P12" || -z "$MEQ_SIGNING_PASSWORD" ]]; then
             echo "::error::Set MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD before publishing a Mac release."
