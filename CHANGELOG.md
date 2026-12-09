@@ -10,6 +10,8 @@
 - WINDOW BUTTONS › Always show (MASSIVE menu): show minimize, maximize and
   close even where the desktop hides them. Off follows the desktop, as
   before. Requested by sedna.wav.
+- On KDE Plasma the window buttons follow KWin's titlebar layout, also
+  when Plasma's GTK settings bridge does not pass it on.
 
 ### Fixed
 

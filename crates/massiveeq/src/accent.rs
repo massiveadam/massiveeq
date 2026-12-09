@@ -193,11 +193,63 @@ fn apply_window_buttons(always: bool) {
     let Some(settings) = gtk::Settings::default() else {
         return;
     };
-    if always {
-        settings.set_gtk_decoration_layout(Some(ALL_WINDOW_BUTTONS));
+    let layout = if always {
+        Some(ALL_WINDOW_BUTTONS.to_owned())
     } else {
-        settings.reset_property("gtk-decoration-layout");
+        kwin_layout()
+    };
+    match layout {
+        Some(layout) => settings.set_gtk_decoration_layout(Some(&layout)),
+        None => settings.reset_property("gtk-decoration-layout"),
     }
+}
+
+/// On KDE Plasma, the buttons KWin puts on its own titlebars. Plasma passes
+/// them to GTK through its GTK settings bridge, which some setups lack, so
+/// GTK apps there can end up with none. Elsewhere GTK's own setting wins.
+fn kwin_layout() -> Option<String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    if !desktop
+        .split(':')
+        .any(|name| name.eq_ignore_ascii_case("KDE"))
+    {
+        return None;
+    }
+    let kwinrc =
+        std::fs::read_to_string(gtk::glib::user_config_dir().join("kwinrc")).unwrap_or_default();
+    Some(kwin_to_gtk_layout(&kwinrc))
+}
+
+/// Turn kwinrc's ButtonsOnLeft/ButtonsOnRight (one letter per button) into
+/// GTK's `left:right` layout. Buttons GTK lacks are left out.
+fn kwin_to_gtk_layout(kwinrc: &str) -> String {
+    let mut left = "MS".to_owned();
+    let mut right = "HIAX".to_owned();
+    let mut in_section = false;
+    for line in kwinrc.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_section = line == "[org.kde.kdecoration2]";
+        } else if in_section && let Some((key, value)) = line.split_once('=') {
+            match key.trim() {
+                "ButtonsOnLeft" => left = value.trim().to_owned(),
+                "ButtonsOnRight" => right = value.trim().to_owned(),
+                _ => {}
+            }
+        }
+    }
+    let side = |letters: &str| {
+        letters
+            .chars()
+            .filter_map(|letter| match letter {
+                'I' => Some("minimize"),
+                'A' => Some("maximize"),
+                'X' => Some("close"),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    format!("{}:{}", side(&left), side(&right))
 }
 
 /// The desktop's accent color, when it shares one through the settings portal.
@@ -253,9 +305,7 @@ pub fn install() {
         gtk::STYLE_PROVIDER_PRIORITY_USER + 2,
     );
     PROVIDER.with(|slot| *slot.borrow_mut() = Some(provider));
-    if window_buttons_forced() {
-        apply_window_buttons(true);
-    }
+    apply_window_buttons(window_buttons_forced());
     let manager = adw::StyleManager::default();
     manager.connect_accent_color_notify(|_| refresh());
     manager.connect_system_supports_accent_colors_notify(|_| refresh());
@@ -407,7 +457,7 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     let always_buttons = gtk::CheckButton::with_label("Always show");
     always_buttons.set_tooltip_text(Some(
         "Show minimize, maximize and close even when your desktop hides them. \
-         Off follows the desktop's titlebar setting.",
+         Off follows the desktop (on KDE Plasma, KWin's titlebar buttons).",
     ));
     always_buttons.set_active(window_buttons_forced());
     always_buttons.connect_toggled(|button| {
@@ -524,6 +574,15 @@ mod tests {
     use super::*;
 
     const CLASSIC: Rgb = Rgb(1.0, 0x7a as f64 / 255.0, 0x1a as f64 / 255.0);
+
+    #[test]
+    fn reads_kwin_buttons() {
+        // KWin's defaults when kwinrc does not set them.
+        assert_eq!(kwin_to_gtk_layout(""), ":minimize,maximize,close");
+        let custom = "[General]\nButtonsOnRight=X\n\n[org.kde.kdecoration2]\n\
+                      ButtonsOnLeft=XIA\nButtonsOnRight=\n";
+        assert_eq!(kwin_to_gtk_layout(custom), "close,minimize,maximize:");
+    }
 
     #[test]
     fn parses_and_prints_hex() {
