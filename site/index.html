@@ -164,7 +164,6 @@
             </div>
             <h3>macOS</h3>
             <p>Apple Silicon, macOS 14.2 or later. Unzip and move MassiveEQ to Applications.</p>
-            <p class="first-launch">On macOS 15 or later, open it once, dismiss the warning, then use <strong>Privacy &amp; Security → Open Anyway</strong>. On macOS 14, Control-click the app and choose <strong>Open</strong>.</p>
             <details class="brew-install">
               <summary>Install with Homebrew</summary>
               <pre><code>brew tap massiveadam/massiveeq
@@ -178,6 +177,21 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
             </div>
           </article>
         </div>
+        <dialog class="notice" id="mac-first-launch" aria-labelledby="mac-first-launch-title">
+          <p class="label">macOS — first launch</p>
+          <h3 id="mac-first-launch-title">Your download has started.</h3>
+          <ol>
+            <li>Unzip it and move MassiveEQ to Applications.</li>
+            <li>Open MassiveEQ. macOS says it can't check the app; click <strong>Done</strong>. On macOS 14, Control-click the app and choose <strong>Open</strong> instead.</li>
+            <li>On macOS 15 or later, open <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong>.</li>
+            <li>Allow <strong>System Audio Recording</strong> when asked. That's how MassiveEQ hears the audio it equalizes.</li>
+          </ol>
+          <p class="notice-note">You only do this once; later versions update from inside the app. The extra step is there because MassiveEQ isn't notarized by Apple. It's open source, and every release is built on GitHub.</p>
+          <form method="dialog" class="actions">
+            <button class="button">Got it</button>
+            <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/macos.md#install-the-preview">Mac guide →</a>
+          </form>
+        </dialog>
       </div>
     </section>
 
