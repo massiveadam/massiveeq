@@ -449,7 +449,7 @@ fn build_ui(app: &adw::Application) {
     let device_drop = gtk::DropDown::new(Some(device_strings.clone()), gtk::Expression::NONE);
     device_drop.set_size_request(1, -1);
     device_drop.add_css_class("output-dropdown");
-    device_drop.set_factory(Some(&ellipsized_string_factory(24)));
+    device_drop.set_factory(Some(&output_picker_factory(24)));
     device_drop.set_list_factory(Some(&ellipsized_string_factory(48)));
     let device_state = gtk::Label::new(Some("Not applied"));
     device_state.set_xalign(0.0);
@@ -625,17 +625,14 @@ fn build_ui(app: &adw::Application) {
         revert: revert_button,
         profile_menu: profile_menu.clone(),
     });
-    // The output and what the profile does there read as one control: a dot
-    // lit while this profile plays on the output, the output picker, and
+    // The output and what the profile does there read as one control: the
+    // output picker, whose dot lights while this profile plays there, and
     // the action that applies or removes it. A/B lives in the playback dock.
-    let route_dot = gtk::Label::new(Some("●"));
-    route_dot.add_css_class("route-dot");
     let device_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     device_slot.append(&device_drop);
     let output_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     output_group.add_css_class("output-group");
     output_group.set_valign(gtk::Align::Center);
-    output_group.append(&route_dot);
     output_group.append(&device_slot);
     output_group.append(&assign_button);
     header.pack_start(&output_group);
@@ -848,53 +845,48 @@ fn build_ui(app: &adw::Application) {
         &add_filter_button,
     );
 
-    let convolution_page = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    convolution_page.set_size_request(380, -1);
-    let convolution_card = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    convolution_card.add_css_class("convolution-card");
-    let convolution_heading = gtk::Label::new(Some("IMPULSE RESPONSE"));
-    convolution_heading.set_xalign(0.0);
-    convolution_heading.add_css_class("section-label");
-    convolution_card.append(&convolution_heading);
-    let convolution_file_name = gtk::Label::new(Some("No impulse response selected"));
-    convolution_file_name.set_xalign(0.0);
-    convolution_file_name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    convolution_file_name.add_css_class("convolution-name");
-    convolution_card.append(&convolution_file_name);
-    let convolution_file_path = gtk::Label::new(Some("WAV, FLAC, AIFF, or OGG · up to 10 seconds"));
-    convolution_file_path.set_xalign(0.0);
+    // The impulse response menu, in the same kit as Curves: what is loaded,
+    // which ears it feeds, then the file actions.
+    let convolution_page = menu::panel("Impulse response", None);
+    let convolution_file = menu::section(&convolution_page, "FILE");
+    let convolution_file_name = menu::status(&convolution_file);
+    convolution_file_name.set_text("None loaded");
+    // A path can be long; show its ends and keep the help text whole.
+    let convolution_file_path = menu::help(&convolution_file, "");
+    convolution_file_path.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     convolution_file_path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    convolution_file_path.add_css_class("level-code");
-    convolution_card.append(&convolution_file_path);
-    let convolution_options = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let convolution_channel_label = gtk::Label::new(Some("OUTPUT CHANNELS"));
-    convolution_channel_label.add_css_class("section-label");
-    let convolution_channels = gtk::StringList::new(&["ALL", "L", "R"]);
+    convolution_file_path.set_lines(3);
+    let convolution_channel_section = menu::section(&convolution_page, "OUTPUT CHANNELS");
+    let convolution_channels = gtk::StringList::new(&["All", "Left", "Right"]);
     let convolution_channel = gtk::DropDown::new(Some(convolution_channels), gtk::Expression::NONE);
     convolution_channel.set_selected(0);
     convolution_channel.set_hexpand(true);
-    convolution_options.append(&convolution_channel_label);
-    convolution_options.append(&convolution_channel);
-    convolution_card.append(&convolution_options);
+    convolution_channel.update_property(&[gtk::accessible::Property::Label("Output channels")]);
+    convolution_channel_section.append(&convolution_channel);
+    let convolution_actions_section = menu::section(&convolution_page, "APPLY");
     let convolution_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let choose_convolution = gtk::Button::with_label("CHOOSE IMPULSE RESPONSE");
-    choose_convolution.add_css_class("suggested-action");
+    let choose_convolution = gtk::Button::with_label("CHOOSE FILE…");
+    choose_convolution.add_css_class("menu-primary");
     choose_convolution.set_hexpand(true);
+    choose_convolution
+        .update_property(&[gtk::accessible::Property::Label("Choose impulse response")]);
     let remove_convolution = gtk::Button::with_label("REMOVE");
-    remove_convolution.add_css_class("destructive-action");
+    remove_convolution.add_css_class("menu-secondary");
     remove_convolution.set_sensitive(false);
+    remove_convolution
+        .update_property(&[gtk::accessible::Property::Label("Remove impulse response")]);
+    for button in [&choose_convolution, &remove_convolution] {
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    }
     convolution_actions.append(&choose_convolution);
     convolution_actions.append(&remove_convolution);
-    convolution_card.append(&convolution_actions);
-    let convolution_note = gtk::Label::new(Some(
+    convolution_actions_section.append(&convolution_actions);
+    menu::help(
+        &convolution_actions_section,
         "Parametric filters and GraphicEQ apply on top of the impulse response, per ear.",
-    ));
-    convolution_note.set_xalign(0.0);
-    convolution_note.set_wrap(true);
-    convolution_note.add_css_class("level-code");
-    convolution_card.append(&convolution_note);
-    convolution_page.append(&convolution_card);
+    );
     let ir_popover = gtk::Popover::new();
+    ir_popover.add_css_class("menu-popover");
     ir_popover.set_child(Some(&convolution_page));
     let ir_menu = gtk::MenuButton::new();
     ir_menu.set_label("IR");
@@ -1091,7 +1083,6 @@ fn build_ui(app: &adw::Application) {
     compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
     // With the picker in the dock, the header keeps just the action, which
     // leaves room for Save.
-    compact.add_setter(&route_dot, "visible", Some(&false.to_value()));
     compact.add_setter(&device_slot, "visible", Some(&false.to_value()));
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
@@ -3231,7 +3222,9 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         "Add another measurement of this headphone after putting it on again. \
          The graph shows how much its response moves between placements.",
     ));
-    let clear_placements = gtk::Button::with_label("Clear placements");
+    let clear_placements = gtk::Button::with_label("CLEAR PLACEMENTS");
+    clear_placements.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    clear_placements.update_property(&[gtk::accessible::Property::Label("Clear placements")]);
     clear_placements.add_css_class("menu-action");
     clear_placements.set_halign(gtk::Align::Start);
     clear_placements.set_visible(false);
@@ -3305,11 +3298,10 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     let adjust_note = gtk::Label::new(Some(
         "Marks: where 90% of listeners set each, around an average target.",
     ));
-    adjust_note.add_css_class("menu-status");
-    adjust_note.add_css_class("dim-label");
+    adjust_note.add_css_class("menu-help");
     adjust_note.set_xalign(0.0);
     adjust_note.set_wrap(true);
-    adjust_note.set_max_width_chars(34);
+    adjust_note.set_max_width_chars(40);
     target.append(&adjust_note);
 
     let tools = menu::section(&content, "CORRECT");
@@ -4171,7 +4163,7 @@ fn update_convolution_ui(ui: &ConvolutionUi, profile: &ProfileDocument) {
             .set_tooltip_text(matrix.then_some("This impulse response feeds both ears"));
         ui.remove.set_sensitive(true);
     } else {
-        ui.file_name.set_text("No impulse response selected");
+        ui.file_name.set_text("None loaded");
         ui.file_path.set_text(
             "WAV, FLAC, AIFF, or OGG · up to 10 seconds · mono or stereo (true-stereo and 7.1 BRIRs also work)",
         );
@@ -4277,13 +4269,22 @@ fn build_graph_tone(tone: &Rc<ToneUi>) -> (adw::WrapBox, GraphToneUi) {
         let tone = tone.clone();
         move |button| tone.play.set_active(button.is_active())
     });
+    // A playing tone follows the pointer on the graph unless it sweeps; turn
+    // Tone cursor off to edit bands while it plays. Stopping hands the graph
+    // back to the bands.
     tone.play.connect_toggled({
         let play = play.clone();
         let sweep = sweep.clone();
+        let cursor = cursor.clone();
         move |button| {
             play.set_active(button.is_active());
-            if !button.is_active() {
+            if button.is_active() {
+                if !sweep.is_active() {
+                    cursor.set_active(true);
+                }
+            } else {
                 sweep.set_active(false);
+                cursor.set_active(false);
             }
         }
     });
@@ -5640,6 +5641,47 @@ fn can_add_filter(document: &ProfileDocument, channels: ChannelSelection) -> boo
             || right_bands < MAX_FILTERS_PER_CHANNEL)
 }
 
+/// The output picker's face: a dot, lit while the open profile plays on the
+/// output, then the output's name. One button, so hover and focus cover both.
+fn output_picker_factory(max_chars: i32) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, object| {
+        let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let dot = gtk::Label::new(Some("●"));
+        dot.add_css_class("route-dot");
+        let label = gtk::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        label.set_width_chars(8);
+        label.set_max_width_chars(max_chars);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        row.append(&dot);
+        row.append(&label);
+        item.set_child(Some(&row));
+    });
+    factory.connect_bind(|_, object| {
+        let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(label) = item
+            .child()
+            .and_then(|row| row.last_child())
+            .and_downcast::<gtk::Label>()
+        else {
+            return;
+        };
+        let Some(value) = item.item().and_downcast::<gtk::StringObject>() else {
+            return;
+        };
+        label.set_text(&value.string());
+        label.set_tooltip_text(Some(&value.string()));
+    });
+    factory
+}
+
 fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, object| {
@@ -5994,58 +6036,44 @@ fn comparison_slot(key: gtk::gdk::Key, keycode: u32) -> Option<usize> {
 }
 
 fn build_volume_controls(model: &Rc<Model>, device_drop: &gtk::DropDown) -> Rc<VolumeUi> {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    content.set_margin_top(14);
-    content.set_margin_bottom(14);
-    content.set_margin_start(14);
-    content.set_margin_end(14);
-    content.set_size_request(340, -1);
-    let title = gtk::Label::new(Some("VOLUME"));
-    title.set_xalign(0.0);
-    title.add_css_class("panel-title");
-    content.append(&title);
-    let option = |name: &str, help: &str| {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        text.set_hexpand(true);
+    let content = menu::panel("Volume", None);
+    // Each option is a section: its name and switch, what it does, and a
+    // status line under that.
+    let option = |caption: &str, name: &str, help: &str| {
+        let section = menu::section(&content, caption);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         let label = gtk::Label::new(Some(name));
+        label.add_css_class("menu-option");
         label.set_xalign(0.0);
-        let detail = gtk::Label::new(Some(help));
-        detail.set_xalign(0.0);
-        detail.set_wrap(true);
-        detail.set_max_width_chars(38);
-        detail.add_css_class("level-code");
-        text.append(&label);
-        text.append(&detail);
+        label.set_hexpand(true);
         let switch = gtk::Switch::new();
         switch.set_valign(gtk::Align::Center);
         switch.update_property(&[gtk::accessible::Property::Label(name)]);
-        row.append(&text);
+        row.append(&label);
         row.append(&switch);
-        (row, switch)
+        section.append(&row);
+        menu::help(&section, help);
+        let status = menu::status(&section);
+        status.add_css_class("menu-note");
+        status.set_visible(false);
+        status.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
+        (switch, status)
     };
-    let (dsp_row, in_dsp) = option(
+    let (in_dsp, level) = option(
+        "KEYS",
         "Volume in MassiveEQ",
-        "The volume keys set MassiveEQ's volume, in even steps: each 1% is 0.5 dB, \
+        "The volume keys set MassiveEQ's volume in even steps: each 1% is 0.5 dB, \
          so a 5% key press is 2.5 dB. The device keeps its own volume as the ceiling; \
          set it once in your sound settings.",
     );
-    content.append(&dsp_row);
-    let level = gtk::Label::new(None);
-    level.set_xalign(0.0);
-    level.add_css_class("level-code");
-    content.append(&level);
-    let (jump_row, block_jumps) = option(
+    let (block_jumps, blocked) = option(
+        "JUMPS",
         "Block volume jumps",
         "Undo any raise of more than 10% at once, as when an app or Bluetooth \
          headphones push the volume to 100%. Volume keys still work.",
     );
-    content.append(&jump_row);
-    let blocked = gtk::Label::new(None);
-    blocked.set_xalign(0.0);
-    blocked.add_css_class("level-code");
-    content.append(&blocked);
     let popover = gtk::Popover::new();
+    popover.add_css_class("menu-popover");
     popover.set_child(Some(&content));
     let label = gtk::Label::new(Some("VOLUME"));
     let menu = gtk::MenuButton::new();
@@ -6222,9 +6250,7 @@ fn update_device_controls(
     else {
         state.set_text("No output connected");
         assign.set_sensitive(false);
-        if let Some(group) = assign.parent() {
-            group.remove_css_class("routed");
-        }
+        drop.remove_css_class("routed");
         bypass.set_sensitive(false);
         update_live_indicators(model);
         return;
@@ -6327,16 +6353,16 @@ fn update_device_controls(
     bypass.set_sensitive(
         pending_bypassed.is_none() && has_ab_source && matches!(device.channels, 1 | 2),
     );
-    // Light the output group's dot while this profile plays on the output.
-    if let Some(group) = assign.parent() {
-        let routed = selected_matches && device.connected && !displayed_bypassed;
-        if routed != group.has_css_class("routed") {
-            if routed {
-                group.add_css_class("routed");
-            } else {
-                group.remove_css_class("routed");
-            }
+    // Light the picker's dot while this profile plays on the output.
+    let routed = selected_matches && device.connected && !displayed_bypassed;
+    if routed != drop.has_css_class("routed") {
+        if routed {
+            drop.add_css_class("routed");
+        } else {
+            drop.remove_css_class("routed");
         }
+    }
+    if let Some(group) = assign.parent() {
         let text = state.text();
         if group.tooltip_text().as_deref() != Some(text.as_str()) {
             group.set_tooltip_text(Some(&text));
@@ -7112,31 +7138,32 @@ fn install_css() {
             margin-left: 6px;
         }
 
-        /* Dot, output picker and action read as one joined control. */
-        .output-group > label.route-dot {
-            border: 1px solid @edge;
-            border-right: none;
-            border-radius: 4px 0 0 4px;
+        /* The picker (dot and output) and its action read as one joined
+           control; each half lights on its own hover. */
+        dropdown.output-dropdown .route-dot {
             color: @faint;
             font-size: 9px;
-            min-height: 30px;
-            padding: 0 2px 0 11px;
         }
 
-        .output-group.routed > label.route-dot {
+        dropdown.output-dropdown.routed .route-dot {
             color: @signal_green;
         }
 
+        dropdown.output-dropdown > button:checked {
+            background-color: alpha(@ink, 0.08);
+        }
+
         .output-group dropdown.output-dropdown > button {
-            border-left: none;
-            border-radius: 0;
+            border-radius: 4px 0 0 4px;
         }
 
         .output-group > button.assign-button {
+            border-left: none;
             border-radius: 0 4px 4px 0;
         }
 
         .output-group > button.assign-button:only-child {
+            border-left: 1px solid @edge;
             border-radius: 4px;
         }
 
@@ -7626,7 +7653,7 @@ fn install_css() {
 
         entry:focus,
         spinbutton:focus-within,
-        dropdown > button:focus {
+        dropdown > button:focus-visible {
             border-color: @accent_bg_color;
             box-shadow: none;
         }
@@ -7749,37 +7776,109 @@ fn install_css() {
             font-size: 11px;
         }
 
-        /* Menus built with menu.rs: a title, hairline-separated sections,
-           a status line, and small text actions. */
+        /* Sweep and Tone cursor are toggles; lit like the signal pickers. */
+        .graph-listen button:checked {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        /* Menus built with menu.rs, set like the website: a light display
+           title, hairline-separated sections under mono capitals, body text
+           in Inter, and mono capital actions. */
         .menu-panel {
-            min-width: 300px;
+            min-width: 320px;
+            padding: 4px 6px 2px 6px;
         }
 
         .menu-head {
-            padding: 2px 2px 10px 2px;
+            padding: 0 0 12px 0;
         }
 
         .menu-title {
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 16px;
-            font-weight: 500;
+            font-size: 20px;
+            font-weight: 300;
         }
 
         .menu-section {
             border-top: 1px solid @rule;
-            padding: 10px 2px 8px 2px;
+            padding: 12px 0 12px 0;
         }
 
         .menu-caption {
             color: @dim;
-            font-size: 9.5px;
-            font-weight: 500;
-            letter-spacing: 1.2px;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 10px;
+            font-weight: 400;
+            letter-spacing: 0.8px;
+            margin-bottom: 4px;
         }
 
-        .menu-status {
+        .menu-status,
+        .menu-option {
             color: @ink;
-            font-size: 12.5px;
+            font-size: 13.5px;
+        }
+
+        .menu-help {
+            color: @dim;
+            font-size: 12px;
+            line-height: 1.45;
+        }
+
+        .menu-status.menu-note {
+            color: @dim;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            margin-top: 4px;
+        }
+
+        /* Buttons in a menu: white on black for the main action, a hairline
+           for the rest, both inverting on hover as the site's do. */
+        popover button.menu-primary,
+        popover button.menu-secondary {
+            border-radius: 0;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            font-weight: 400;
+            letter-spacing: 1px;
+            min-height: 34px;
+            padding: 0 14px;
+        }
+
+        popover button.menu-primary {
+            background-color: @ink;
+            border: 1px solid @ink;
+            color: @ground;
+        }
+
+        popover button.menu-primary:hover {
+            background-color: @ground;
+            color: @ink;
+        }
+
+        popover button.menu-secondary {
+            background: none;
+            border: 1px solid @edge;
+            color: @ink;
+        }
+
+        popover button.menu-secondary:hover {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        popover button.menu-primary:disabled,
+        popover button.menu-secondary:disabled {
+            background: none;
+            border-color: @rule;
+            color: @faint;
+        }
+
+        .menu-panel dropdown > button {
+            min-height: 32px;
         }
 
         .menu-actions {
@@ -7792,9 +7891,11 @@ fn install_css() {
             border: none;
             box-shadow: none;
             color: @dim;
-            font-size: 11.5px;
-            font-weight: 500;
-            min-height: 24px;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 10.5px;
+            font-weight: 400;
+            letter-spacing: 0.8px;
+            min-height: 26px;
             padding: 0 6px;
         }
 
@@ -7804,7 +7905,6 @@ fn install_css() {
 
         button.menu-action:disabled {
             color: @faint;
-            opacity: 0.6;
         }
 
         button.menu-command,
@@ -7816,21 +7916,21 @@ fn install_css() {
         }
 
         button.menu-command:hover {
-            border-color: @accent_bg_color;
+            border-color: @ink;
         }
 
         button.menu-command:disabled {
-            opacity: 0.4;
+            opacity: 0.5;
         }
 
         .menu-command-title {
-            font-size: 12.5px;
-            font-weight: 600;
+            font-size: 13.5px;
+            font-weight: 500;
         }
 
         .menu-command .menu-status {
             color: @dim;
-            font-size: 11px;
+            font-size: 12px;
         }
 
         .menu-arrow {
@@ -7991,8 +8091,53 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper .menu-command .menu-status {
+        .paper .menu-command .menu-status,
+        .paper .menu-help,
+        .paper .menu-status.menu-note {
             color: @paper_dim;
+        }
+
+        .paper .menu-option {
+            color: @paper_ink;
+        }
+
+        .paper .graph-listen button:checked {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary:hover {
+            background-color: @paper_ground;
+            color: @paper_ink;
+        }
+
+        .paper popover button.menu-secondary {
+            border-color: @paper_edge;
+            color: @paper_ink;
+        }
+
+        .paper popover button.menu-secondary:hover {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary:disabled,
+        .paper popover button.menu-secondary:disabled {
+            background: none;
+            border-color: @paper_rule;
+            color: @paper_dim;
+        }
+
+        .paper button.menu-command:hover {
+            border-color: @paper_ink;
         }
 
         .paper .menu-section {
@@ -8010,10 +8155,6 @@ fn install_css() {
 
         .paper label.band-number {
             color: @paper_ink;
-        }
-
-        .paper .output-group > label.route-dot {
-            border-color: @paper_edge;
         }
 
         .paper .band-panel,
@@ -8097,8 +8238,12 @@ fn install_css() {
 
         .paper entry:focus,
         .paper spinbutton:focus-within,
-        .paper dropdown > button:focus {
+        .paper dropdown > button:focus-visible {
             border-color: @accent_paper;
+        }
+
+        .paper .output-group > button.assign-button:only-child {
+            border-left-color: @paper_edge;
         }
 
         .paper scrollbar slider {

@@ -46,15 +46,29 @@ pub fn status(section: &gtk::Box) -> gtk::Label {
     label
 }
 
-/// A row of small text actions under a section's status.
+/// A line explaining a section, in the quieter body text.
+pub fn help(section: &gtk::Box, text: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(text));
+    label.add_css_class("menu-help");
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_max_width_chars(44);
+    section.append(&label);
+    label
+}
+
+/// A row of small text actions under a section's status, set in the mono
+/// capitals of the site's links. Screen readers get the plain wording.
 pub fn actions(section: &gtk::Box, labels: &[&str]) -> Vec<gtk::Button> {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     row.add_css_class("menu-actions");
     let buttons = labels
         .iter()
         .map(|label| {
-            let button = gtk::Button::with_label(label);
+            let button = gtk::Button::with_label(&label.to_uppercase());
             button.add_css_class("menu-action");
+            button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+            button.update_property(&[gtk::accessible::Property::Label(label)]);
             row.append(&button);
             button
         })
