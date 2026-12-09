@@ -80,7 +80,7 @@ struct Model {
     /// Engine switch is off, so no output is being filtered.
     engine_off: Cell<bool>,
     /// Debounced profile save; focus changes wait for it so edits land on the right profile.
-    pending_save: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+    pending_checkpoint: Rc<RefCell<Option<gtk::glib::SourceId>>>,
     /// Output (storage key) the editor should jump to once no save is pending.
     pending_focus: RefCell<Option<String>>,
     /// Set while the device list is rebuilt so restoring the selection keeps profile focus.
@@ -95,12 +95,22 @@ struct Model {
     /// Set while the bank is rebuilt in place, so re-selecting the open profile
     /// does not reload it into the editor.
     reordering_profiles: Cell<bool>,
+    /// Save and revert, shown while the open profile has unsaved edits.
+    save_ui: RefCell<Option<SaveUi>>,
+    /// Set once the user chose to save or discard, so closing proceeds.
+    close_confirmed: Cell<bool>,
+}
+
+struct SaveUi {
+    save: gtk::Button,
+    revert: gtk::Button,
+    profile_menu: gtk::MenuButton,
 }
 
 impl Model {
     fn stop_editor(&self) {
         self.tasks.close();
-        if let Some(timer) = self.pending_save.borrow_mut().take() {
+        if let Some(timer) = self.pending_checkpoint.borrow_mut().take() {
             timer.remove();
         }
         if let Some(timer) = self.pending_live.borrow_mut().take() {
@@ -267,6 +277,8 @@ fn build_ui(app: &adw::Application) {
         last_submitted: RefCell::new(None),
         bank_names_dirty: Cell::new(false),
         unsaved: Cell::new(false),
+        save_ui: RefCell::new(None),
+        close_confirmed: Cell::new(false),
         hear_reference: Cell::new(false),
         tone_hold: Cell::new(None),
         live_worker: live_client::LiveClient::new(client.clone()),
@@ -281,7 +293,7 @@ fn build_ui(app: &adw::Application) {
         pending_device_bypass: RefCell::new(None),
         syncing_engine: Cell::new(false),
         engine_off: Cell::new(false),
-        pending_save: Rc::new(RefCell::new(None)),
+        pending_checkpoint: Rc::new(RefCell::new(None)),
         pending_focus: RefCell::new(None),
         restoring_device: Cell::new(false),
         live: RefCell::new(None),
@@ -596,6 +608,23 @@ fn build_ui(app: &adw::Application) {
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
     header.pack_start(&history_box);
+    // Shown while the open profile has unsaved edits; wired in wire_actions.
+    let save_button = gtk::Button::with_label("Save");
+    save_button.add_css_class("save-button");
+    save_button.set_valign(gtk::Align::Center);
+    save_button.set_tooltip_text(Some("Save this profile (Ctrl+S)"));
+    save_button.set_visible(false);
+    // Revert lives in the profile menu, so the header only grows by Save.
+    let revert_button = gtk::Button::with_label("Revert to saved");
+    revert_button.add_css_class("popover-action");
+    revert_button.set_tooltip_text(Some("Throw away unsaved edits to this profile"));
+    revert_button.set_visible(false);
+    header.pack_start(&save_button);
+    *model.save_ui.borrow_mut() = Some(SaveUi {
+        save: save_button,
+        revert: revert_button,
+        profile_menu: profile_menu.clone(),
+    });
     // The output and what the profile does there read as one control: a dot
     // lit while this profile plays on the output, the output picker, and
     // the action that applies or removes it. A/B lives in the playback dock.
@@ -613,6 +642,9 @@ fn build_ui(app: &adw::Application) {
     header.pack_start(&header_status);
     profile_popover_box.append(&name_entry);
     profile_popover_box.append(&profile_status);
+    if let Some(ui) = model.save_ui.borrow().as_ref() {
+        profile_popover_box.append(&ui.revert);
+    }
     profile_popover_box.append(&profile_scroll);
     profile_buttons.add_css_class("bank-actions");
     profile_popover_box.append(&profile_buttons);
@@ -1057,6 +1089,10 @@ fn build_ui(app: &adw::Application) {
         }
     });
     compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
+    // With the picker in the dock, the header keeps just the action, which
+    // leaves room for Save.
+    compact.add_setter(&route_dot, "visible", Some(&false.to_value()));
+    compact.add_setter(&device_slot, "visible", Some(&false.to_value()));
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
     window.add_breakpoint(compact);
@@ -1116,7 +1152,7 @@ fn build_ui(app: &adw::Application) {
                         && result.revision == model.live_revision.get();
                     if current {
                         if result.saved.is_some() {
-                            model.unsaved.set(false);
+                            refresh_dirty(&model);
                         }
                         if result.saved.is_some() && model.bank_names_dirty.replace(false) {
                             resort_profiles(&model);
@@ -1142,11 +1178,9 @@ fn build_ui(app: &adw::Application) {
     let preview_timer = gtk::glib::timeout_add_seconds_local(2, {
         let model = model.clone();
         move || {
+            // Renews the live preview; only Save writes the profile.
             if model.current_id.borrow().is_some() {
-                let save = model.unsaved.get()
-                    && model.pending_save.borrow().is_none()
-                    && !model.graph_dragging.get();
-                submit_live(&model, save);
+                submit_live(&model, false);
             }
             gtk::glib::ControlFlow::Continue
         }
@@ -1154,6 +1188,7 @@ fn build_ui(app: &adw::Application) {
     model.tasks.track(preview_timer);
     window.connect_close_request({
         let model = model.clone();
+        let window = window.clone();
         let status = status.clone();
         let input_view = input_view.clone();
         let workspaces = workspaces.clone();
@@ -1165,34 +1200,39 @@ fn build_ui(app: &adw::Application) {
             if model.tasks.is_closed() {
                 return gtk::glib::Propagation::Proceed;
             }
-            if let Some(timer) = model.pending_save.borrow_mut().take() {
+            // Unsaved edits: ask first, then close again with the answer.
+            if model.unsaved.get() && !model.close_confirmed.get() {
+                let window = window.clone();
+                let callback = model.clone();
+                confirm_unsaved(&model, &window.clone(), move |proceed| {
+                    if proceed {
+                        callback.close_confirmed.set(true);
+                        window.close();
+                    }
+                });
+                return gtk::glib::Propagation::Stop;
+            }
+            if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
                 timer.remove();
             }
             if let Some(timer) = model.pending_live.borrow_mut().take() {
                 timer.remove();
             }
-            submit_live(&model, true);
             model.live_worker.stop_tone();
             if !model.live_worker.flush() {
                 status.set_text("Changes are still waiting to save. Try closing again when the audio service is ready.");
+                model.close_confirmed.set(false);
                 return gtk::glib::Propagation::Stop;
             }
-            let mut save_error = None;
-            for result in model.live_worker.completions() {
-                if model.current_id.borrow().as_deref() == Some(&result.id)
-                    && result.revision == model.live_revision.get()
-                {
-                    if result.saved.is_some() {
-                        model.unsaved.set(false);
-                    }
-                    save_error = result.error;
-                }
-            }
-            if model.unsaved.get() {
-                status.set_text(&format!(
-                    "Changes could not be saved. {}",
-                    save_error.as_deref().unwrap_or("Correct the profile before closing.")
-                ));
+            let save_error = model
+                .live_worker
+                .completions()
+                .into_iter()
+                .filter(|result| model.current_id.borrow().as_deref() == Some(&result.id))
+                .find_map(|result| result.error);
+            if let Some(error) = save_error {
+                status.set_text(&format!("Changes could not be saved. {error}"));
+                model.close_confirmed.set(false);
                 return gtk::glib::Propagation::Stop;
             }
             if let Some(id) = model.current_id.borrow().as_ref() {
@@ -1412,7 +1452,7 @@ fn build_ui(app: &adw::Application) {
                 if seen.is_none() {
                     sync_generation.set(Some(generation));
                 } else if seen != Some(generation)
-                    && model.pending_save.borrow().is_none()
+                    && model.pending_checkpoint.borrow().is_none()
                     && !model.unsaved.get()
                     && !user_is_busy(&model)
                 {
@@ -1746,15 +1786,86 @@ fn wire_actions(
             update_device_controls(&model, &device_drop, &device_state, &assign, &device_bypass);
         }
     };
+    let reload = Rc::new(reload);
     let reordering = model.clone();
-    profile_list.connect_row_selected(move |_, row| {
-        if reordering.reordering_profiles.get() {
-            return;
-        }
-        if let Some(row) = row {
-            reload(row.index() as usize);
+    profile_list.connect_row_selected({
+        let reload = reload.clone();
+        let window = window.clone();
+        move |list, row| {
+            let model = &reordering;
+            if model.reordering_profiles.get() {
+                return;
+            }
+            let Some(row) = row else {
+                return;
+            };
+            let index = row.index() as usize;
+            // Leaving a profile with unsaved edits asks first; cancelling
+            // puts the selection back without reloading the draft.
+            let current = model.current_id.borrow().clone();
+            let current_index = current.as_ref().and_then(|id| {
+                model
+                    .profiles
+                    .borrow()
+                    .iter()
+                    .position(|profile| &profile.id == id)
+            });
+            if !model.unsaved.get() || current_index == Some(index) {
+                reload(index);
+                return;
+            }
+            let reload = reload.clone();
+            let list = list.clone();
+            let model = model.clone();
+            confirm_unsaved(&model.clone(), &window, move |go| {
+                if go {
+                    reload(index);
+                } else if let Some(row) = current_index.and_then(|i| list.row_at_index(i as i32)) {
+                    model.reordering_profiles.set(true);
+                    list.select_row(Some(&row));
+                    model.reordering_profiles.set(false);
+                }
+            });
         }
     });
+    // Save writes the open profile; Revert goes back to what was saved.
+    if let Some(ui) = model.save_ui.borrow().as_ref() {
+        ui.save.connect_clicked({
+            let model = model.clone();
+            move |_| save_profile(&model)
+        });
+        ui.revert.connect_clicked({
+            let model = model.clone();
+            let reload = reload.clone();
+            let menu = ui.profile_menu.clone();
+            move |_| {
+                menu.popdown();
+                let index = model.current_id.borrow().as_ref().and_then(|id| {
+                    model
+                        .profiles
+                        .borrow()
+                        .iter()
+                        .position(|profile| &profile.id == id)
+                });
+                if let Some(index) = index {
+                    reload(index);
+                }
+            }
+        });
+    }
+    let save_shortcut = gtk::ShortcutController::new();
+    save_shortcut.set_scope(gtk::ShortcutScope::Global);
+    save_shortcut.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Control>s"),
+        Some(gtk::CallbackAction::new({
+            let model = model.clone();
+            move |_, _| {
+                save_profile(&model);
+                gtk::glib::Propagation::Stop
+            }
+        })),
+    ));
+    window.add_controller(save_shortcut);
     profile_list.connect_row_activated({
         let profile_popover = profile_popover.clone();
         move |_, _| profile_popover.popdown()
@@ -1788,7 +1899,7 @@ fn wire_actions(
             *model.analysis.borrow_mut() = Some(preview);
             remember_edit(&model);
             schedule_live(&model);
-            schedule_save(&model);
+            schedule_checkpoint(&model);
             rebuild_filter_list(&list, &document, &model, &buffer, &graph);
             update_convolution_ui(&convolution_ui, &document);
             graph.queue_draw();
@@ -1801,7 +1912,6 @@ fn wire_actions(
             if model.loading.get() {
                 return;
             }
-            model.unsaved.set(true);
             model
                 .live_revision
                 .set(model.live_revision.get().wrapping_add(1));
@@ -1809,7 +1919,8 @@ fn wire_actions(
             if let Some(document) = model.document.borrow_mut().as_mut() {
                 document.name = name.text().to_string();
             }
-            schedule_save(&model);
+            refresh_dirty(&model);
+            schedule_checkpoint(&model);
         }
     });
 
@@ -2240,7 +2351,7 @@ fn wire_actions(
                 *model.analysis.borrow_mut() = Some(preview);
             }
             schedule_live(&model);
-            schedule_save(&model);
+            schedule_checkpoint(&model);
             graph.queue_draw();
         }
     });
@@ -2654,11 +2765,9 @@ fn load_profile(
     let Some(profile) = model.profiles.borrow().get(index).cloned() else {
         return;
     };
-    if model.pending_save.borrow().is_some() {
-        if let Some(timer) = model.pending_save.borrow_mut().take() {
-            timer.remove();
-        }
-        submit_live(model, true);
+    // Switching was confirmed (saved or discarded) by the caller.
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
+        timer.remove();
     }
     if let Some(timer) = model.pending_live.borrow_mut().take() {
         timer.remove();
@@ -2686,6 +2795,7 @@ fn load_profile(
     *model.reference.borrow_mut() = model.history.borrow().baseline().cloned();
     model.hear_reference.set(false);
     *model.document.borrow_mut() = Some(document.clone());
+    update_save_ui(model);
     sync_listening(model);
     rebuild_filter_list(filter_list, &document, model, buffer, graph);
     convolution_ui.layout.set(profile.impulse_layout);
@@ -4348,9 +4458,10 @@ fn submit_live(model: &Rc<Model>, save: bool) {
     } else {
         model.live_revision.get()
     };
-    // The local bank keeps the latest draft even if the user switches away
-    // and back before a background save completes.
-    if let Some(profile) = model.profiles.borrow_mut().iter_mut().find(|p| p.id == id) {
+    // The local bank holds what was saved: a save updates it at once, so
+    // switching away and back before the service answers shows it, and an
+    // unsaved draft never reaches it.
+    if save && let Some(profile) = model.profiles.borrow_mut().iter_mut().find(|p| p.id == id) {
         profile.text = text.clone();
         profile.manual_trim_db = model.manual_trim.get();
         if profile.name != document.name {
@@ -4432,23 +4543,128 @@ fn schedule_live(model: &Rc<Model>) {
     ));
 }
 
-fn schedule_save(model: &Rc<Model>) {
+fn schedule_checkpoint(model: &Rc<Model>) {
     if model.tasks.is_closed() {
         return;
     }
-    if let Some(timer) = model.pending_save.borrow_mut().take() {
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
         timer.remove();
     }
     let model = model.clone();
     let callback = model.clone();
-    *model.pending_save.borrow_mut() = Some(gtk::glib::timeout_add_local_once(
+    *model.pending_checkpoint.borrow_mut() = Some(gtk::glib::timeout_add_local_once(
         std::time::Duration::from_millis(300),
         move || {
-            callback.pending_save.borrow_mut().take();
+            callback.pending_checkpoint.borrow_mut().take();
             callback.history.borrow_mut().checkpoint();
-            submit_live(&callback, true);
         },
     ));
+}
+
+/// Whether the open profile differs from its saved version.
+fn is_dirty(model: &Model) -> bool {
+    let Some(id) = model.current_id.borrow().clone() else {
+        return false;
+    };
+    let document = model.document.borrow();
+    let Some(document) = document.as_ref() else {
+        return false;
+    };
+    let profiles = model.profiles.borrow();
+    let Some(saved) = profiles.iter().find(|profile| profile.id == id) else {
+        return false;
+    };
+    document.name != saved.name
+        || (model.manual_trim.get() - saved.manual_trim_db).abs() > 1e-9
+        || serialize_profile(document) != serialize_profile(&parse_text(&saved.name, &saved.text))
+}
+
+fn refresh_dirty(model: &Model) {
+    model.unsaved.set(is_dirty(model));
+    update_save_ui(model);
+}
+
+/// Shows Save and Revert, and a dot after the profile's name, while it has
+/// unsaved edits.
+fn update_save_ui(model: &Model) {
+    let ui = model.save_ui.borrow();
+    let Some(ui) = ui.as_ref() else {
+        return;
+    };
+    let unsaved = model.unsaved.get();
+    ui.save.set_visible(unsaved);
+    ui.revert.set_visible(unsaved);
+    if let Some(document) = model.document.borrow().as_ref() {
+        let text = if unsaved {
+            format!("{} •", document.name)
+        } else {
+            document.name.clone()
+        };
+        set_profile_menu_text(&ui.profile_menu, &text);
+    }
+}
+
+/// Writes the open profile.
+fn save_profile(model: &Rc<Model>) {
+    if !model.unsaved.get() {
+        return;
+    }
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
+        timer.remove();
+    }
+    model.history.borrow_mut().checkpoint();
+    submit_live(model, true);
+    refresh_dirty(model);
+}
+
+/// With unsaved edits, asks to save or discard them first. `then` hears
+/// whether to go ahead; with nothing unsaved it goes ahead at once.
+fn confirm_unsaved(
+    model: &Rc<Model>,
+    parent: &impl IsA<gtk::Widget>,
+    then: impl FnOnce(bool) + 'static,
+) {
+    if !model.unsaved.get() {
+        then(true);
+        return;
+    }
+    let name = model
+        .document
+        .borrow()
+        .as_ref()
+        .map(|document| document.name.clone())
+        .unwrap_or_default();
+    let dialog = adw::AlertDialog::new(
+        Some(&format!("Save changes to “{name}”?")),
+        Some("You're hearing your edits, but they haven't been saved."),
+    );
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("discard", "Discard");
+    dialog.add_response("save", "Save");
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    dialog.set_close_response("cancel");
+    let model = model.clone();
+    let then = std::cell::RefCell::new(Some(then));
+    dialog.connect_response(None, move |_, response| {
+        let Some(then) = then.borrow_mut().take() else {
+            return;
+        };
+        match response {
+            "save" => {
+                save_profile(&model);
+                then(true);
+            }
+            "discard" => {
+                model.unsaved.set(false);
+                update_save_ui(&model);
+                then(true);
+            }
+            _ => then(false),
+        }
+    });
+    dialog.present(Some(parent));
 }
 
 fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
@@ -4472,11 +4688,10 @@ fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
     *model.analysis.borrow_mut() = Some(preview_analysis(model, &document));
     remember_edit(model);
     schedule_live(model);
-    schedule_save(model);
+    schedule_checkpoint(model);
 }
 
 fn remember_edit(model: &Rc<Model>) {
-    model.unsaved.set(true);
     if !model.restoring_history.get()
         && let Some(document) = model.document.borrow().as_ref()
     {
@@ -4485,6 +4700,7 @@ fn remember_edit(model: &Rc<Model>) {
             trim: model.manual_trim.get(),
         });
     }
+    refresh_dirty(model);
     sync_listening(model);
 }
 
@@ -6225,7 +6441,9 @@ fn apply_pending_focus(
     profile_list: &gtk::ListBox,
     wait_for_idle: bool,
 ) {
-    if model.pending_save.borrow().is_some() || (wait_for_idle && user_is_busy(model)) {
+    if model.pending_checkpoint.borrow().is_some()
+        || (wait_for_idle && (user_is_busy(model) || model.unsaved.get()))
+    {
         return;
     }
     let Some(key) = model.pending_focus.borrow_mut().take() else {
@@ -6916,6 +7134,22 @@ fn install_css() {
 
         .output-group > button.assign-button {
             border-radius: 0 4px 4px 0;
+        }
+
+        .output-group > button.assign-button:only-child {
+            border-radius: 4px;
+        }
+
+        button.save-button {
+            background-color: @accent_bg_color;
+            border: 1px solid @accent_bg_color;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @accent_fg_color;
+            font-size: 11.5px;
+            font-weight: 600;
+            min-height: 30px;
+            padding: 0 10px;
         }
 
         button.assign-button.primary {
