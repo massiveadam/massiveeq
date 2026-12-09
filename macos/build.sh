@@ -77,8 +77,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos14.2 -O \
   -o "$contents/MacOS/MassiveEQ"
 ln -s MassiveEQ "$contents/MacOS/massiveeqctl"
 
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+macos/sign.sh "$app"
 "$contents/MacOS/MassiveEQ" --self-test
 echo "$app"
 

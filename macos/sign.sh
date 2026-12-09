@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+app="$1"
+identity=E9601E3CCC9CBC926F3EB643632C8071AE2ACFE4
+requirement='identifier "org.massiveeq.MassiveEQ" and certificate leaf = H"e9601e3ccc9cbc926f3eb643632c8071ae2acfe4"'
+
+if [[ -z "${MEQ_SIGNING_P12:-}" && "${MEQ_REQUIRE_RELEASE_SIGNATURE:-0}" != 1 ]]; then
+    /usr/bin/codesign --force --deep --sign - "$app"
+    /usr/bin/codesign --verify --deep --strict "$app"
+    exit
+fi
+
+: "${MEQ_SIGNING_P12:?A release must use the MassiveEQ signing identity.}"
+: "${MEQ_SIGNING_PASSWORD:?The signing identity password is missing.}"
+work=$(mktemp -d "${TMPDIR:-/tmp}/massiveeq-keychain.XXXXXXXX")
+keychain="$work/release.keychain-db"
+trap '/usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+password=$(/usr/bin/openssl rand -hex 32)
+/usr/bin/security create-keychain -p "$password" "$keychain"
+/usr/bin/security unlock-keychain -p "$password" "$keychain"
+/usr/bin/security import "$MEQ_SIGNING_P12" -k "$keychain" -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
+/usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+# The explicit keychain keeps the identity out of the login keychain and avoids
+# changing the runner's trust settings. The private identity has no timestamp service.
+/usr/bin/codesign --force --deep --timestamp=none --keychain "$keychain" --sign "$identity" "$app"
+/usr/bin/codesign --verify --deep --strict -R "=$requirement" "$app"
+[[ "$(/usr/bin/codesign -dr - "$app" 2>/dev/null)" == "designated => $requirement" ]]

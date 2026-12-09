@@ -23,13 +23,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install build tools
         run: |
           brew list cmake >/dev/null 2>&1 || brew install cmake
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Build and package MassiveEQ
-        id: package
+      - name: Build MassiveEQ
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           MEQ_BUILD_NUMBER: ${{ github.run_number }}
@@ -44,6 +45,27 @@ jobs:
             export MEQ_VERSION="${tag#v}"
           fi
           macos/build.sh
+      - name: Sign the release
+        if: github.event_name == 'release'
+        env:
+          SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MEQ_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          MEQ_REQUIRE_RELEASE_SIGNATURE: "1"
+        run: |
+          if [[ -z "$SIGNING_P12" || -z "$MEQ_SIGNING_PASSWORD" ]]; then
+            echo "::error::Set MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD before publishing a Mac release."
+            exit 1
+          fi
+          umask 077
+          MEQ_SIGNING_P12=$(mktemp "$RUNNER_TEMP/massiveeq.XXXXXXXX")
+          export MEQ_SIGNING_P12
+          trap 'rm -f "$MEQ_SIGNING_P12"' EXIT
+          printf '%s' "$SIGNING_P12" | base64 -D > "$MEQ_SIGNING_P12"
+          unset SIGNING_P12
+          macos/sign.sh macos/.build/MassiveEQ.app
+      - name: Package MassiveEQ
+        id: package
+        run: |
           archive=$(macos/package.sh macos/.build/MassiveEQ.app "$RUNNER_TEMP")
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - name: Test the shared engine on Apple Silicon

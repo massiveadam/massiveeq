@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import Security
 import SwiftUI
 
 struct MacVersion: Comparable, Sendable {
@@ -151,18 +152,73 @@ enum UpdateError: LocalizedError {
     }
 }
 
+struct MacUpdateSignature: Sendable {
+    // kSecCodeSignatureAdhoc from Security/CSCommon.h.
+    private static let adHocFlag: UInt32 = 0x0002
+    private static let releaseRequirement = """
+        identifier "org.massiveeq.MassiveEQ" and certificate leaf = H"e9601e3ccc9cbc926f3eb643632c8071ae2acfe4"
+        """
+    private let requirement: Data
+    private let adHoc: Bool
+
+    init?(_ url: URL) {
+        guard let code = Self.code(at: url), let requirement = Self.requirement(of: code) else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let flags = (info as? [String: Any])?[kSecCodeInfoFlags as String] as? NSNumber else { return nil }
+        self.requirement = requirement
+        adHoc = flags.uint32Value & Self.adHocFlag != 0
+    }
+
+    func accepts(_ url: URL) -> Bool {
+        guard let code = Self.code(at: url) else { return false }
+        var pinned: SecRequirement?
+        guard SecRequirementCreateWithString(Self.releaseRequirement as CFString, SecCSFlags(), &pinned) == errSecSuccess,
+              let pinned,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode),
+                                         pinned) == errSecSuccess else { return false }
+        // An ad hoc build has no certificate to compare. Its only upgrade
+        // path is to the pinned release identity.
+        if adHoc {
+            var expected: CFData?
+            guard SecRequirementCopyData(pinned, SecCSFlags(), &expected) == errSecSuccess,
+                  let expected else { return false }
+            return Self.requirement(of: code) == (expected as Data)
+        }
+        return Self.requirement(of: code) == requirement
+    }
+
+    private static func code(at url: URL) -> SecStaticCode? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, SecCSFlags(), &code) == errSecSuccess else { return nil }
+        return code
+    }
+
+    private static func requirement(of code: SecStaticCode) -> Data? {
+        var requirement: SecRequirement?
+        var data: CFData?
+        guard SecCodeCopyDesignatedRequirement(code, SecCSFlags(), &requirement) == errSecSuccess,
+              let requirement, SecRequirementCopyData(requirement, SecCSFlags(), &data) == errSecSuccess else {
+            return nil
+        }
+        return data as Data?
+    }
+}
+
 enum MacUpdateInstaller {
-    static func install(_ release: MacRelease, at app: URL, bundleID: String) async throws {
+    static func install(_ release: MacRelease, at app: URL, bundleID: String,
+                        signature: MacUpdateSignature) async throws {
         let files = FileManager.default
         let parent = app.deletingLastPathComponent()
         guard files.isWritableFile(atPath: parent.path) else { throw UpdateError.manualInstall }
         let (archive, response) = try await MacRelease.session.download(from: release.download)
         defer { try? files.removeItem(at: archive) }
         try MacRelease.requireSuccess(response)
-        try installArchive(archive, release: release, at: app, bundleID: bundleID)
+        try installArchive(archive, release: release, at: app, bundleID: bundleID, signature: signature)
     }
 
-    static func installArchive(_ archive: URL, release: MacRelease, at app: URL, bundleID: String) throws {
+    static func installArchive(_ archive: URL, release: MacRelease, at app: URL, bundleID: String,
+                               signature: MacUpdateSignature) throws {
         guard try checksum(archive) == release.sha256 else {
             throw UpdateError.failed("The download did not match the published checksum. Try downloading it again.")
         }
@@ -181,10 +237,8 @@ enum MacUpdateInstaller {
               !release.specificBuild || replacement.build == release.build else {
             throw UpdateError.failed("The download does not contain the expected MassiveEQ version.")
         }
-        _ = try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", candidate.path])
-        let details = try run("/usr/bin/codesign", ["--display", "--verbose=2", candidate.path])
-        guard details.split(separator: "\n").contains("Signature=adhoc") else {
-            throw UpdateError.failed("The download does not have the expected ad hoc signature.")
+        guard signature.accepts(candidate) else {
+            throw UpdateError.failed("The download was not signed with the MassiveEQ release certificate.")
         }
         guard let installed = InstalledApp(app), installed.identifier == bundleID else {
             throw UpdateError.failed("MassiveEQ could not locate the installed app.")
@@ -289,10 +343,14 @@ final class AppUpdates: ObservableObject {
     @Published var error: String?
     private let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
     private let running: InstalledApp?
+    private let signature: MacUpdateSignature?
     private var checks: Task<Void, Never>?
     private var folderWatch: DispatchSourceFileSystemObject?
 
-    init() { running = InstalledApp(app) }
+    init() {
+        running = InstalledApp(app)
+        signature = MacUpdateSignature(app)
+    }
 
     func start() {
         guard checks == nil, let running else { return }
@@ -339,10 +397,15 @@ final class AppUpdates: ObservableObject {
             }
             return
         }
+        guard let signature else {
+            NSWorkspace.shared.open(release.page)
+            return
+        }
         state = .installing
         Task {
             do {
-                try await MacUpdateInstaller.install(release, at: app, bundleID: running.identifier)
+                try await MacUpdateInstaller.install(release, at: app, bundleID: running.identifier,
+                                                     signature: signature)
                 state = .restart
             } catch {
                 if case .installing = state { state = .available(release) }

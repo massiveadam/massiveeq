@@ -12,9 +12,16 @@ MassiveEQ requires an Apple Silicon Mac with macOS 14.2 or later. Download
 [GitHub releases](https://github.com/massiveadam/massiveeq/releases),
 unzip it, and move **MassiveEQ.app** to **Applications**.
 
-GitHub Actions builds MassiveEQ from the public source and signs it ad hoc for
-Apple Silicon. The project does not pay for the Apple Developer Program, so
-Apple does not notarize the download.
+GitHub Actions builds MassiveEQ from the public source. Starting with 1.0.2,
+Mac releases use the same self-signed code-signing certificate. It gives
+macOS a stable identity to recognize when deciding whether to keep System
+Audio Recording permission across updates. Apple does not notarize these
+builds, so use **Open Anyway** on first launch.
+
+Certificate fingerprints for **MassiveEQ Self-Signed**
+
+- SHA-1 `E9601E3CCC9CBC926F3EB643632C8071AE2ACFE4`
+- SHA-256 `BBBE1BC6DFFEABF75621A42E621694185EB100D14E8792BB83D8B2A29807B83F`
 
 - **macOS 15 and later.** Open MassiveEQ once and dismiss the warning. Go to
   **System Settings → Privacy & Security → Open Anyway** and confirm.
@@ -34,6 +41,10 @@ app. Click **Restart** when the installation finishes. If MassiveEQ cannot
 write to its installation folder, **Update** opens the release page so you can
 download the ZIP and replace the app manually.
 
+If you installed the 1.0.0 or 1.0.1 ZIP, replace it manually with 1.0.2 or later.
+Approve System Audio Recording once for the new signing identity. Use
+**Update** for subsequent releases.
+
 ### Homebrew
 
 ```sh
@@ -44,7 +55,7 @@ brew install --cask massiveadam/massiveeq/massiveeq
 
 The cask checks the release ZIP's SHA-256 and removes the quarantine flag from
 the installed app. This lets you open it without the first-launch warning.
-The app is ad hoc signed and Apple does not notarize it.
+Apple does not notarize the app.
 
 On a Homebrew installation, **Update** opens Terminal and runs
 `brew upgrade --cask massiveadam/massiveeq/massiveeq`. Click **Restart**
@@ -65,7 +76,7 @@ open macos/.build/MassiveEQ.app
 The build tests profile import, editing, and assignment in a temporary
 library. It also passes a sample buffer through the Core Audio callback and
 checks the processed output. It bundles the audio libraries, so the app can run without Homebrew.
-CI attaches an ad hoc signed preview to each successful macOS build.
+Pull request builds produce ad hoc signed ZIPs for testing.
 
 Choose a profile in the header and click **Apply**. When macOS requests System Audio
 Recording access, allow MassiveEQ. **Bypass EQ** stops the tap and returns
@@ -195,6 +206,18 @@ The macOS workflow builds, tests, and packages the app on an Apple Silicon
 GitHub Actions runner. It attaches `MassiveEQ-macOS-X.Y.Z.zip` to published
 stable `vX.Y.Z` releases and `macos-vX.Y.Z` prereleases. Pull requests produce
 a ZIP as a workflow artifact for testing.
+
+Set the `MACOS_SIGNING_P12` and `MACOS_SIGNING_PASSWORD` repository secrets
+before publishing a Mac release. From the Mac that holds the .p12 and its
+password file, run the commands below with GitHub CLI signed in as a
+repository administrator. Substitute the private directory that holds the files.
+
+```sh
+signing_dir="/path/to/MassiveEQ Release Signing"
+base64 -i "$signing_dir/MassiveEQ.p12" | tr -d '\n' |
+  gh secret set MACOS_SIGNING_P12 --repo massiveadam/massiveeq
+gh secret set MACOS_SIGNING_PASSWORD --repo massiveadam/massiveeq < "$signing_dir/p12-password"
+```
 
 After publishing the ZIP, the workflow updates the
 [Homebrew cask](https://github.com/massiveadam/homebrew-massiveeq/blob/main/Casks/massiveeq.rb)
