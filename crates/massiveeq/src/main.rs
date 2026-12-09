@@ -5743,7 +5743,7 @@ fn output_picker_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         label.set_hexpand(true);
         label.set_width_chars(8);
         label.set_max_width_chars(max_chars);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         row.append(&dot);
         row.append(&label);
         item.set_child(Some(&row));
@@ -5768,6 +5768,7 @@ fn output_picker_factory(max_chars: i32) -> gtk::SignalListItemFactory {
     factory
 }
 
+/// List rows that show whole names up to `max_chars`, then shorten the middle.
 fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, object| {
@@ -5779,10 +5780,10 @@ fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         label.set_hexpand(true);
         label.set_width_chars(8);
         label.set_max_width_chars(max_chars);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         item.set_child(Some(&label));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -5792,8 +5793,13 @@ fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         let Some(value) = item.item().and_downcast::<gtk::StringObject>() else {
             return;
         };
-        label.set_text(&value.string());
-        label.set_tooltip_text(Some(&value.string()));
+        let text = value.string();
+        // Ask for the whole name, so the list grows to fit it; only names
+        // longer than `max_chars` are shortened, in the middle.
+        let length = i32::try_from(text.chars().count()).unwrap_or(max_chars);
+        label.set_width_chars(length.clamp(8, max_chars));
+        label.set_text(&text);
+        label.set_tooltip_text(Some(&text));
     });
     factory
 }
