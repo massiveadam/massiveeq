@@ -56,6 +56,7 @@ jobs:
           SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MEQ_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
           MEQ_REQUIRE_RELEASE_SIGNATURE: "1"
+          MEQ_HOSTED_SIGNING: "1"
         run: |
           if [[ -z "$SIGNING_P12" || -z "$MEQ_SIGNING_PASSWORD" ]]; then
             echo "::error::Set MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD before publishing a Mac release."
