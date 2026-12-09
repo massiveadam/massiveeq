@@ -17,7 +17,8 @@
 
 - Outputs: a USB DAC or adapter is no longer listed twice after it comes back
   as a different ALSA card number. Cards are recognised by serial or bus
-  position, and profiles assigned under the old ID move across.
+  position, and profiles assigned under the old IDs move across, including
+  entries remembered under earlier card numbers.
 - Outputs: Bluetooth call mode is labelled "(call mode)" rather than appearing
   as a second copy of the headphones, and PipeWire's Dummy Output is hidden.
 - Output picker: names use the card's own name ("USB-C to 3.5mm Headphone Jack

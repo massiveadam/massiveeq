@@ -238,6 +238,22 @@ fn devices_from_dump(objects: &[Value], library: &mut Library) -> (Vec<DeviceInf
             }
             .as_storage_key();
             renamed_keys.push((old_key, storage_key.clone()));
+            // The same card seen earlier under other card numbers: same name
+            // and route, keyed by an ALSA path.
+            let node_description = string(props, "node.description").unwrap_or_default();
+            renamed_keys.extend(
+                library
+                    .remembered_devices
+                    .iter()
+                    .filter(|(_, remembered)| {
+                        remembered.key.backend == key.backend
+                            && remembered.key.route == key.route
+                            && remembered.key.stable_id.starts_with("alsa:")
+                            && !node_description.is_empty()
+                            && remembered.description == node_description
+                    })
+                    .map(|(old_key, _)| (old_key.clone(), storage_key.clone())),
+            );
         }
         let channels = integer(props, "audio.channels")
             .unwrap_or_else(|| channel_count(string(props, "audio.position")))
@@ -682,6 +698,13 @@ mod tests {
         assert!(!library.remembered_devices.contains_key(stale));
 
         // Replugged as another card number: same key, same settings.
+        // A second legacy entry for the same card, remembered under card 2
+        // with its own profile, merges in rather than staying a duplicate.
+        let other = "alsa|alsa:acp:DAC:2:playback|analog-stereo";
+        library.assignments.insert(other.into(), "older".into());
+        let mut remembered = remembered_from_storage_key(other).unwrap();
+        remembered.description = "Example DAC Analog Stereo".into();
+        library.remembered_devices.insert(other.into(), remembered);
         let (devices, _) = devices_from_dump(&card_dump(3), &mut library);
         let dac = devices
             .iter()
@@ -690,6 +713,8 @@ mod tests {
         assert_eq!(dac.key.stable_id, "Example_DAC_1234");
         assert_eq!(dac.assigned_profile.as_deref(), Some("profile"));
         assert_eq!(devices.len(), 2);
+        assert!(!library.assignments.contains_key(other));
+        assert!(!library.remembered_devices.contains_key(other));
     }
 
     #[test]
