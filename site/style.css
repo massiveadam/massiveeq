@@ -176,6 +176,7 @@ figure { margin: 0; }
 figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
 .shot { margin-top: 0; }
 .frame img { cursor: zoom-in; }
+.hero-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--ground); }
 .frame img:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
 /* Full-size view of a tapped screenshot. */
