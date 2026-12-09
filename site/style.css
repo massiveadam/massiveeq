@@ -217,7 +217,7 @@ dd { margin: 0; }
 .gallery figcaption p { max-width: 30rem; margin: 0; color: var(--dim); }
 
 /* Platforms */
-.platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid var(--edge); }
+.platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--edge); }
 .platform {
   display: flex;
   flex-direction: column;
@@ -234,7 +234,10 @@ dd { margin: 0; }
 .platform .store .dot { color: var(--ink); }
 .platform .store a { color: var(--dim); }
 .platform .store a:hover { color: var(--ink); }
-.platform-note { margin: 1rem 0 0; }
+.platform .first-launch, .brew-install { margin: 1rem 0 0; font-size: 0.875rem; }
+.brew-install summary { cursor: pointer; }
+.brew-install pre { margin-block: 0.7rem; }
+.brew-install p { margin: 0; }
 
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 2rem 3rem; }
 .split p { color: var(--dim); }

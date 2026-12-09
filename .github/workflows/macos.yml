@@ -15,7 +15,10 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name != 'release'
+    if: >-
+      github.event_name != 'release' ||
+      (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) ||
+      (github.event.release.prerelease && startsWith(github.event.release.tag_name, 'macos-v'))
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -25,68 +28,52 @@ jobs:
           brew list cmake >/dev/null 2>&1 || brew install cmake
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Build and smoke-test the app
-        run: macos/build.sh
+      - name: Build and package MassiveEQ
+        id: package
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          MEQ_BUILD_NUMBER: ${{ github.run_number }}
+          MEQ_DEV_UPDATE: "0"
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            tag="${RELEASE_TAG#macos-}"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Use a shared release tag like v1.1.0 or a Mac preview tag like macos-v1.1.0." >&2
+              exit 1
+            fi
+            export MEQ_VERSION="${tag#v}"
+          fi
+          macos/build.sh
+          archive=$(macos/package.sh macos/.build/MassiveEQ.app "$RUNNER_TEMP")
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - name: Test the shared engine on Apple Silicon
         run: |
           libs="$PWD/macos/.build/native/prefix/macos-arm64/lib"
           export RUSTFLAGS="-L native=$libs -C link-arg=-Wl,-rpath,$libs"
           cargo test --locked -p massiveeq-core -p massiveeq-dsp -p massiveeq-macos
-      - name: Archive the app
-        run: ditto -c -k --sequesterRsrc --keepParent macos/.build/MassiveEQ.app macos/.build/MassiveEQ-macOS-preview.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: MassiveEQ-macOS-preview
-          path: macos/.build/MassiveEQ-macOS-preview.zip
+          name: MassiveEQ-macOS
+          path: ${{ steps.package.outputs.archive }}
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')
-    runs-on: macos-15
-    timeout-minutes: 45
-    environment: macos-release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: macos-release
+      group: macos-release-${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Install build tools
-        run: |
-          brew list cmake >/dev/null 2>&1 || brew install cmake
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: Prepare Sparkle
-        run: macos/prepare-sparkle.sh "$RUNNER_TEMP/Sparkle"
-      - name: Sign, notarize, and publish the Mac build
+      - uses: actions/download-artifact@v4
+        with:
+          name: MassiveEQ-macOS
+      - name: Attach the Mac ZIP to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-          MEQ_CODESIGN_IDENTITY: ${{ vars.MACOS_CODESIGN_IDENTITY }}
-          MEQ_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MEQ_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MEQ_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
-          MEQ_NOTARY_KEY_ID: ${{ vars.MACOS_NOTARY_KEY_ID }}
-          MEQ_NOTARY_ISSUER: ${{ vars.MACOS_NOTARY_ISSUER }}
-          MEQ_SPARKLE_PUBLIC_KEY: ${{ vars.MACOS_SPARKLE_PUBLIC_KEY }}
-          MEQ_SPARKLE_PRIVATE_KEY: ${{ secrets.MACOS_SPARKLE_PRIVATE_KEY }}
-          MEQ_BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          : "${MEQ_CERTIFICATE_P12:?configure the Developer ID certificate secret}"
-          : "${MEQ_NOTARY_KEY_BASE64:?configure the notarization API key secret}"
-          work="$(mktemp -d "$RUNNER_TEMP/massiveeq-release.XXXXXXXX")"
-          keychain="$work/signing.keychain-db"
-          keychain_password="$(openssl rand -hex 32)"
-          original_keychain="$(security default-keychain -d user | tr -d ' "' )"
-          trap 'security list-keychains -d user -s "$original_keychain"; security delete-keychain "$keychain" || true; rm -rf "$work"' EXIT
-          printf '%s' "$MEQ_CERTIFICATE_P12" | base64 -D > "$work/certificate.p12"
-          printf '%s' "$MEQ_NOTARY_KEY_BASE64" | base64 -D > "$work/notary.p8"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security list-keychains -d user -s "$keychain" "$original_keychain"
-          security import "$work/certificate.p12" -k "$keychain" -P "$MEQ_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
-          unset MEQ_CERTIFICATE_P12 MEQ_CERTIFICATE_PASSWORD MEQ_NOTARY_KEY_BASE64
-          MEQ_NOTARY_KEY="$work/notary.p8" macos/publish.sh "$RELEASE_TAG" "$RUNNER_TEMP/Sparkle" "$work"
+          tag="${RELEASE_TAG#macos-}"
+          gh release upload "$RELEASE_TAG" "MassiveEQ-macOS-${tag#v}.zip" --clobber

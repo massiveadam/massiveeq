@@ -19,11 +19,10 @@ native_prefix="$work/native/prefix"
 native_lib="$native_prefix/macos-arm64/lib"
 plist="$contents/Info.plist"
 version="${MEQ_VERSION:-$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)}"
-identity="${MEQ_CODESIGN_IDENTITY:--}"
 state="$HOME/Library/Application Support/MassiveEQ Development"
 agent="$state/massiveeq-dev-updates"
 dev_update=0
-if [[ "${MEQ_DEV_UPDATE:-1}" == 1 && "$identity" == "-" && -z "${MEQ_SPARKLE_DIR:-}" && -x "$agent" ]]; then
+if [[ "${MEQ_DEV_UPDATE:-1}" == 1 && -x "$agent" ]]; then
   dev_update=1
 fi
 build_number="${MEQ_BUILD_NUMBER:-}"
@@ -67,41 +66,18 @@ cp LICENSE "$contents/Resources/licenses/MassiveEQ.txt"
 cp "$native_cache/libsndfile-1.2.2/COPYING" "$contents/Resources/licenses/libsndfile.txt"
 cp "$native_cache/libsamplerate-0.2.2/COPYING" "$contents/Resources/licenses/libsamplerate.txt"
 
-swift_flags=(-framework CoreAudio -framework AudioToolbox -framework Security)
-if [[ -n "${MEQ_SPARKLE_DIR:-}" ]]; then
-  : "${MEQ_SPARKLE_FEED:?set the HTTPS appcast URL}"
-  : "${MEQ_SPARKLE_PUBLIC_KEY:?set the Sparkle public key}"
-  ditto "$MEQ_SPARKLE_DIR/Sparkle.framework" "$frameworks/Sparkle.framework"
-  /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $MEQ_SPARKLE_FEED" "$plist"
-  /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $MEQ_SPARKLE_PUBLIC_KEY" "$plist"
-  swift_flags+=(-F "$frameworks" -framework Sparkle)
-fi
-
 xcrun clang -mmacosx-version-min=14.2 -O2 -std=c11 -fblocks -Wall -Wextra -Werror \
   -c macos/Bridge/Render.c -o "$work/render.o"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.2 -O \
   -import-objc-header macos/Bridge/MassiveEQ.h \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -L "$native_lib" -lsndfile -lsamplerate \
-  ${swift_flags[@]+"${swift_flags[@]}"} \
+  -framework CoreAudio -framework AudioToolbox -framework Security \
   macos/Sources/*.swift "$work/render.o" "$work/rust/release/libmassiveeq_macos.a" \
   -o "$contents/MacOS/MassiveEQ"
 ln -s MassiveEQ "$contents/MacOS/massiveeqctl"
 
-sign_flags=(--force --sign "$identity")
-if [[ "$identity" != "-" ]]; then sign_flags+=(--timestamp --options runtime); fi
-while IFS= read -r -d '' file; do
-  codesign "${sign_flags[@]}" "$file"
-done < <(find "$frameworks" -maxdepth 1 -type f -name '*.dylib' -print0)
-if [[ -d "$frameworks/Sparkle.framework" ]]; then
-  sparkle="$frameworks/Sparkle.framework/Versions/Current"
-  codesign "${sign_flags[@]}" "$sparkle/Autoupdate"
-  while IFS= read -r -d '' item; do
-    codesign "${sign_flags[@]}" "$item"
-  done < <(find -H "$sparkle" -depth -type d \( -name '*.xpc' -o -name '*.app' \) -print0)
-  codesign "${sign_flags[@]}" "$frameworks/Sparkle.framework"
-fi
-codesign "${sign_flags[@]}" "$app"
+codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$contents/MacOS/MassiveEQ" --self-test
 echo "$app"

@@ -1,9 +1,51 @@
-# Build and test MassiveEQ on macOS
+# MassiveEQ for macOS
 
-The Mac preview runs on Apple Silicon with macOS 14.2 or later. It applies a
-stereo playback profile to each assigned Core Audio output. The editor follows
+The Mac preview applies a stereo playback profile to each assigned Core Audio
+output. The editor follows
 the system output by default. Open the output menu to inspect or assign another
 connected device. The menu bar controls playback bypass and profile selection.
+
+## Install the preview
+
+MassiveEQ requires an Apple Silicon Mac with macOS 14.2 or later. Download
+`MassiveEQ-macOS-<version>.zip` from the
+[GitHub releases](https://github.com/massiveadam/massiveeq/releases),
+unzip it, and move **MassiveEQ.app** to **Applications**.
+
+GitHub Actions builds MassiveEQ from the public source and signs it ad hoc for
+Apple Silicon. The project does not pay for the Apple Developer Program, so
+Apple does not notarize the download.
+
+- **macOS 15 and later.** Open MassiveEQ once and dismiss the warning. Go to
+  **System Settings → Privacy & Security → Open Anyway** and confirm.
+- **macOS 14.** Control-click **MassiveEQ** in Applications, choose **Open**,
+  then confirm.
+
+If you trust your copy from GitHub and the Finder option is unavailable, you can
+remove the quarantine flag from that copy in Terminal before opening it again.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/MassiveEQ.app
+```
+
+To update a ZIP installation, quit MassiveEQ, then replace the app in
+**Applications** with the one from the new release.
+
+### Homebrew
+
+```sh
+brew tap massiveadam/massiveeq
+brew trust --cask massiveadam/massiveeq/massiveeq
+brew install --cask massiveadam/massiveeq/massiveeq
+```
+
+The cask checks the release ZIP's SHA-256 and removes the quarantine flag from
+the installed app. This lets you open it without the first-launch warning.
+The app is ad hoc signed and Apple does not notarize it.
+
+Use `brew upgrade --cask massiveadam/massiveeq/massiveeq` to update. Use
+`brew uninstall --cask massiveadam/massiveeq/massiveeq` to remove the app.
+Add `--zap` only if you also want to delete your local profiles and settings.
 
 ## Build the app
 
@@ -142,32 +184,13 @@ updater keeps a copy called `Previous.app` in
 `MEQ_DEV_UPDATE=0 macos/build.sh` to build without staging. macOS can ask for
 System Audio Recording permission again after an ad hoc signed build changes.
 
-## Configure signed releases
+## Publish a release
 
-The macOS workflow builds from the same stable `vX.Y.Z` tags used for shared
-releases. The Arch package follows its existing rolling AUR workflow.
+The macOS workflow builds, tests, and packages the app on an Apple Silicon
+GitHub Actions runner. It attaches `MassiveEQ-macOS-X.Y.Z.zip` to published
+stable `vX.Y.Z` releases and `macos-vX.Y.Z` prereleases. Pull requests produce
+a ZIP as a workflow artifact for testing.
 
-Configure the `macos-release` GitHub Actions environment with these values:
-
-| Variable | Value |
-| --- | --- |
-| `MACOS_CODESIGN_IDENTITY` | Developer ID Application signing identity |
-| `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID |
-| `MACOS_NOTARY_ISSUER` | App Store Connect API issuer ID |
-| `MACOS_SPARKLE_PUBLIC_KEY` | Sparkle EdDSA public key |
-
-| Secret | Value |
-| --- | --- |
-| `MACOS_CERTIFICATE_P12` | Base64-encoded Developer ID signing certificate and private key export |
-| `MACOS_CERTIFICATE_PASSWORD` | Password for the certificate export |
-| `MACOS_NOTARY_KEY_BASE64` | Base64-encoded App Store Connect API key |
-| `MACOS_SPARKLE_PRIVATE_KEY` | Exported Sparkle EdDSA private key |
-
-Publishing a stable release runs the signing and notarization job. The job adds
-the signed ZIP to that release and uploads its Sparkle appcast to the
-`macos-updates` prerelease. Keep the signing keys across releases so installed
-copies can verify future updates.
-
-Sparkle setup and Apple signing details are in the
-[Sparkle documentation](https://sparkle-project.org/documentation/) and
-[Apple notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+After the release ZIP is published, download it and run
+`shasum -a 256 MassiveEQ-macOS-X.Y.Z.zip`. Update the version, checksum, and
+release tag in [the tap's cask](https://github.com/massiveadam/homebrew-massiveeq/blob/main/Casks/massiveeq.rb).
