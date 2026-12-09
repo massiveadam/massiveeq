@@ -99,10 +99,18 @@ object Type {
         fontSize = 12.sp,
         letterSpacing = 0.08.em,
     )
-    val label = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp, color = Palette.muted)
-    val value = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Palette.text, fontFeatureSettings = "tnum")
-    val title = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = Palette.text)
-    val body = TextStyle(fontSize = 14.sp, color = Palette.text)
+
+    // The brand's two faces, as on the site: Inter (light) for names and
+    // prose, JetBrains Mono capitals for labels and figures. These used the
+    // system font before, which mixed Roboto weights in with the brand fonts.
+    private val inter = FontFamily(Font(R.font.inter_light, weight = FontWeight.Light))
+    private val mono = FontFamily(Font(R.font.jetbrains_mono_regular))
+    val label = TextStyle(fontFamily = mono, fontSize = 10.sp, letterSpacing = 0.08.em, color = Palette.muted)
+    val value = TextStyle(fontFamily = inter, fontSize = 15.sp, color = Palette.text, fontFeatureSettings = "tnum")
+    val title = TextStyle(fontFamily = inter, fontSize = 18.sp, color = Palette.text)
+    val body = TextStyle(fontFamily = inter, fontSize = 14.sp, color = Palette.text)
+    /** Small muted sentences: descriptions, details, messages. Labels stay in [label]. */
+    val note = TextStyle(fontFamily = inter, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.muted)
 }
 
 @Composable

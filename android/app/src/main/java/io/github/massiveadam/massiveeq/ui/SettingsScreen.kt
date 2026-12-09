@@ -1,6 +1,7 @@
 package io.github.massiveadam.massiveeq.ui
 
 import android.annotation.SuppressLint
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.massiveadam.massiveeq.Controller
 import io.github.massiveadam.massiveeq.Player
 import kotlinx.coroutines.delay
@@ -54,10 +56,10 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         AccountSection(controller)
 
-        Section("PLAYING NOW")
+        SettingsSection("PLAYING NOW")
         Text(
             "Every app playing right now, and whether its sound goes through the EQ.",
-            style = Type.label,
+            style = SettingsType.note,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(Modifier.height(8.dp))
@@ -67,7 +69,7 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
             else -> players.forEach { PlayerRow(it) }
         }
 
-        Section("AUDIO TO EQUALIZE")
+        SettingsSection("AUDIO TO EQUALIZE")
         Toggle("Music and video", "Always on: what apps mark as media.", checked = true, enabled = false) {}
         Toggle("Games", "Adds a little latency to game sound.", settings.games) { on ->
             controller.updateSettings { it.copy(games = on) }
@@ -80,20 +82,27 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                 "Android doesn't allow capturing them. Apps that don't allow their audio to be " +
                 "captured, such as some video apps with copy protection, also play unprocessed. " +
                 "The list above shows which apps those are.",
-            style = Type.label,
+            style = SettingsType.note,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
 
-        Section("SETUP")
+        SettingsSection("EDITOR")
+        Toggle(
+            "Text editing",
+            "Adds a TEXT button to the editor for editing a profile as Equalizer APO text.",
+            settings.textEditor,
+        ) { on -> controller.updateSettings { it.copy(textEditor = on) } }
+
+        SettingsSection("SETUP")
         val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
         setup.forEach { item -> SetupRow(item) }
         Text(
             "After a reboot, start Shizuku again; MassiveEQ reconnects by itself.",
-            style = Type.label,
+            style = SettingsType.note,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
 
-        Section("ENGINE")
+        SettingsSection("ENGINE")
         val info = engine.info
         Readouts(
             listOf(
@@ -103,11 +112,11 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
-        Section("ABOUT")
-        Column(Modifier.padding(horizontal = 16.dp)) {
+        SettingsSection("ABOUT")
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 "MassiveEQ is free and open source. If it's useful to you, a donation helps keep sync running.",
-                style = Type.label,
+                style = SettingsType.note,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Link("SUPPORT MASSIVEEQ", Links.SUPPORT)
@@ -135,8 +144,8 @@ private fun PlayerRow(player: Player) {
             Modifier.size(8.dp).clip(CircleShape).background(if (player.processed) Palette.green else Palette.red),
         )
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(player.label, style = Type.value, maxLines = 1)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(player.label, style = SettingsType.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 "${player.usage.uppercase()} · ${if (player.processed) "EQUALIZED" else player.reason.uppercase()}",
                 style = Type.label.copy(color = if (player.processed) Palette.green else Palette.muted),
@@ -149,12 +158,12 @@ private fun PlayerRow(player: Player) {
 @Composable
 private fun Toggle(title: String, detail: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.value)
-            Text(detail, style = Type.label)
+        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = SettingsType.title)
+            Text(detail, style = SettingsType.note)
         }
         Switch(
             checked = checked,
@@ -165,18 +174,33 @@ private fun Toggle(title: String, detail: String, checked: Boolean, enabled: Boo
     }
 }
 
+/** Settings reads as a page of options, so its text runs a step larger than the editor's. */
+internal object SettingsType {
+    val title = Type.value.copy(fontSize = 16.sp)
+    val note = Type.note.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val section = Type.label.copy(fontSize = 11.sp)
+}
+
+@Composable
+internal fun SettingsSection(title: String, first: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(top = if (first) 8.dp else 28.dp, bottom = 10.dp)) {
+        if (!first) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+        Text(title, style = SettingsType.section, modifier = Modifier.padding(start = Gutter, top = if (first) 0.dp else 20.dp))
+    }
+}
+
 @Composable
 private fun Note(text: String) {
-    Text(text, style = Type.body.copy(color = Palette.muted), modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    Text(text, style = SettingsType.note, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 @Composable
 private fun Readouts(rows: List<Pair<String, String>>) {
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEach { (k, v) ->
             Row {
-                Text(k, style = Type.label, modifier = Modifier.weight(1f))
-                Text(v, style = Type.value)
+                Text(k, style = SettingsType.section, modifier = Modifier.weight(1f))
+                Text(v, style = SettingsType.section.copy(color = Palette.text, fontSize = 13.sp))
             }
         }
     }
@@ -195,9 +219,9 @@ private fun SetupRow(item: SetupItem) {
             Modifier.size(8.dp).clip(CircleShape).background(if (item.ok) Palette.green else Palette.red),
         )
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(item.title, style = Type.value)
-            Text(item.detail, style = Type.label.copy(color = if (item.ok) Palette.muted else Palette.text))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(item.title, style = SettingsType.title)
+            Text(item.detail, style = SettingsType.note.copy(color = if (item.ok) Palette.muted else Palette.text))
         }
         item.action?.let { action ->
             Spacer(Modifier.width(8.dp))

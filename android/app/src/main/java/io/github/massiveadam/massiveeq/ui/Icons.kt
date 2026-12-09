@@ -15,14 +15,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class Glyph { Delete, Eq, Library, Outputs, Settings, Menu }
+enum class Glyph { Delete, Eq, Library, Outputs, Settings, Menu, Undo, Redo }
 
 /** A bare glyph, for tabs. */
 @Composable
@@ -35,7 +37,8 @@ fun MenuButton(onClick: () -> Unit) {
     Box(
         Modifier
             .size(44.dp)
-            .border(1.dp, Palette.border)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .border(1.dp, Palette.border, androidx.compose.foundation.shape.CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Menu" },
         contentAlignment = Alignment.Center,
@@ -97,6 +100,21 @@ private fun DrawScope.draw(glyph: Glyph, color: Color) {
                 drawLine(color, Offset(x + knob.width, y), Offset(w * 0.9f, y), stroke.width)
             }
         }
+        Glyph.Undo -> {
+            // A hooked arrow turning back to the left.
+            val hook = Path().apply {
+                moveTo(w * 0.84f, h * 0.8f)
+                cubicTo(w * 0.84f, h * 0.48f, w * 0.66f, h * 0.36f, w * 0.18f, h * 0.36f)
+            }
+            drawPath(hook, color, style = stroke)
+            val head = Path().apply {
+                moveTo(w * 0.38f, h * 0.16f)
+                lineTo(w * 0.18f, h * 0.36f)
+                lineTo(w * 0.38f, h * 0.56f)
+            }
+            drawPath(head, color, style = stroke)
+        }
+        Glyph.Redo -> scale(-1f, 1f) { draw(Glyph.Undo, color) }
         Glyph.Delete -> {
             // A bin: lid, handle, body with two ribs.
             drawLine(color, Offset(w * 0.1f, h * 0.22f), Offset(w * 0.9f, h * 0.22f), stroke.width, StrokeCap.Round)
