@@ -741,71 +741,6 @@ fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64
     let _ = cr.show_text(&label);
 }
 
-/// Screen positions along every line drawn on the graph: the EQ response
-/// for each ear, and with curves loaded the measurement, the corrected
-/// measurement, and the target. Used to keep the band panel off them.
-pub fn line_points(
-    analysis: Option<&ProfileAnalysis>,
-    overlay: &Overlay,
-    width: f64,
-    height: f64,
-) -> Vec<(f64, f64)> {
-    const POINTS: usize = 120;
-    let frequencies = (0..POINTS)
-        .map(|index| 20.0 * 1000.0_f64.powf(index as f64 / (POINTS - 1) as f64))
-        .collect::<Vec<_>>();
-    let mut points = Vec::new();
-    let mut add = |values: &dyn Fn(f64) -> f64, offset: f64| {
-        points.extend(frequencies.iter().map(|frequency| {
-            (
-                x_for(*frequency, width),
-                y_for(values(*frequency) - offset, height),
-            )
-        }));
-    };
-    let responses = analysis
-        .map(|analysis| {
-            if responses_match(&analysis.left.response, &analysis.right.response) {
-                vec![&analysis.left.response]
-            } else {
-                vec![&analysis.left.response, &analysis.right.response]
-            }
-        })
-        .unwrap_or_default();
-    for response in &responses {
-        add(&|frequency| eq_at(response, frequency), 0.0);
-    }
-    if let Some(target) = &overlay.target {
-        let center = |frequency| {
-            let (low, high) = curve_at(target, frequency);
-            (low + high) / 2.0
-        };
-        add(&center, alignment_level(&center));
-    }
-    if let Some(measurement) = &overlay.measurement {
-        let raw = |frequency: f64| curve_at(measurement, frequency).0;
-        if let Some(channels) = &overlay.measurement_channels {
-            let offset = alignment_level(&raw);
-            add(&|f| curve_at(&channels.left, f).0, offset);
-            add(&|f| curve_at(&channels.right, f).0, offset);
-            if let Some(analysis) = analysis {
-                let left = |f| curve_at(&channels.left, f).0 + eq_at(&analysis.left.response, f);
-                let right = |f| curve_at(&channels.right, f).0 + eq_at(&analysis.right.response, f);
-                let offset = alignment_level(&|f| (left(f) + right(f)) / 2.0);
-                add(&left, offset);
-                add(&right, offset);
-            }
-        } else {
-            add(&raw, alignment_level(&raw));
-            for response in &responses {
-                let corrected = |frequency| raw(frequency) + eq_at(response, frequency);
-                add(&corrected, alignment_level(&corrected));
-            }
-        }
-    }
-    points
-}
-
 pub fn point_position(frequency: f64, gain: f64, width: f64, height: f64) -> (f64, f64) {
     (x_for(frequency, width), y_for(gain, height))
 }
@@ -907,43 +842,6 @@ fn frequency_label(frequency: f64) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn panel_placement_sees_both_measurement_lines_at_their_shared_level() {
-        let flat = |value| {
-            vec![
-                CurvePoint {
-                    frequency: 20.0,
-                    low: value,
-                    high: value,
-                },
-                CurvePoint {
-                    frequency: 20000.0,
-                    low: value,
-                    high: value,
-                },
-            ]
-        };
-        let overlay = Overlay {
-            measurement: Some(flat(0.0)),
-            measurement_channels: Some(massiveeq_core::MeasurementChannels {
-                left: flat(3.0),
-                right: flat(-3.0),
-            }),
-            ..Default::default()
-        };
-        let points = line_points(None, &overlay, 800.0, 400.0);
-        assert_eq!(points.len(), 240);
-        for gain in [3.0, -3.0] {
-            let expected = point_position(20.0, gain, 800.0, 400.0);
-            assert!(
-                points
-                    .iter()
-                    .any(|point| (point.0 - expected.0).abs() < 1e-9
-                        && (point.1 - expected.1).abs() < 1e-9)
-            );
-        }
-    }
 
     #[test]
     fn filter_handle_is_independent_of_output_preamp() {

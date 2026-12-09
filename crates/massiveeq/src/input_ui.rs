@@ -1383,19 +1383,6 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
                 })
             }
         },
-        {
-            let state = Rc::downgrade(&state);
-            move |width, height| {
-                state.upgrade().map_or_else(Vec::new, |state| {
-                    graph::line_points(
-                        state.analysis.borrow().as_ref(),
-                        &graph::Overlay::default(),
-                        width,
-                        height,
-                    )
-                })
-            }
-        },
     );
     state.history.borrow_mut().reset(state.snapshot());
     state.profiles();

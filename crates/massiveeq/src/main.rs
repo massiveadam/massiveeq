@@ -4707,9 +4707,6 @@ enum PanelSide {
     Above,
     Right,
     Left,
-    /// At the top or bottom edge of the graph, clear of lines around the node.
-    Top,
-    Bottom,
 }
 
 /// Gap between the node and the panel, in px.
@@ -4731,9 +4728,6 @@ fn panel_origin(
         PanelSide::Above => (x - panel_width / 2.0, y - PANEL_GAP - panel_height),
         PanelSide::Right => (x + PANEL_GAP, y - panel_height / 2.0),
         PanelSide::Left => (x - PANEL_GAP - panel_width, y - panel_height / 2.0),
-        // Below the legend and the gain readout.
-        PanelSide::Top => (x - panel_width / 2.0, 64.0),
-        PanelSide::Bottom => (x - panel_width / 2.0, area.1),
     };
     (
         left.clamp(
@@ -4747,64 +4741,44 @@ fn panel_origin(
     )
 }
 
-/// The side whose panel hides the least of the graph's lines. Lines near the
-/// node's frequency count most, a panel over the node itself is ruled out,
-/// and `previous` wins unless another side is clearly better.
-fn best_panel_side(
+/// Whether the panel on `side` would sit over the node itself.
+fn panel_covers_node(
+    side: PanelSide,
     node: (f64, f64),
     size: (f64, f64),
     area: (f64, f64),
-    lines: &[(f64, f64)],
+) -> bool {
+    let (left, top) = panel_origin(side, node, size, area);
+    let pad = 12.0;
+    node.0 >= left - pad
+        && node.0 <= left + size.0 + pad
+        && node.1 >= top - pad
+        && node.1 <= top + size.1 + pad
+}
+
+/// A predictable spot next to the node: below it in the upper half of the
+/// graph, above it in the lower half, beside it only when neither fits.
+/// `previous` holds while it still clears the node, so the panel doesn't hop.
+fn steady_panel_side(
+    node: (f64, f64),
+    size: (f64, f64),
+    area: (f64, f64),
     previous: Option<PanelSide>,
 ) -> PanelSide {
-    let cost = |side: PanelSide| {
-        let (left, top) = panel_origin(side, node, size, area);
-        let (right, bottom) = (left + size.0, top + size.1);
-        let inside = |(x, y): (f64, f64), pad: f64| {
-            x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad
-        };
-        if inside(node, 12.0) {
-            return f64::INFINITY;
-        }
-        let hidden = lines
-            .iter()
-            .filter(|point| inside(**point, 0.0))
-            .map(|(x, _)| {
-                // Within about a panel's width of the node, a line is the
-                // band's own region.
-                let distance = (x - node.0) / 180.0;
-                1.0 + 4.0 * (-distance * distance).exp()
-            })
-            .sum::<f64>();
-        // The order breaks ties: next to the node before the edges.
-        hidden
-            + match side {
-                PanelSide::Below => 0.0,
-                PanelSide::Above => 0.5,
-                PanelSide::Right => 1.0,
-                PanelSide::Left => 1.5,
-                PanelSide::Top => 3.0,
-                PanelSide::Bottom => 3.5,
-            }
-    };
-    let sides = [
-        PanelSide::Below,
-        PanelSide::Above,
-        PanelSide::Right,
-        PanelSide::Left,
-        PanelSide::Top,
-        PanelSide::Bottom,
-    ];
-    let best = sides
-        .into_iter()
-        .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))
-        .unwrap_or(PanelSide::Below);
-    match previous {
-        Some(previous) if cost(previous).is_finite() && cost(previous) <= cost(best) + 8.0 => {
-            previous
-        }
-        _ => best,
+    if let Some(previous) = previous
+        && !panel_covers_node(previous, node, size, area)
+    {
+        return previous;
     }
+    let (first, second) = if node.1 < area.1 / 2.0 {
+        (PanelSide::Below, PanelSide::Above)
+    } else {
+        (PanelSide::Above, PanelSide::Below)
+    };
+    [first, second, PanelSide::Right, PanelSide::Left]
+        .into_iter()
+        .find(|side| !panel_covers_node(*side, node, size, area))
+        .unwrap_or(first)
 }
 
 /// Build the selected band's floating panel and place it on `overlay`, which
@@ -4914,19 +4888,6 @@ fn build_band_editor(
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
                     graph_dragging: model.graph_dragging.get(),
-                })
-            }
-        },
-        {
-            let model = Rc::downgrade(model);
-            move |width, height| {
-                model.upgrade().map_or_else(Vec::new, |model| {
-                    graph::line_points(
-                        model.analysis.borrow().as_ref(),
-                        &model.overlay.borrow(),
-                        width,
-                        height,
-                    )
                 })
             }
         },
@@ -8069,7 +8030,7 @@ mod tests {
         SourceRate, can_add_filter, device_focus_target, displayed_device_bypass, engine_tooltip,
         preferred_device_index, source_rate, tone_frequency, tone_position,
     };
-    use super::{PanelSide, best_panel_side, panel_origin};
+    use super::{PanelSide, panel_origin, steady_panel_side};
 
     #[test]
     fn comparison_slots_follow_the_digit_keys_on_any_layout() {
@@ -8084,39 +8045,25 @@ mod tests {
     }
 
     #[test]
-    fn band_panel_moves_off_the_lines_near_its_node() {
+    fn band_panel_sits_below_high_nodes_and_above_low_ones() {
         let area = (1200.0, 700.0);
         let size = (440.0, 190.0);
-        let node = (600.0, 300.0);
-        // A flat line just below the node: the default spot would cover it.
-        let below = (0..120)
-            .map(|step| (step as f64 * 10.0, 400.0))
-            .collect::<Vec<_>>();
         assert_eq!(
-            best_panel_side(node, size, area, &below, None),
-            PanelSide::Above
-        );
-        // Lines above and below too: a side placement covers less of them
-        // near the node.
-        let both = below
-            .iter()
-            .map(|(x, _)| (*x, 200.0))
-            .chain(below.iter().copied())
-            .collect::<Vec<_>>();
-        let side = best_panel_side(node, size, area, &both, None);
-        assert!(
-            matches!(side, PanelSide::Left | PanelSide::Right),
-            "{side:?}"
-        );
-        // With nothing in the way the panel stays below, and a previous side
-        // holds when it is no worse.
-        assert_eq!(
-            best_panel_side(node, size, area, &[], None),
+            steady_panel_side((600.0, 200.0), size, area, None),
             PanelSide::Below
         );
         assert_eq!(
-            best_panel_side(node, size, area, &[], Some(PanelSide::Left)),
-            PanelSide::Left
+            steady_panel_side((600.0, 500.0), size, area, None),
+            PanelSide::Above
+        );
+        // A side that still clears the node holds.
+        assert_eq!(
+            steady_panel_side((600.0, 500.0), size, area, Some(PanelSide::Below)),
+            PanelSide::Above
+        );
+        assert_eq!(
+            steady_panel_side((600.0, 340.0), size, area, Some(PanelSide::Below)),
+            PanelSide::Below
         );
     }
 
@@ -8125,7 +8072,7 @@ mod tests {
         let area = (1200.0, 700.0);
         let size = (440.0, 190.0);
         for node in [(70.0, 60.0), (1150.0, 650.0), (600.0, 690.0), (40.0, 350.0)] {
-            let side = best_panel_side(node, size, area, &[], None);
+            let side = steady_panel_side(node, size, area, None);
             let (left, top) = panel_origin(side, node, size, area);
             let covered = node.0 >= left - 12.0
                 && node.0 <= left + size.0 + 12.0
