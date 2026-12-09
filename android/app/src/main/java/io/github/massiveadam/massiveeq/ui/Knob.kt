@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -59,11 +60,7 @@ fun Knob(
     val current by rememberUpdatedState(value)
     var dragPosition by remember { mutableFloatStateOf(0f) }
     var editing by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
-    ) {
+    val dial: @Composable () -> Unit = {
         Canvas(
             Modifier
                 .size(size)
@@ -110,10 +107,32 @@ fun Knob(
                 cap = StrokeCap.Round,
             )
         }
-        val valueStyle = if (compact) Type.value.copy(fontSize = 11.sp) else Type.value
-        val labelStyle = if (compact) Type.label.copy(fontSize = 8.sp, letterSpacing = 0.6.sp) else Type.label
-        Text(display, style = valueStyle, maxLines = 1, modifier = Modifier.clickable { editing = true })
-        Text(label, style = labelStyle, maxLines = 1)
+    }
+    val editValue = Modifier.clickable { editing = true }
+    val valueStyle = Type.interfaceLabel.copy(color = Palette.text, letterSpacing = 0.sp)
+    val labelStyle = Type.interfaceLabel.copy(color = Palette.muted, fontSize = 10.sp)
+    if (compact) {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dial()
+            Column {
+                Text(label, style = labelStyle.copy(fontSize = 9.sp), maxLines = 1)
+                Text(display, style = valueStyle.copy(fontSize = 11.sp), maxLines = 1, modifier = editValue)
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            dial()
+            Text(display, style = valueStyle, maxLines = 1, modifier = editValue)
+            Text(label, style = labelStyle, maxLines = 1)
+        }
     }
     if (editing) {
         ValueDialog(

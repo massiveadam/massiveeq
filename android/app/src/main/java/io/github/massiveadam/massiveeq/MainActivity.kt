@@ -10,27 +10,33 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.rememberCoroutineScope
-import io.github.massiveadam.massiveeq.ui.IconButton
+import io.github.massiveadam.massiveeq.ui.MenuButton
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -46,7 +52,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
@@ -154,7 +164,7 @@ private fun Main(controller: Controller) {
         // Swiping only closes it: an edge swipe to open would fight band drags
         // on the graph and the system back gesture.
         gesturesEnabled = drawer.isOpen,
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f),
+        scrimColor = Color.Black.copy(alpha = 0.6f),
         drawerContent = {
             Drawer(tab, engine, setupProblems = setup.count { !it.ok }) { selected ->
                 navigate(selected)
@@ -194,16 +204,15 @@ private fun Main(controller: Controller) {
     }
 }
 
-/** ☰ and the section's name, for every section but the editor (whose header has its own ☰). */
 @Composable
 private fun SectionHeader(title: String, onMenu: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = Gutter - 4.dp, end = Gutter, top = 8.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(Glyph.Menu, "Menu", onClick = onMenu)
+        MenuButton(onClick = onMenu)
         Spacer(Modifier.width(10.dp))
-        Text(title, style = Type.title)
+        Text(title, style = Type.interfaceTitle.copy(fontSize = 16.sp))
     }
 }
 
@@ -211,44 +220,53 @@ private fun SectionHeader(title: String, onMenu: () -> Unit) {
 @Composable
 private fun Drawer(selected: Int, engine: EngineState, setupProblems: Int, onSelect: (Int) -> Unit) {
     ModalDrawerSheet(
-        drawerContainerColor = Palette.surface,
-        drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+        drawerContainerColor = Palette.background,
+        drawerShape = RectangleShape,
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
         modifier = Modifier.width(280.dp),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
-            MassiveWordmark(Modifier.padding(start = 12.dp, bottom = 8.dp).height(24.dp))
-            Text(
-                engine.profileName ?: "Nothing playing",
-                style = Type.title,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 12.dp, bottom = 16.dp),
-            )
-            Tab.entries.forEachIndexed { i, t ->
-                val on = i == selected
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (on) Palette.raised else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { onSelect(i) }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlyphIcon(t.glyph, if (on) Palette.accent else Palette.muted)
-                    Spacer(Modifier.width(16.dp))
-                    Text(t.title, style = Type.body.copy(color = if (on) Palette.text else Palette.muted), modifier = Modifier.weight(1f))
-                    if (t == Tab.Settings && setupProblems > 0) {
-                        // Settings holds the fixes: flag it until they're done.
-                        Box(
-                            Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.red),
-                            contentAlignment = Alignment.Center,
+        Column(Modifier.fillMaxSize().padding(horizontal = Gutter)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Gutter)) {
+                Text(
+                    engine.profileName ?: "Nothing playing",
+                    style = Type.interfaceTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 24.dp),
+                )
+                Column(Modifier.selectableGroup()) {
+                    Tab.entries.forEachIndexed { index, tab ->
+                        val active = index == selected
+                        val ink = if (active) Palette.text else Palette.muted
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .background(if (active) Palette.raised else Color.Transparent)
+                                .border(1.dp, if (active) Palette.border else Color.Transparent)
+                                .selectable(selected = active, role = Role.Tab) { onSelect(index) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("$setupProblems", style = Type.label.copy(color = Palette.text, letterSpacing = 0.sp))
+                            GlyphIcon(tab.glyph, ink)
+                            Spacer(Modifier.width(16.dp))
+                            Text(
+                                tab.title.uppercase(),
+                                style = Type.interfaceLabel.copy(color = ink),
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (tab == Tab.Settings && setupProblems > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                Text("$setupProblems", style = Type.interfaceLabel.copy(color = Palette.red))
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+            Spacer(Modifier.height(Gutter))
+            MassiveWordmark(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(20.dp))
         }
     }
 }

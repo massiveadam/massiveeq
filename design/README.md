@@ -2,6 +2,11 @@
 
 A black instrument display, white lettering, and three signal colours: blue, red and green. `tokens.json` holds the exact values and what each colour means. The desktop (`crates/massiveeq/src/theme.rs`), Android (`ui/Theme.kt`) and the site (`site/style.css`) must use them; CI runs `scripts/check-brand.py`. The macOS app should read the same values.
 
+Use the website as the visual reference for app navigation and controls. The
+Android drawer and editor toolbar use the site's monochrome borders,
+light Inter headings, and JetBrains Mono labels. Signal colours still
+identify audio and status in the app.
+
 | Mark | File |
 |---|---|
 | Wordmark (MASSIVE) | `crates/massiveeq/assets/wordmark.svg` |
@@ -19,6 +24,8 @@ python design/build_brand.py DotGothic16-Regular.ttf 'Inter[opsz,wght].ttf' 'Jet
 ```
 
 The source fonts come from [google/fonts](https://github.com/google/fonts) (`ofl/dotgothic16`, `ofl/inter`, `ofl/jetbrainsmono`).
+To refresh the Android wordmark and fonts from the checked-in website
+assets, run `python design/build_android_brand.py`.
 
 ## Share card and icon PNGs
 
