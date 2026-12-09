@@ -1,3 +1,4 @@
+use crate::native_filter::StopSignal;
 use crate::volume_guard::VolumeGuard;
 use anyhow::{Context, Result};
 use pipewire as pw;
@@ -50,7 +51,7 @@ impl RegistryChanges {
 }
 
 pub struct DeviceMonitor {
-    stop: Arc<AtomicBool>,
+    stop: StopSignal,
     thread: Option<JoinHandle<Result<()>>>,
 }
 
@@ -63,12 +64,11 @@ impl DeviceMonitor {
         guard: Arc<VolumeGuard>,
         reverts: Sender<VolumeRevert>,
     ) -> Result<Self> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread_stop = stop.clone();
+        let (stop, thread_stop, woken) = StopSignal::new();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
             .name("massiveeq-registry".into())
-            .spawn(move || run_monitor(events, guard, reverts, thread_stop, started_tx))
+            .spawn(move || run_monitor(events, guard, reverts, thread_stop, woken, started_tx))
             .context("failed to start the PipeWire registry monitor")?;
         match started_rx.recv_timeout(Duration::from_secs(3)) {
             Ok(Ok(())) => Ok(Self {
@@ -76,19 +76,19 @@ impl DeviceMonitor {
                 thread: Some(thread),
             }),
             Ok(Err(error)) => {
-                stop.store(true, Ordering::Release);
+                stop.request();
                 let _ = thread.join();
                 anyhow::bail!(error)
             }
             Err(_) => {
-                stop.store(true, Ordering::Release);
+                stop.request();
                 anyhow::bail!("PipeWire registry monitor did not start")
             }
         }
     }
 
     pub fn stop(mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.request();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -97,7 +97,7 @@ impl DeviceMonitor {
 
 impl Drop for DeviceMonitor {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.request();
     }
 }
 
@@ -106,6 +106,7 @@ fn run_monitor(
     guard: Arc<VolumeGuard>,
     reverts: Sender<VolumeRevert>,
     stop: Arc<AtomicBool>,
+    woken: pw::channel::Receiver<()>,
     started: mpsc::SyncSender<std::result::Result<(), String>>,
 ) -> Result<()> {
     let result = (|| -> Result<()> {
@@ -216,22 +217,12 @@ fn run_monitor(
                 }
             })
             .register();
-        let weak = mainloop.downgrade();
-        let timer = mainloop.loop_().add_timer(move |_| {
-            if stop.load(Ordering::Acquire)
-                && let Some(mainloop) = weak.upgrade()
-            {
-                mainloop.quit();
-            }
-        });
-        timer
-            .update_timer(
-                Some(Duration::from_millis(100)),
-                Some(Duration::from_millis(100)),
-            )
-            .into_result()?;
+        // Sleep until PipeWire or a stop request wakes the loop.
+        let _woken = woken.attach(mainloop.loop_(), |()| {});
         let _ = started.send(Ok(()));
-        mainloop.run();
+        while !stop.load(Ordering::Acquire) {
+            mainloop.loop_().iterate(pw::loop_::Timeout::Infinite);
+        }
         Ok(())
     })();
     if let Err(error) = &result {

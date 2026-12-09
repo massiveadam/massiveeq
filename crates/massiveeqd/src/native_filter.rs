@@ -29,10 +29,38 @@ pub struct NativeStats {
     pub ring_transit_nanos: AtomicU64,
 }
 
+/// Asks a PipeWire thread to stop and wakes its loop to notice.
+pub(crate) struct StopSignal {
+    flag: Arc<AtomicBool>,
+    wake: pw::channel::Sender<()>,
+}
+
+impl StopSignal {
+    /// The signal, and what the thread watches: the flag and a receiver to
+    /// attach to its loop.
+    pub(crate) fn new() -> (Self, Arc<AtomicBool>, pw::channel::Receiver<()>) {
+        let flag = Arc::new(AtomicBool::new(false));
+        let (wake, woken) = pw::channel::channel();
+        (
+            Self {
+                flag: flag.clone(),
+                wake,
+            },
+            flag,
+            woken,
+        )
+    }
+
+    pub(crate) fn request(&self) {
+        self.flag.store(true, Ordering::Release);
+        let _ = self.wake.send(());
+    }
+}
+
 pub struct NativeFilter {
     updates: Arc<LatestProcessor>,
     retired: Consumer<Box<ProfileProcessor>>,
-    stop: Arc<AtomicBool>,
+    stop: StopSignal,
     thread: Option<JoinHandle<Result<()>>>,
     pub stats: Arc<NativeStats>,
     pub node_name: String,
@@ -58,11 +86,10 @@ impl NativeFilter {
         let audio_capacity =
             quantum as usize * massiveeq_dsp::RATE_HEADROOM * device.channels as usize * 4;
         let (audio_producer, audio_consumer) = RingBuffer::new(audio_capacity.max(1024));
-        let stop = Arc::new(AtomicBool::new(false));
+        let (stop, thread_stop, woken) = StopSignal::new();
         let stats = Arc::new(NativeStats::default());
         let safe_name = stable_hash(&device.key.as_storage_key());
         let node_name = node_name_for(&device.key.as_storage_key());
-        let thread_stop = stop.clone();
         let thread_stats = stats.clone();
         let thread_node_name = node_name.clone();
         let stream_rate = Arc::new(AtomicU32::new(0));
@@ -80,6 +107,7 @@ impl NativeFilter {
                     audio_producer,
                     audio_consumer,
                     thread_stop,
+                    woken,
                     thread_stats,
                     &thread_node_name,
                     sample_rate,
@@ -104,12 +132,12 @@ impl NativeFilter {
                 volume,
             }),
             Ok(Err(message)) => {
-                stop.store(true, Ordering::Release);
+                stop.request();
                 let _ = thread.join();
                 anyhow::bail!(message)
             }
             Err(_) => {
-                stop.store(true, Ordering::Release);
+                stop.request();
                 anyhow::bail!("native PipeWire filter did not start within three seconds")
             }
         }
@@ -137,7 +165,7 @@ impl NativeFilter {
     }
 
     pub fn stop(mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.request();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -146,7 +174,7 @@ impl NativeFilter {
 
 impl Drop for NativeFilter {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.request();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -162,6 +190,7 @@ fn run_filter_pair(
     mut audio_producer: Producer<f32>,
     mut audio_consumer: Consumer<f32>,
     stop: Arc<AtomicBool>,
+    woken: pw::channel::Receiver<()>,
     stats: Arc<NativeStats>,
     node_name: &str,
     sample_rate: u32,
@@ -268,8 +297,13 @@ fn run_filter_pair(
         let capture_stats = stats.clone();
         let capture_rate = stream_rate.clone();
         let capture_epoch = epoch;
+        let streaming = std::rc::Rc::new(std::cell::Cell::new(false));
+        let capture_streaming = streaming.clone();
         let _capture_listener = capture
             .add_local_listener_with_user_data(engine)
+            .state_changed(move |_, _, _, state| {
+                capture_streaming.set(matches!(state, pw::stream::StreamState::Streaming));
+            })
             // Volume keys and mixers set the sink's volume; with the volume in
             // the DSP, PipeWire leaves the samples alone and reports it here.
             .control_info(move |_, _, id, control| {
@@ -474,32 +508,27 @@ fn run_filter_pair(
             &mut capture_params,
         )?;
 
-        let weak = mainloop.downgrade();
-        let timer_stop = stop.clone();
-        let reported_rate = std::cell::Cell::new(0);
-        let timer = mainloop.loop_().add_timer(move |_| {
-            // Tell the service off the RT thread, so it builds a new chain.
+        // Sleep until PipeWire or a stop request wakes the loop. Only while
+        // audio flows does it also look for a rate change every 50 ms, to
+        // tell the service off the RT thread so it builds a new chain.
+        let _woken = woken.attach(mainloop.loop_(), |()| {});
+        let _ = started.send(Ok(()));
+        let mut reported_rate = 0;
+        while !stop.load(Ordering::Acquire) {
+            let timeout = if streaming.get() {
+                pw::loop_::Timeout::Finite(Duration::from_millis(50))
+            } else {
+                pw::loop_::Timeout::Infinite
+            };
+            mainloop.loop_().iterate(timeout);
             let rate = stream_rate.load(Ordering::Relaxed);
-            if rate != reported_rate.get()
+            if rate != reported_rate
                 && let Some(events) = &rate_changed
                 && events.try_send(()).is_ok()
             {
-                reported_rate.set(rate);
+                reported_rate = rate;
             }
-            if timer_stop.load(Ordering::Acquire)
-                && let Some(mainloop) = weak.upgrade()
-            {
-                mainloop.quit();
-            }
-        });
-        timer
-            .update_timer(
-                Some(Duration::from_millis(50)),
-                Some(Duration::from_millis(50)),
-            )
-            .into_result()?;
-        let _ = started.send(Ok(()));
-        mainloop.run();
+        }
         Ok(())
     })();
     if let Err(error) = &result {
