@@ -235,7 +235,8 @@ dd { margin: 0; }
 .platform .store a { color: var(--dim); }
 .platform .store a:hover { color: var(--ink); }
 .platform .first-launch, .brew-install { margin: 1rem 0 0; font-size: 0.875rem; }
-.brew-install summary { cursor: pointer; }
+.brew-install summary { cursor: pointer; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.brew-install summary:hover, .brew-install[open] summary { color: var(--ink); }
 .brew-install pre { margin-block: 0.7rem; }
 .brew-install p { margin: 0; }
 
