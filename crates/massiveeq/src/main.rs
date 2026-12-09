@@ -433,7 +433,7 @@ fn build_ui(app: &adw::Application) {
     let device_drop = gtk::DropDown::new(Some(device_strings.clone()), gtk::Expression::NONE);
     device_drop.set_size_request(1, -1);
     device_drop.add_css_class("output-dropdown");
-    device_drop.set_factory(Some(&ellipsized_string_factory(40)));
+    device_drop.set_factory(Some(&ellipsized_string_factory(24)));
     device_drop.set_list_factory(Some(&ellipsized_string_factory(48)));
     let device_state = gtk::Label::new(Some("Not applied"));
     device_state.set_xalign(0.0);
@@ -592,13 +592,15 @@ fn build_ui(app: &adw::Application) {
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
     header.pack_start(&history_box);
-    comparison_ui.menu.set_valign(gtk::Align::Center);
-    header.pack_start(&comparison_ui.menu);
+    // The output picker sits with the profile it plays; A/B lives in the
+    // playback dock over the graph.
+    let device_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    device_slot.set_valign(gtk::Align::Center);
+    device_slot.append(&device_drop);
+    header.pack_start(&device_slot);
     header.pack_start(&header_status);
     header.pack_end(&assign_button);
     assign_button.set_valign(gtk::Align::Center);
-    header.pack_end(&device_drop);
-    device_drop.set_valign(gtk::Align::Center);
     profile_popover_box.append(&name_entry);
     profile_popover_box.append(&profile_status);
     profile_popover_box.append(&profile_scroll);
@@ -699,6 +701,7 @@ fn build_ui(app: &adw::Application) {
     plot_foot.set_margin_bottom(graph::BOTTOM as i32 + 8);
     plot_foot.append(&notes);
     plot_foot.add_css_class(band_panel::PANEL_FLOOR_CLASS);
+    plot_foot.add_css_class("plot-dock");
     graph_overlay.add_overlay(&plot_foot);
     header_status.set_markup(&header_markup(&engine_status, &model));
     header_status.set_tooltip_text(Some(&engine_tooltip_for(&engine_status, &model)));
@@ -910,6 +913,7 @@ fn build_ui(app: &adw::Application) {
     plot_controls.append(&device_bypass);
     plot_controls.append(&listen_group);
     plot_controls.append(&volume_ui.menu);
+    plot_controls.append(&comparison_ui.menu);
     plot_foot.append(&plot_controls);
     // Footer, as on a plugin: the bands, then the macro knobs and the
     // secondary editors.
@@ -992,32 +996,31 @@ fn build_ui(app: &adw::Application) {
         Some(&"monogram".to_value()),
     );
     compact.add_setter(&previous_profile, "visible", Some(&false.to_value()));
+    // The narrowest header has no room for the output picker, so it joins
+    // the playback dock until the window widens again.
+    compact.connect_apply({
+        let device_slot = device_slot.clone();
+        let plot_controls = plot_controls.clone();
+        let device_drop = device_drop.clone();
+        move |_| {
+            if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
+                device_slot.remove(&device_drop);
+                plot_controls.append(&device_drop);
+            }
+        }
+    });
+    compact.connect_unapply({
+        let device_slot = device_slot.clone();
+        let plot_controls = plot_controls.clone();
+        let device_drop = device_drop.clone();
+        move |_| {
+            if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                plot_controls.remove(&device_drop);
+                device_slot.append(&device_drop);
+            }
+        }
+    });
     compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
-    // Move the output picker before either narrow header can crowd navigation.
-    for breakpoint in [&crowded, &narrow, &compact] {
-        breakpoint.connect_apply({
-            let header = header.clone();
-            let plot_controls = plot_controls.clone();
-            let device_drop = device_drop.clone();
-            move |_| {
-                if device_drop.is_ancestor(&header) {
-                    header.remove(&device_drop);
-                    plot_controls.append(&device_drop);
-                }
-            }
-        });
-        breakpoint.connect_unapply({
-            let header = header.clone();
-            let plot_controls = plot_controls.clone();
-            let device_drop = device_drop.clone();
-            move |_| {
-                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                    plot_controls.remove(&device_drop);
-                    header.pack_end(&device_drop);
-                }
-            }
-        });
-    }
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
     window.add_breakpoint(compact);
@@ -7040,8 +7043,16 @@ fn install_css() {
             padding: 16px 22px 18px;
         }
 
-        /* The playback controls float over the plot: they get the ground
-           colour so the curves behind them don't show through. */
+        /* The playback dock floats over the plot, framed like the band
+           panel so the curves behind it don't show through. */
+        .plot-dock {
+            background-color: alpha(@surface, 0.97);
+            border: 1px solid @edge;
+            border-radius: 6px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+            padding: 10px;
+        }
+
         .plot-controls button,
         .plot-controls menubutton > button,
         .plot-controls dropdown > button {
@@ -7650,7 +7661,8 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper .band-panel {
+        .paper .band-panel,
+        .paper .plot-dock {
             background-color: alpha(@paper_raised, 0.97);
             border-color: @paper_edge;
             box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
