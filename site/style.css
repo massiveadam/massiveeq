@@ -151,7 +151,7 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: 0; }
+.hero { padding-block: 0 clamp(3rem, 7vw, 6rem); }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
 .hero-copy .actions { margin-top: 2rem; }
 .hero .actions { margin-top: 2.25rem; }
