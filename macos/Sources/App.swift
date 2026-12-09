@@ -46,15 +46,19 @@ final class EditorActivation {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel(library: ProfileLibrary(directory:
         ProcessInfo.processInfo.environment["MASSIVEEQ_DATA_DIR"].map { URL(fileURLWithPath: $0) }
             ?? ProfileLibrary.defaultDirectory
     ))
     let editorActivation = EditorActivation()
+    let updates = AppUpdates()
     private var control: ControlSocket?
+    private var restartRequested = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        updates.start()
         do {
             control = try ControlSocket { [model] in try model.command($0) }
             model.start()
@@ -64,12 +68,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        updates.checkInstalled()
+    }
+
+    func restartAfterUpdate() {
+        restartRequested = true
+        NSApp.terminate(nil)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard model.dirty else { return .terminateNow }
-        model.confirmLeaving { proceed in
-            DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: proceed) }
+        model.confirmLeaving { [weak self] proceed in
+            DispatchQueue.main.async {
+                if !proceed { self?.restartRequested = false }
+                sender.reply(toApplicationShouldTerminate: proceed)
+            }
         }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard restartRequested else { return }
+        do { try updates.relaunchAfterExit() }
+        catch { NSLog("MassiveEQ restart: %@", error.localizedDescription) }
     }
 }
 
@@ -79,7 +101,7 @@ struct MassiveEQApp: App {
 
     var body: some Scene {
         Window("MassiveEQ", id: "editor") {
-            Editor(model: delegate.model)
+            Editor(model: delegate.model, updates: delegate.updates, restart: delegate.restartAfterUpdate)
                 .background(EditorWindowClose(model: delegate.model, attached: delegate.editorActivation.attach))
                 .toolbarBackground(Color.black, for: .windowToolbar)
                 .toolbarBackground(.visible, for: .windowToolbar)

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct Editor: View {
     @ObservedObject var model: AppModel
+    var updates: AppUpdates?
+    var restart: () -> Void = {}
     @State private var bandIndex: Int?
     @AppStorage("showListeningCurves") private var showCurves = true
     @State private var showText = false
@@ -122,6 +124,7 @@ struct Editor: View {
             if model.dirty {
                 Button("Save", action: model.saveChanges).keyboardShortcut("s").disabled(!model.canSave)
             }
+            if let updates { AppUpdateButton(updates: updates, restart: restart) }
             Button("SYNC") { showAccount.toggle() }
                 .buttonStyle(InstrumentButton(active: showAccount || model.syncStatus.signedIn,
                                               signal: model.syncStatus.signedIn ? Display.gain : Display.ink, caps: true))
