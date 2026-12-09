@@ -1,9 +1,6 @@
 import AppKit
 import OSLog
 import SwiftUI
-#if canImport(Sparkle)
-import Sparkle
-#endif
 
 final class EditorActivation {
     private let log = Logger(subsystem: "org.massiveeq.MassiveEQ", category: "Editor")
@@ -56,9 +53,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ))
     let editorActivation = EditorActivation()
     private var control: ControlSocket?
-#if canImport(Sparkle)
-    private var updater: SPUStandardUpdaterController?
-#endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -68,13 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.report(error)
             NSLog("MassiveEQ controls: %@", error.localizedDescription)
         }
-#if canImport(Sparkle)
-        if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
-            updater = SPUStandardUpdaterController(
-                startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
-            )
-        }
-#endif
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -83,16 +70,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: proceed) }
         }
         return .terminateLater
-    }
-
-    var hasUpdater: Bool {
-        Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-    }
-
-    func checkForUpdates() {
-#if canImport(Sparkle)
-        updater?.checkForUpdates(nil)
-#endif
     }
 }
 
@@ -111,11 +88,6 @@ struct MassiveEQApp: App {
         .commands {
             CommandGroup(after: .toolbar) {
                 Toggle("Show MassiveEQ in Menu Bar", isOn: $showMenuBarControls)
-            }
-            CommandGroup(after: .appInfo) {
-                if delegate.hasUpdater {
-                    Button("Check for Updates…", action: delegate.checkForUpdates)
-                }
             }
         }
         Settings {

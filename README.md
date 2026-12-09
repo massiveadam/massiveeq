@@ -35,8 +35,8 @@ open-source program.
 
 ### macOS preview
 
-Build the native editor and playback EQ on Apple Silicon with macOS 14.2 or later.
-See the [macOS build and test guide](docs/macos.md).
+The native playback EQ and editor run on Apple Silicon with macOS 14.2 or later.
+See the [download and first-launch instructions](docs/macos.md#install-the-preview).
 
 ### Android preview
 
