@@ -26,7 +26,6 @@ import io.github.massiveadam.massiveeq.ChannelSelection
 import io.github.massiveadam.massiveeq.Filter
 import io.github.massiveadam.massiveeq.ProfileAnalysis
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
@@ -46,7 +45,8 @@ fun dbToY(db: Double, height: Float): Float = ((GRAPH_DB - db) / (2 * GRAPH_DB) 
 fun yToDb(y: Float, height: Float): Double = GRAPH_DB - (y / height) * 2 * GRAPH_DB
 
 /** Where a band's handle sits: gainless bands ride the 0 dB line. */
-private fun Filter.handleDb(): Double = if (kind.hasGain) gainDb else 0.0
+private fun Filter.handlePosition(width: Float, height: Float): Offset =
+    Offset(freqToX(frequency, width), dbToY(if (kind.hasGain) gainDb else 0.0, height))
 
 interface GraphCallbacks {
     fun select(index: Int?)
@@ -59,7 +59,7 @@ interface GraphCallbacks {
 
 /**
  * The response graph: log frequency, ±20 dB, the summed response, and a
- * numbered handle per band. Drag a handle to move it, pinch to change the
+ * marker per enabled band. Drag a marker to move it, pinch to change the
  * selected band's Q, double-tap empty space to add a band.
  */
 @Composable
@@ -84,20 +84,19 @@ fun ResponseGraph(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
+                val selectedAtDown = currentSelected
                 val hit = currentFilters.withIndex()
                     .filter { (_, f) -> f.enabled }
-                    .map { (i, f) -> i to hypot(freqToX(f.frequency, w) - down.position.x, dbToY(f.handleDb(), h) - down.position.y) }
+                    .map { (i, f) -> i to (f.handlePosition(w, h) - down.position).getDistance() }
                     .filter { it.second < hitRadius }
-                    .minByOrNull { it.second }?.first
+                    .minWithOrNull(compareBy<Pair<Int, Float>> { it.second }.thenBy { it.first != selectedAtDown })
+                    ?.first
                 var dragging = false
                 var pinching = false
                 var moved = false
                 var lastSpan = 0f
                 val start = down.position
-                val grab = hit?.let { i ->
-                    val f = currentFilters[i]
-                    Offset(freqToX(f.frequency, w), dbToY(f.handleDb(), h)) - start
-                } ?: Offset.Zero
+                val grab = hit?.let { currentFilters[it].handlePosition(w, h) - start } ?: Offset.Zero
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Main)
                     val pressed = event.changes.filter { it.pressed }
@@ -169,7 +168,7 @@ fun ResponseGraph(
                 drawResponse(left, Palette.text)
             }
         }
-        filters.forEachIndexed { i, f -> drawHandle(measurer, i, f, i == selected) }
+        drawBandMarkers(measurer, filters, selected)
     }
 }
 
@@ -230,24 +229,51 @@ private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Co
     drawPath(path, color, style = Stroke(2.dp.toPx()))
 }
 
-private fun DrawScope.drawHandle(measurer: TextMeasurer, index: Int, filter: Filter, selected: Boolean) {
-    // As the desktop: disabled bands have no handle; rings in their ear's colour.
-    if (!filter.enabled) return
-    val center = Offset(freqToX(filter.frequency, size.width), dbToY(filter.handleDb(), size.height))
-    val ear = when (filter.channels) {
-        ChannelSelection.All -> Palette.text
-        ChannelSelection.Left -> Palette.blue
-        ChannelSelection.Right -> Palette.red
+private data class BandMarker(val index: Int, val center: Offset, val color: Color)
+
+private fun DrawScope.drawBandMarkers(measurer: TextMeasurer, filters: List<Filter>, selected: Int?) {
+    val markers = filters.mapIndexedNotNull { index, filter ->
+        if (!filter.enabled) return@mapIndexedNotNull null
+        val color = when (filter.channels) {
+            ChannelSelection.All -> Palette.text
+            ChannelSelection.Left -> Palette.blue
+            ChannelSelection.Right -> Palette.red
+        }
+        BandMarker(index, filter.handlePosition(size.width, size.height), color)
     }
-    val radius = (if (selected) 11.5f else 10f).dp.toPx()
+
+    // Only collapse labels that would crowd each other. Touch picking still uses the full radius.
+    val spacing = 20.dp.toPx()
+    val spacingSquared = spacing * spacing
+    val dotStroke = Stroke(1.dp.toPx())
+    for (marker in markers) {
+        if (marker.index == selected) continue
+        val crowded = markers.any { other ->
+            other.index != marker.index && (other.center - marker.center).getDistanceSquared() < spacingSquared
+        }
+        if (crowded) {
+            drawCircle(marker.color.copy(alpha = 0.72f), 2.5.dp.toPx(), marker.center, style = dotStroke)
+        } else {
+            drawBandNumber(measurer, marker, selected = false)
+        }
+    }
+    markers.firstOrNull { it.index == selected }?.let { drawBandNumber(measurer, it, selected = true) }
+}
+
+private fun DrawScope.drawBandNumber(measurer: TextMeasurer, marker: BandMarker, selected: Boolean) {
+    val (index, center, color) = marker
+    val radius = (if (selected) 9.5f else 8f).dp.toPx()
     if (selected) {
-        drawCircle(ear.copy(alpha = 0.55f), radius + 5.dp.toPx(), center, style = Stroke(1.dp.toPx()))
-        drawCircle(ear, radius, center)
+        drawCircle(color, radius, center)
     } else {
-        drawCircle(Palette.background.copy(alpha = 0.92f), radius, center)
-        drawCircle(ear.copy(alpha = 0.95f), radius, center, style = Stroke(1.4.dp.toPx()))
+        drawCircle(Palette.background, radius, center)
+        drawCircle(color.copy(alpha = 0.72f), radius, center, style = Stroke(1.dp.toPx()))
     }
-    val style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Palette.background else ear)
+    val style = TextStyle(
+        fontSize = if (selected) 9.sp else 8.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (selected) Palette.background else color,
+    )
     val layout = measurer.measure("${index + 1}", style)
     drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
 }
