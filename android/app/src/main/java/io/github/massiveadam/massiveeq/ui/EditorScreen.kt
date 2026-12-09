@@ -200,12 +200,6 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
                 .clip(RoundedCornerShape(8.dp))
                 .background(Palette.background),
         )
-        BandRail(
-            filters = filters,
-            selected = state.selected,
-            onSelect = model::select,
-            modifier = Modifier.padding(horizontal = Gutter),
-        )
         state.analysis?.let { a -> Readout(a) }
         BandDock(model, state.selected, filters)
         EditorActions {

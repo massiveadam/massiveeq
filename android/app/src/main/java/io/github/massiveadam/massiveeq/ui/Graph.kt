@@ -57,9 +57,8 @@ interface GraphCallbacks {
 }
 
 /**
- * The response graph: log frequency, ±20 dB, the summed response, and the
- * selected band's handle. Drag near a band to move it, pinch to change the
- * selected band's Q, double-tap empty space to add a band.
+ * The response graph shows enabled bands as faint dots until selected.
+ * Drag a band to move it, pinch to change its Q, or double-tap empty space to add a band.
  */
 @Composable
 fun ResponseGraph(
@@ -155,15 +154,17 @@ fun ResponseGraph(
         },
     ) {
         drawGrid(measurer)
-        val selectedBand = selected?.let(filters::getOrNull)
-        val handle = selectedBand?.handlePosition(size.width, size.height)
-        handle?.let { center ->
-            drawLine(
-                Palette.text.copy(alpha = 0.3f),
-                Offset(center.x, 0f),
-                Offset(center.x, size.height - 14.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-            )
+        // Keep the response above the ghost handles so it reads through a dense cluster.
+        val ghostStroke = Stroke(1.dp.toPx())
+        filters.forEachIndexed { index, filter ->
+            if (filter.enabled && index != selected) {
+                drawCircle(
+                    color = earColor(filter.channels).copy(alpha = 0.6f),
+                    radius = 2.75.dp.toPx(),
+                    center = filter.handlePosition(size.width, size.height),
+                    style = ghostStroke,
+                )
+            }
         }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
@@ -177,9 +178,10 @@ fun ResponseGraph(
                 drawResponse(left, Palette.text)
             }
         }
-        if (selectedBand != null && handle != null) {
-            val ink = if (selectedBand.enabled) earColor(selectedBand.channels) else Palette.muted
-            drawCircle(ink, radius = 4.dp.toPx(), center = handle, style = Stroke(1.25.dp.toPx()))
+        if (selected != null) {
+            filters.getOrNull(selected)?.takeIf { it.enabled }?.let { filter ->
+                drawSelectedHandle(measurer, selected, filter)
+            }
         }
     }
 }
@@ -239,6 +241,14 @@ private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Co
         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     drawPath(path, color, style = Stroke(2.dp.toPx()))
+}
+
+private fun DrawScope.drawSelectedHandle(measurer: TextMeasurer, index: Int, filter: Filter) {
+    val center = filter.handlePosition(size.width, size.height)
+    drawCircle(earColor(filter.channels), radius = 9.5.dp.toPx(), center = center)
+    val style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Palette.background)
+    val label = measurer.measure("${index + 1}", style)
+    drawText(label, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
 }
 
 /** Q change for a pinch: keep it within the editor's range. */
