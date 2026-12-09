@@ -15,7 +15,7 @@ const FIT_RATE: f64 = 48_000.0;
 const MAX_GAIN_DB: f64 = 12.0;
 const Q_STEPS: [f64; 8] = [0.5, 0.71, 1.0, 1.4, 2.0, 2.8, 4.0, 5.6];
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Fit {
     /// The filters to add, in ascending frequency.
     pub filters: Vec<Filter>,

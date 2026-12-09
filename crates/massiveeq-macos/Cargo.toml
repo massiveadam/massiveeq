@@ -1,0 +1,18 @@
+[package]
+name = "massiveeq-macos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "C bridge from the macOS app to the shared MassiveEQ library and DSP"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+massiveeq-core = { path = "../massiveeq-core" }
+massiveeq-dsp = { path = "../massiveeq-dsp" }
+massiveeq-sync = { path = "../massiveeq-sync" }
+serde.workspace = true
+serde_json.workspace = true
+rtrb.workspace = true

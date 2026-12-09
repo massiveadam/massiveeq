@@ -7,3 +7,5 @@
 /.cache/
 *.swp
 *~
+
+/macos/.build/
