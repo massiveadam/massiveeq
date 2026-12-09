@@ -49,6 +49,11 @@ or follow the [Android setup guide](docs/android.md).
   or process your microphone with its own EQ and noise controls.
 - Use optional [profile sync](docs/sync.md) to share profiles between devices.
 
+## Thanks
+
+Thanks to sedna.wav for testing MassiveEQ across desktops and reporting the
+bugs they found. More credits are in [MassiveEQ and other projects](docs/credits.md).
+
 ## Documentation
 
 - [Tune headphones in four steps](docs/personal-eq.md)

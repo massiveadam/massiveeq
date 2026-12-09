@@ -8,6 +8,12 @@
   with marks for where the middle 90% of listeners set each in Harman's
   published 2015 study. Saved per profile; Fit bass to target follows it.
 
+### Fixed
+
+- Input view: values in number fields (gate, compressor) are dark on the
+  light background again, where some desktops drew them light grey.
+  Reported by sedna.wav.
+
 ### Changed
 
 - The Input view is printed on mid grey instead of off-white, so switching
