@@ -66,6 +66,9 @@ jobs:
     concurrency:
       group: macos-release-${{ github.event.release.tag_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: MassiveEQ-macOS
@@ -74,6 +77,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           tag="${RELEASE_TAG#macos-}"
-          gh release upload "$RELEASE_TAG" "MassiveEQ-macOS-${tag#v}.zip"
+          archive="MassiveEQ-macOS-${tag#v}.zip"
+          # A retry after the tap update fails must leave the released ZIP intact.
+          if ! gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx "$archive"; then
+            gh release upload "$RELEASE_TAG" "$archive#Build $BUILD_NUMBER"
+          fi
+          # The tap must use the exact bytes already published, including on retry.
+          mkdir published
+          gh release download "$RELEASE_TAG" --pattern "$archive" --dir published
+      - name: Update the Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag="${RELEASE_TAG#macos-}"
+          macos/update-homebrew-tap.sh "$RELEASE_TAG" "published/MassiveEQ-macOS-${tag#v}.zip"

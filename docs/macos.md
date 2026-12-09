@@ -28,8 +28,11 @@ remove the quarantine flag from that copy in Terminal before opening it again.
 xattr -dr com.apple.quarantine /Applications/MassiveEQ.app
 ```
 
-To update a ZIP installation, quit MassiveEQ, then replace the app in
-**Applications** with the one from the new release.
+MassiveEQ checks for Mac preview releases on launch and once a day while open.
+When **Update** appears in the header, click it to download and verify the new
+app. Click **Restart** when the installation finishes. If MassiveEQ cannot
+write to its installation folder, **Update** opens the release page so you can
+download the ZIP and replace the app manually.
 
 ### Homebrew
 
@@ -43,7 +46,9 @@ The cask checks the release ZIP's SHA-256 and removes the quarantine flag from
 the installed app. This lets you open it without the first-launch warning.
 The app is ad hoc signed and Apple does not notarize it.
 
-Use `brew upgrade --cask massiveadam/massiveeq/massiveeq` to update. Use
+On a Homebrew installation, **Update** opens Terminal and runs
+`brew upgrade --cask massiveadam/massiveeq/massiveeq`. Click **Restart**
+after Homebrew finishes. Use
 `brew uninstall --cask massiveadam/massiveeq/massiveeq` to remove the app.
 Add `--zap` only if you also want to delete your local profiles and settings.
 
@@ -191,6 +196,19 @@ GitHub Actions runner. It attaches `MassiveEQ-macOS-X.Y.Z.zip` to published
 stable `vX.Y.Z` releases and `macos-vX.Y.Z` prereleases. Pull requests produce
 a ZIP as a workflow artifact for testing.
 
-After the release ZIP is published, download it and run
-`shasum -a 256 MassiveEQ-macOS-X.Y.Z.zip`. Update the version, checksum, and
-release tag in [the tap's cask](https://github.com/massiveadam/homebrew-massiveeq/blob/main/Casks/massiveeq.rb).
+After publishing the ZIP, the workflow updates the
+[Homebrew cask](https://github.com/massiveadam/homebrew-massiveeq/blob/main/Casks/massiveeq.rb)
+when `HOMEBREW_TAP_TOKEN` is configured.
+
+1. In GitHub, open **Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens**. Create a token for the resource owner `massiveadam`.
+2. Select **Only select repositories** and choose `homebrew-massiveeq` only.
+   Under **Repository permissions**, set **Contents** to **Read and write**.
+3. In the `massiveadam/massiveeq` repository, open **Settings → Secrets and
+   variables → Actions**. Add the value as a repository secret named
+   `HOMEBREW_TAP_TOKEN`.
+
+Until the secret is configured, download the published ZIP and run
+`shasum -a 256 MassiveEQ-macOS-X.Y.Z.zip`. Update the cask's `version`,
+`sha256`, and release tag in its download URL. Verify the result with
+`brew livecheck --cask massiveadam/massiveeq/massiveeq`.

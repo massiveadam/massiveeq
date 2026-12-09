@@ -18,7 +18,7 @@ native_cache="$work/native/cache"
 native_prefix="$work/native/prefix"
 native_lib="$native_prefix/macos-arm64/lib"
 plist="$contents/Info.plist"
-version="${MEQ_VERSION:-$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)}"
+version="${MEQ_VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Info.plist)}"
 state="$HOME/Library/Application Support/MassiveEQ Development"
 agent="$state/massiveeq-dev-updates"
 dev_update=0
