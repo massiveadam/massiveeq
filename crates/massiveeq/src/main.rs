@@ -596,15 +596,21 @@ fn build_ui(app: &adw::Application) {
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
     header.pack_start(&history_box);
-    // The output picker sits with the profile it plays; A/B lives in the
-    // playback dock over the graph.
+    // The output and what the profile does there read as one control: a dot
+    // lit while this profile plays on the output, the output picker, and
+    // the action that applies or removes it. A/B lives in the playback dock.
+    let route_dot = gtk::Label::new(Some("●"));
+    route_dot.add_css_class("route-dot");
     let device_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    device_slot.set_valign(gtk::Align::Center);
     device_slot.append(&device_drop);
-    header.pack_start(&device_slot);
+    let output_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    output_group.add_css_class("output-group");
+    output_group.set_valign(gtk::Align::Center);
+    output_group.append(&route_dot);
+    output_group.append(&device_slot);
+    output_group.append(&assign_button);
+    header.pack_start(&output_group);
     header.pack_start(&header_status);
-    header.pack_end(&assign_button);
-    assign_button.set_valign(gtk::Align::Center);
     profile_popover_box.append(&name_entry);
     profile_popover_box.append(&profile_status);
     profile_popover_box.append(&profile_scroll);
@@ -754,7 +760,9 @@ fn build_ui(app: &adw::Application) {
     filter_list.set_min_children_per_line(1);
     filter_list.set_max_children_per_line(64);
     filter_list.set_selection_mode(gtk::SelectionMode::None);
-    filter_list.set_column_spacing(6);
+    // Equal chips line up in columns, row under row.
+    filter_list.set_homogeneous(true);
+    filter_list.set_column_spacing(BAND_CHIP_SPACING as u32);
     filter_list.set_row_spacing(BAND_CHIP_SPACING as u32);
     filter_list.set_valign(gtk::Align::Start);
     filter_list.set_halign(gtk::Align::Start);
@@ -4723,7 +4731,7 @@ const BAND_KINDS: [FilterKind; 3] = [
 ];
 /// Chip height and the gap between chip rows, matching the CSS.
 const BAND_CHIP_HEIGHT: i32 = 30;
-const BAND_CHIP_SPACING: i32 = 6;
+const BAND_CHIP_SPACING: i32 = 8;
 const BAND_KIND_LABELS: [&str; 3] = ["LS", "PK", "HS"];
 const BAND_KIND_NAMES: [&str; 3] = ["Low shelf", "Peak", "High shelf"];
 
@@ -5245,11 +5253,16 @@ fn rebuild_filter_list(
     for (index, filter) in profile.filters.iter().enumerate() {
         let select = gtk::ToggleButton::new();
         select.add_css_class("band-chip");
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         let symbol = glyph::widget(filter.kind, 20, 12);
         let number = gtk::Label::new(None);
         number.add_css_class("band-number");
         let label = gtk::Label::new(None);
+        // Fixed slots, so numbers and frequencies align from chip to chip.
+        number.set_width_chars(2);
+        number.set_xalign(1.0);
+        label.set_width_chars(5);
+        label.set_xalign(1.0);
         content.append(&symbol);
         content.append(&number);
         content.append(&label);
@@ -5969,6 +5982,9 @@ fn update_device_controls(
     else {
         state.set_text("No output connected");
         assign.set_sensitive(false);
+        if let Some(group) = assign.parent() {
+            group.remove_css_class("routed");
+        }
         bypass.set_sensitive(false);
         update_live_indicators(model);
         return;
@@ -6071,6 +6087,21 @@ fn update_device_controls(
     bypass.set_sensitive(
         pending_bypassed.is_none() && has_ab_source && matches!(device.channels, 1 | 2),
     );
+    // Light the output group's dot while this profile plays on the output.
+    if let Some(group) = assign.parent() {
+        let routed = selected_matches && device.connected && !displayed_bypassed;
+        if routed != group.has_css_class("routed") {
+            if routed {
+                group.add_css_class("routed");
+            } else {
+                group.remove_css_class("routed");
+            }
+        }
+        let text = state.text();
+        if group.tooltip_text().as_deref() != Some(text.as_str()) {
+            group.set_tooltip_text(Some(&text));
+        }
+    }
     // The accent is for actions that put a profile on the output. The bar
     // shows a short verb; the full action is its name and tooltip.
     let (short, primary) = match action {
@@ -6839,6 +6870,30 @@ fn install_css() {
             margin-left: 6px;
         }
 
+        /* Dot, output picker and action read as one joined control. */
+        .output-group > label.route-dot {
+            border: 1px solid @edge;
+            border-right: none;
+            border-radius: 4px 0 0 4px;
+            color: @faint;
+            font-size: 9px;
+            min-height: 30px;
+            padding: 0 2px 0 11px;
+        }
+
+        .output-group.routed > label.route-dot {
+            color: @signal_green;
+        }
+
+        .output-group dropdown.output-dropdown > button {
+            border-left: none;
+            border-radius: 0;
+        }
+
+        .output-group > button.assign-button {
+            border-radius: 0 4px 4px 0;
+        }
+
         button.assign-button.primary {
             background-color: @accent_bg_color;
             border-color: @accent_bg_color;
@@ -7164,9 +7219,10 @@ fn install_css() {
             box-shadow: none;
             color: @dim;
             font-size: 11px;
+            font-feature-settings: "tnum";
             font-weight: 400;
             min-height: 30px;
-            padding: 0 9px;
+            padding: 0 8px;
         }
 
         button.band-chip:hover {
@@ -7696,6 +7752,10 @@ fn install_css() {
 
         .paper label.band-number {
             color: @paper_ink;
+        }
+
+        .paper .output-group > label.route-dot {
+            border-color: @paper_edge;
         }
 
         .paper .band-panel,
