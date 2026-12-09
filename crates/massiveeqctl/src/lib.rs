@@ -1,6 +1,8 @@
-use massiveeq_core::{ComparisonSet, DeviceInfo, ProfileInfo, parse_text};
+use massiveeq_core::{ComparisonSet, DeviceInfo, ProfileInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+pub use massiveeq_core::profile_api::{QuickFilter, QuickProfile};
 
 pub const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 
@@ -11,25 +13,6 @@ pub enum EngineState {
     EngineOff,
     Active,
     Idle,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct QuickProfile {
-    pub id: String,
-    pub name: String,
-    pub activatable: bool,
-    pub band_count: usize,
-    pub filters: Vec<QuickFilter>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct QuickFilter {
-    pub index: usize,
-    pub enabled: bool,
-    pub kind: String,
-    pub frequency_hz: f64,
-    pub gain_db: f64,
-    pub q: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,38 +76,7 @@ impl QuickSnapshot {
             })
             .collect::<Vec<_>>();
         let state = derive_state(global_bypass, &outputs);
-        let profiles = profiles
-            .into_iter()
-            .map(|profile| {
-                let document = parse_text(&profile.name, &profile.text);
-                let band_count = document.filters.len()
-                    + document
-                        .graphic_eqs
-                        .iter()
-                        .map(|equalizer| equalizer.points.len())
-                        .sum::<usize>();
-                let filters = document
-                    .filters
-                    .iter()
-                    .enumerate()
-                    .map(|(index, filter)| QuickFilter {
-                        index,
-                        enabled: filter.enabled,
-                        kind: filter.kind.apo_name().to_owned(),
-                        frequency_hz: filter.frequency,
-                        gain_db: filter.gain_db,
-                        q: filter.q,
-                    })
-                    .collect();
-                QuickProfile {
-                    id: profile.id,
-                    name: profile.name,
-                    activatable: profile.activatable,
-                    band_count,
-                    filters,
-                }
-            })
-            .collect();
+        let profiles = profiles.into_iter().map(QuickProfile::from).collect();
 
         Self {
             schema_version: SNAPSHOT_SCHEMA_VERSION,

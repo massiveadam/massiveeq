@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MassiveEQ — System-wide EQ for Linux and Android</title>
-  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux and Android.">
+  <title>MassiveEQ — System-wide EQ for Linux, macOS, and Android</title>
+  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux, macOS, and Android.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -12,8 +12,8 @@
   <link rel="canonical" href="https://massiveeq.org/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MassiveEQ">
-  <meta property="og:title" content="MassiveEQ — System-wide EQ for Linux and Android">
-  <meta property="og:description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux and Android.">
+  <meta property="og:title" content="MassiveEQ — System-wide EQ for Linux, macOS, and Android">
+  <meta property="og:description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux, macOS, and Android.">
   <meta property="og:url" content="https://massiveeq.org/">
   <meta property="og:image" content="https://massiveeq.org/og.png">
   <meta property="og:image:width" content="1200">
@@ -51,7 +51,7 @@
       </figure>
       <div class="hero-copy">
         <h1 id="hero-title">One EQ for every app you listen with.</h1>
-        <p class="lede">Tune headphones and speakers across music, games and video, on Linux and Android. Each output keeps its own profile.</p>
+        <p class="lede">Tune headphones and speakers across music, games and video on Linux, macOS, and Android. Each output keeps its own profile.</p>
         <div class="actions">
           <a class="button primary" data-download href="#get">Download ↓</a>
           <a href="#get">All platforms →</a>
@@ -117,10 +117,10 @@
           <div><dt>Imports</dt><dd>Equalizer APO, AutoEQ, Squiglink and REW</dd></div>
           <div><dt>Filter design</dt><dd>Matches Equalizer APO, so presets sound the same</dd></div>
           <div><dt>Sample rates</dt><dd>Tested at 44.1, 48, 96 and 192 kHz</dd></div>
-          <div><dt>Convolution</dt><dd>Impulse responses, with EQ on top (Linux)</dd></div>
+          <div><dt>Convolution</dt><dd>Impulse responses with EQ on Linux and macOS</dd></div>
           <div><dt>Profiles</dt><dd>One per output, switched as you switch devices</dd></div>
           <div><dt>Sync</dt><dd>Optional, email sign-in or self-hosted</dd></div>
-          <div><dt>Account</dt><dd>Not needed; both apps work offline</dd></div>
+          <div><dt>Account</dt><dd>Optional. MassiveEQ works offline.</dd></div>
           <div><dt>License</dt><dd>MIT, free</dd></div>
         </dl>
       </div>
@@ -157,8 +157,27 @@
               <a href="guide.html#android">Android guide →</a>
             </div>
           </article>
+          <article class="platform" id="macos">
+            <div class="platform-head">
+              <img class="platform-logo" src="icons/apple.svg" alt="" width="24" height="24">
+              <span class="label dot hollow">Preview</span>
+            </div>
+            <h3>macOS</h3>
+            <p>Apple Silicon, macOS 14.2 or later. Unzip and move MassiveEQ to Applications.</p>
+            <p class="first-launch">On macOS 15 or later, open it once, dismiss the warning, then use <strong>Privacy &amp; Security → Open Anyway</strong>. On macOS 14, Control-click the app and choose <strong>Open</strong>.</p>
+            <details class="brew-install">
+              <summary>Install with Homebrew</summary>
+              <pre><code>brew tap massiveadam/massiveeq
+brew trust --cask massiveadam/massiveeq/massiveeq
+brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
+              <p>The trusted cask removes the quarantine flag from MassiveEQ so it opens without the first-launch warning.</p>
+            </details>
+            <div class="actions">
+              <a class="button" data-macos-download href="https://github.com/massiveadam/massiveeq/releases">Mac releases ↗</a>
+              <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/macos.md#install-the-preview">Mac guide →</a>
+            </div>
+          </article>
         </div>
-        <p class="platform-note label">macOS — planned</p>
       </div>
     </section>
 
@@ -168,7 +187,7 @@
         <div class="split">
           <h2 id="sync-title">Take your profiles with you.</h2>
           <div>
-            <p>Both apps work offline. Optional sync shares your profile library across devices and keeps output assignments local.</p>
+            <p>Optional sync shares your profile library across devices and keeps output assignments local.</p>
             <p>Sign in with an email code, or run the open-source sync server on your own Cloudflare account.</p>
             <div class="actions">
               <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide ↗</a>
