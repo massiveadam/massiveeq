@@ -19,10 +19,14 @@ trap '/usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm 
 password=$(/usr/bin/openssl rand -hex 32)
 /usr/bin/security create-keychain -p "$password" "$keychain"
 /usr/bin/security unlock-keychain -p "$password" "$keychain"
-/usr/bin/security import "$MEQ_SIGNING_P12" -f pkcs12 -k "$keychain" -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
-/usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+echo "Importing the release signing identity."
+/usr/bin/security import "$MEQ_SIGNING_P12" -t cert -f pkcs12 -k "$keychain" \
+    -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
+echo "Authorizing codesign to use the private key."
+/usr/bin/security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
 # The explicit keychain keeps the identity out of the login keychain and avoids
 # changing the runner's trust settings. The private identity has no timestamp service.
+echo "Signing MassiveEQ with the pinned identity."
 /usr/bin/codesign --force --deep --timestamp=none --keychain "$keychain" --sign "$identity" "$app"
 /usr/bin/codesign --verify --deep --strict -R "=$requirement" "$app"
 [[ "$(/usr/bin/codesign -dr - "$app" 2>/dev/null)" == "designated => $requirement" ]]

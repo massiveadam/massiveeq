@@ -7,6 +7,11 @@ on:
   pull_request:
     paths: ["macos/**", "crates/**", "Cargo.toml", "Cargo.lock", "android/native/build-deps.sh", "packaging/org.massiveeq.MassiveEQ.svg", ".github/workflows/macos.yml"]
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Verify release signing without publishing
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -46,7 +51,7 @@ jobs:
           fi
           macos/build.sh
       - name: Sign the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.sign
         env:
           SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
           MEQ_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
@@ -57,9 +62,9 @@ jobs:
             exit 1
           fi
           umask 077
-          MEQ_SIGNING_P12=$(mktemp "$RUNNER_TEMP/massiveeq.XXXXXXXX")
-          export MEQ_SIGNING_P12
-          trap 'rm -f "$MEQ_SIGNING_P12"' EXIT
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/massiveeq.XXXXXXXX")
+          trap 'rm -rf "$signing_dir"' EXIT
+          export MEQ_SIGNING_P12="$signing_dir/MassiveEQ.p12"
           printf '%s' "$SIGNING_P12" | base64 -D > "$MEQ_SIGNING_P12"
           unset SIGNING_P12
           macos/sign.sh macos/.build/MassiveEQ.app
