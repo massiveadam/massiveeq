@@ -76,4 +76,4 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           tag="${RELEASE_TAG#macos-}"
-          gh release upload "$RELEASE_TAG" "MassiveEQ-macOS-${tag#v}.zip" --clobber
+          gh release upload "$RELEASE_TAG" "MassiveEQ-macOS-${tag#v}.zip"
