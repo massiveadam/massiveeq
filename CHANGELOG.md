@@ -7,6 +7,17 @@
 - Target BASS and TREBLE (CURVES menu): shelve the loaded target to taste,
   with marks for where the middle 90% of listeners set each in Harman's
   published 2015 study. Saved per profile; Fit bass to target follows it.
+- WINDOW BUTTONS › Always show (MASSIVE menu): show minimize, maximize and
+  close even where the desktop hides them. Off follows the desktop, as
+  before. Requested by sedna.wav.
+- On KDE Plasma the window buttons follow KWin's titlebar layout, also
+  when Plasma's GTK settings bridge does not pass it on.
+
+### Fixed
+
+- Input view: values in number fields (gate, compressor) are dark on the
+  light background again, where some desktops drew them light grey.
+  Reported by sedna.wav.
 
 ### Changed
 

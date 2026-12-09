@@ -38,6 +38,10 @@ Credit where it is due:
   impulse responses use [HeSuVi](https://sourceforge.net/projects/hesuvi/)'s
   channel order.
 
+Thanks to the people who test MassiveEQ and report what they find:
+
+- sedna.wav, for testing across desktops and many careful bug reports.
+
 GraphWorks, GraphWorks EQ, and other product names are trademarks of their
 respective owners and are mentioned only to describe compatibility and
 credit.

@@ -1,6 +1,6 @@
 # MassiveEQ screenshot gallery
 
-The editor screenshots come from MassiveEQ 1.0 in a headless Arch Linux
+The editor screenshots come from MassiveEQ 1.0 (December 2026 build) in a headless Arch Linux
 session (sway, PipeWire, WirePlumber, GTK4/libadwaita) driving the real app.
 The headphone measurement, target range, microphone, and impulse response are
 synthetic fixtures, not real measurements. The accent is the default green,
@@ -38,13 +38,13 @@ candidate.
 ![Preset bank](screenshots/preset-bank.png)
 
 The profile name opens the bank: rename, switch, create, import, duplicate,
-export, delete, and flatten every band. ◀ and ▶ step through profiles.
+export, delete, and flatten every band.
 
 ## Measurement and target curves
 
-![CURVES menu](screenshots/curves-menu.png)
+![TARGET menu](screenshots/curves-menu.png)
 
-**CURVES** loads a headphone measurement and a target or target range, adds
+**TARGET** loads a headphone measurement and a target or target range, adds
 placements, and records where each came from.
 
 ![Corrected measurement against a target range, with placements](screenshots/preference-bounds.png)
@@ -76,7 +76,7 @@ ear. The graph shows the impulse response smoothed to a sixth of an octave.
 
 ![Equalizer APO compatible text editor](screenshots/text-editor.png)
 
-**TEXT** (`Ctrl+E`) swaps the graph for the profile's Equalizer APO-style
+The page button at the bottom right (`Ctrl+E`) swaps the graph for the profile's Equalizer APO-style
 text. Both edit the same draft; invalid text stays visible while the last
 valid audio chain keeps playing.
 
@@ -88,19 +88,19 @@ The **Input** view has its own profiles and power switch: microphone EQ on the
 same graph editor, plus RNNoise, a noise gate, and a compressor. The header
 shows the estimated latency it adds.
 
-## Accent color
+## Appearance
 
-![The accent color menu under the MASSIVE/EQ wordmark](screenshots/accent-menu.png)
+![The appearance menu under the MASSIVE wordmark](screenshots/accent-menu.png)
 
-The wordmark opens the accent menu: match the desktop's accent, pick a preset,
-or choose a custom color.
+The wordmark opens the appearance menu: match the desktop's accent, pick a
+preset, or choose a custom color, and choose whether window buttons always show.
 
 ## Narrow windows
 
 ![The editor at 760 pixels wide](screenshots/narrow-window.png)
 
 In narrow windows the output picker moves into the footer, the footer stacks
-into rows, and the wordmark shortens to M/EQ; undo, redo, and the appearance
+into rows, and the wordmark shortens to M; undo, redo, and the appearance
 menu stay in the header.
 
 ## Noctalia quick controls

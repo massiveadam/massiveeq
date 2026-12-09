@@ -8379,6 +8379,28 @@ fn install_css() {
             color: @paper_ink;
         }
 
+        /* Draw the typed text itself in paper ink: some desktops colour a
+           field's text node for their own dark scheme, which left values
+           light grey on paper. */
+        .paper entry > text,
+        .paper spinbutton > text,
+        .paper spinbutton > button,
+        .paper checkbutton,
+        .paper checkbutton > label {
+            color: @paper_ink;
+            caret-color: @paper_ink;
+        }
+
+        .paper spinbutton > button:disabled {
+            color: alpha(@paper_ink, 0.35);
+        }
+
+        .paper entry > text > selection,
+        .paper spinbutton > text > selection {
+            background-color: alpha(@paper_ink, 0.18);
+            color: @paper_ink;
+        }
+
         .paper entry.knob-value {
             background-color: @paper_raised;
         }
