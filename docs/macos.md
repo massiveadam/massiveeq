@@ -12,7 +12,7 @@ MassiveEQ requires an Apple Silicon Mac with macOS 14.2 or later. Download
 [GitHub releases](https://github.com/massiveadam/massiveeq/releases),
 unzip it, and move **MassiveEQ.app** to **Applications**.
 
-GitHub Actions builds MassiveEQ from the public source. Starting with 1.0.2,
+GitHub Actions builds MassiveEQ from the public source. Starting with 1.0.3,
 Mac releases use the same self-signed code-signing certificate. It gives
 macOS a stable identity to recognize when deciding whether to keep System
 Audio Recording permission across updates. Apple does not notarize these
@@ -41,7 +41,7 @@ app. Click **Restart** when the installation finishes. If MassiveEQ cannot
 write to its installation folder, **Update** opens the release page so you can
 download the ZIP and replace the app manually.
 
-If you installed the 1.0.0 or 1.0.1 ZIP, replace it manually with 1.0.2 or later.
+If you installed the 1.0.0 or 1.0.1 ZIP, replace it manually with 1.0.3 or later.
 Approve System Audio Recording once for the new signing identity. Use
 **Update** for subsequent releases.
 

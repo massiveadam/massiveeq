@@ -19,7 +19,7 @@ trap '/usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm 
 password=$(/usr/bin/openssl rand -hex 32)
 /usr/bin/security create-keychain -p "$password" "$keychain"
 /usr/bin/security unlock-keychain -p "$password" "$keychain"
-/usr/bin/security import "$MEQ_SIGNING_P12" -k "$keychain" -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
+/usr/bin/security import "$MEQ_SIGNING_P12" -f pkcs12 -k "$keychain" -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
 /usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
 # The explicit keychain keeps the identity out of the login keychain and avoids
 # changing the runner's trust settings. The private identity has no timestamp service.
