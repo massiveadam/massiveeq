@@ -13,8 +13,9 @@ interface IEngine {
     /** Plays everything unprocessed. */
     String loadOff() = 4;
     /**
-     * Compiles and crossfades to a profile. Convolution files the text names
-     * under assets/ arrive as descriptors, since this uid cannot read app storage.
+     * Compiles and crossfades to a profile. Convolution assets arrive as
+     * descriptors containing pre-decoded raw-float impulse responses produced
+     * by the app process.
      */
     String loadProfile(String text, double trimDb, boolean bypassed,
             in String[] assetNames, in ParcelFileDescriptor[] assets) = 5;

@@ -76,6 +76,11 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                     Note("adb shell pm grant ${context.packageName} ${ProjectionEngine.DUMP_PERMISSION}")
                 }
             }
+            Note(
+                "Note: android.permission.DUMP lets an app read diagnostic dumps from Android system " +
+                    "services, not only audio routing. MassiveEQ only reads media.audio_policy to " +
+                    "identify captured sessions. Revoke it anytime with adb shell pm revoke.",
+            )
             engine.captureStatus?.let { Note(it) }
         } else {
             Note("Routes supported playback directly through MassiveEQ using Shizuku.")

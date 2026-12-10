@@ -38,8 +38,10 @@ record from the microphone. If the source audio cannot be captured and
 muted, it plays unprocessed. Other session effects can prevent muting.
 An app's own volume fades and ducking may differ in the copied stream.
 
-The ADB grant lets MassiveEQ inspect Android's audio routes to identify
-the exact sessions copied to its recorder. To remove it, turn EQ off and run:
+`android.permission.DUMP` is a broad Android diagnostic permission: granting it
+allows the app to read diagnostic dumps from Android system services, not only
+audio routing. MassiveEQ only reads `media.audio_policy` to identify the exact
+sessions copied to its recorder. To remove the grant, turn EQ off and run:
 
 ```sh
 adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP
