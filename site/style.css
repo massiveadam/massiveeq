@@ -154,6 +154,8 @@ pre code::before { content: "$ "; color: var(--dim); }
 /* Hero */
 .hero { padding-block: 0 clamp(3rem, 7vw, 6rem); }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+.hero-tag { margin-bottom: 1.25rem; color: var(--ink); }
+.hero-tag a { color: inherit; text-decoration: none; border: 1px solid currentColor; padding: 0.35rem 0.6rem; display: inline-block; }
 .hero-copy .actions { margin-top: 2rem; }
 .hero .actions { margin-top: 2.25rem; }
 
