@@ -1,6 +1,8 @@
 use crate::{
-    BiquadCoefficients, CompiledAnalysis, ConvolutionKernel, analysis::analyze_compiled,
-    convolution::load_ir, design_graphic_eq,
+    BiquadCoefficients, CompiledAnalysis, ConvolutionKernel,
+    analysis::analyze_compiled,
+    convolution::{MAX_IR_SAMPLES, load_ir_with_limit},
+    design_graphic_eq,
 };
 use massiveeq_core::{Channel, ChannelSelection, ProfileDocument, validate_impulse};
 use std::{
@@ -58,6 +60,8 @@ pub enum CompileError {
     MissingAsset(PathBuf),
     #[error("convolution asset escapes the profile directory: {0}")]
     AssetOutsideProfile(PathBuf),
+    #[error("profile exceeds convolution limits")]
+    ConvolutionLimit,
     #[error("compiled response contains a non-finite value")]
     NonFiniteResponse,
     #[error("comparison attenuation must be a finite value at or below 0 dB, got {0}")]
@@ -234,12 +238,18 @@ pub fn compile_profile(
     } else {
         options.profile_dir.clone()
     };
+    if profile.convolutions.len() > 4 {
+        return Err(CompileError::ConvolutionLimit);
+    }
+    let mut remaining_samples = MAX_IR_SAMPLES;
     let mut impulses = Vec::with_capacity(profile.convolutions.len());
     for convolution in &profile.convolutions {
-        let ir = load_ir(
+        let ir = load_ir_with_limit(
             &resolve_asset(&profile_root, &convolution.path)?,
             options.sample_rate,
+            remaining_samples,
         )?;
+        remaining_samples -= ir.channels.iter().map(Vec::len).sum::<usize>();
         let layout = validate_impulse(
             ir.channels.len(),
             convolution.channels,
@@ -507,6 +517,42 @@ mod tests {
         for sample in samples {
             file.write_all(&sample.to_le_bytes()).unwrap();
         }
+    }
+
+    #[test]
+    fn limits_convolution_count_before_loading_assets() {
+        let profile = massiveeq_core::parse_text("test", &"Convolution: assets/ir.wav\n".repeat(5));
+        let options = CompileOptions::stereo(48_000, 128, "/tmp");
+        assert!(matches!(
+            compile_profile(&profile, &options),
+            Err(CompileError::ConvolutionLimit)
+        ));
+    }
+
+    #[test]
+    fn limits_total_impulse_samples_before_compiling_kernels() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("large.wav");
+        write_float_wav(&path, 384_000, 2, &[]);
+        let data_bytes = 3_000_000_u32 * 2 * 4;
+        let mut header = std::fs::read(&path).unwrap();
+        header[4..8].copy_from_slice(&(36 + data_bytes).to_le_bytes());
+        header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+        std::fs::write(&path, header).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(u64::from(44 + data_bytes))
+            .unwrap();
+        let profile = parse_text("test", &"Convolution: large.wav\n".repeat(3));
+        let options = CompileOptions::stereo(384_000, 128, temp.path());
+        assert!(matches!(
+            compile_profile(&profile, &options),
+            Err(CompileError::Convolution(
+                crate::convolution::IrError::TooLarge
+            ))
+        ));
     }
 
     #[test]

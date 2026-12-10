@@ -2,7 +2,6 @@ use crate::model::*;
 use regex::Regex;
 use std::{
     collections::HashSet,
-    fs,
     path::{Path, PathBuf},
 };
 use thiserror::Error;
@@ -14,6 +13,10 @@ pub enum ParseError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("profile import exceeds its file or size limits")]
+    ImportLimit,
+    #[error("include must be a regular file inside the source directory")]
+    IncludePath,
     #[error("include nesting exceeds {MAX_INCLUDE_DEPTH} levels")]
     IncludeDepth,
     #[error("include cycle detected at {0}")]
@@ -24,6 +27,9 @@ pub enum ParseError {
 struct ParserState {
     channels: ChannelSelection,
     visited: HashSet<PathBuf>,
+    root: Option<PathBuf>,
+    includes: usize,
+    bytes: usize,
     /// Slope from a `# MassiveEQ tilt:` line and the index of the first
     /// filter after it, where the generated shelves should follow.
     tilt: Option<(f64, usize)>,
@@ -43,8 +49,21 @@ pub fn parse_file(path: impl AsRef<Path>) -> Result<ProfileDocument, ParseError>
     let mut state = ParserState {
         channels: ChannelSelection::All,
         visited: HashSet::new(),
+        root: None,
+        includes: 0,
+        bytes: 0,
         tilt: None,
     };
+    state.root = Some(
+        path.canonicalize()
+            .map_err(|source| ParseError::Io {
+                path: path.to_owned(),
+                source,
+            })?
+            .parent()
+            .ok_or(ParseError::IncludePath)?
+            .to_owned(),
+    );
     parse_path_into(path, 0, &mut state, &mut profile)?;
     extract_tilt(&mut profile, state.tilt);
     enforce_limits(&mut profile);
@@ -56,8 +75,21 @@ pub fn parse_text(name: impl Into<String>, text: &str) -> ProfileDocument {
     let mut state = ParserState {
         channels: ChannelSelection::All,
         visited: HashSet::new(),
+        root: None,
+        includes: 0,
+        bytes: 0,
         tilt: None,
     };
+    if text.len() > crate::file_io::MAX_PROFILE_BYTES {
+        diagnostic(
+            &mut profile,
+            DiagnosticLevel::Error,
+            Path::new("profile.txt"),
+            0,
+            "Profile text is too large",
+        );
+        return profile;
+    }
     parse_lines(text, Path::new("profile.txt"), 0, &mut state, &mut profile);
     extract_tilt(&mut profile, state.tilt);
     enforce_limits(&mut profile);
@@ -73,15 +105,34 @@ fn parse_path_into(
     if depth > MAX_INCLUDE_DEPTH {
         return Err(ParseError::IncludeDepth);
     }
-    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if state.includes >= 64 {
+        return Err(ParseError::ImportLimit);
+    }
+    state.includes += 1;
+    let canonical = path.canonicalize().map_err(|source| ParseError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    if !state
+        .root
+        .as_ref()
+        .is_some_and(|root| canonical.starts_with(root))
+    {
+        return Err(ParseError::IncludePath);
+    }
     if !state.visited.insert(canonical.clone()) {
         return Err(ParseError::IncludeCycle(canonical));
     }
-    let text = fs::read_to_string(path).map_err(|source| ParseError::Io {
+    let text = crate::file_io::read_text(
+        &canonical,
+        crate::file_io::MAX_PROFILE_BYTES.saturating_sub(state.bytes),
+    )
+    .map_err(|source| ParseError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    parse_lines(&text, path, depth, state, profile);
+    state.bytes += text.len();
+    parse_lines(&text, &canonical, depth, state, profile);
     state.visited.remove(&canonical);
     Ok(())
 }
@@ -189,17 +240,30 @@ fn parse_lines(
                 }
             }
             "include" => {
-                let path = source_path
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .join(unquote(args));
-                if let Err(error) = parse_path_into(&path, depth + 1, state, profile) {
+                if state.root.is_none() {
                     diagnostic(
                         profile,
                         DiagnosticLevel::Error,
                         source_path,
                         line_no,
-                        &error.to_string(),
+                        "Include is only supported when importing a file",
+                    );
+                    continue;
+                }
+                let requested = Path::new(unquote(args));
+                let path = source_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(requested);
+                if requested.is_absolute()
+                    || parse_path_into(&path, depth + 1, state, profile).is_err()
+                {
+                    diagnostic(
+                        profile,
+                        DiagnosticLevel::Error,
+                        source_path,
+                        line_no,
+                        "Could not import include within file, directory, or size limits",
                     );
                 }
             }
@@ -209,7 +273,7 @@ fn parse_lines(
                     DiagnosticLevel::Error,
                     source_path,
                     line_no,
-                    &format!("Unsupported audio-affecting command: {command}"),
+                    "Unsupported audio-affecting command",
                 );
             }
             _ => diagnostic(
@@ -217,7 +281,7 @@ fn parse_lines(
                 DiagnosticLevel::Error,
                 source_path,
                 line_no,
-                &format!("Unsupported command: {command}"),
+                "Unsupported command",
             ),
         }
     }
@@ -277,7 +341,7 @@ fn parse_filter(args: &str, channels: ChannelSelection) -> Result<Filter, String
         "BP" => FilterKind::BandPass,
         "NO" => FilterKind::Notch,
         "AP" => FilterKind::AllPass,
-        _ => return Err(format!("Unsupported filter type: {}", tokens[1])),
+        _ => return Err("Unsupported filter type".to_owned()),
     };
     let frequency = frequency_after(args)?;
     let gain_db = optional_number_after(&tokens, "Gain")?.unwrap_or(0.0);
@@ -371,7 +435,7 @@ fn shelf_slope(tokens: &[&str]) -> Result<Option<f64>, String> {
     }
     let slope = number
         .parse::<f64>()
-        .map_err(|_| format!("Invalid shelf slope: {next}"))?;
+        .map_err(|_| "Invalid shelf slope".to_owned())?;
     if !slope.is_finite() || slope <= 0.0 {
         return Err("Shelf slope must be positive".into());
     }
@@ -409,14 +473,14 @@ fn parse_graphic_eq(args: &str, channels: ChannelSelection) -> Result<GraphicEq,
         }
         let values: Vec<_> = normalized.split_whitespace().collect();
         if values.len() != 2 {
-            return Err(format!("Invalid GraphicEQ point: {item}"));
+            return Err("Invalid GraphicEQ point".to_owned());
         }
         let frequency = values[0]
             .parse::<f64>()
-            .map_err(|_| format!("Invalid GraphicEQ frequency: {}", values[0]))?;
+            .map_err(|_| "Invalid GraphicEQ frequency".to_owned())?;
         let gain_db = values[1]
             .parse::<f64>()
-            .map_err(|_| format!("Invalid GraphicEQ gain: {}", values[1]))?;
+            .map_err(|_| "Invalid GraphicEQ gain".to_owned())?;
         if !frequency.is_finite() || !gain_db.is_finite() {
             return Err("GraphicEQ values must be finite".into());
         }
@@ -656,6 +720,77 @@ pub fn serialize_profile(profile: &ProfileDocument) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_text_rejects_includes_without_reading_them() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("child.txt");
+        std::fs::write(&path, "Preamp: -9 dB").unwrap();
+        let profile = parse_text("test", &format!("Include: {}", path.display()));
+        assert!(!profile.is_activatable());
+        assert!(profile.preamps.is_empty());
+        assert!(!profile.diagnostics[0].message.contains("-9"));
+    }
+
+    #[test]
+    fn import_limits_includes_and_keeps_diagnostics_generic() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root.txt");
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(outside.path(), "private-token: private-value").unwrap();
+        for include in [
+            outside.path().display().to_string(),
+            "../outside.txt".into(),
+        ] {
+            std::fs::write(&root, format!("Include: {include}")).unwrap();
+            let profile = parse_file(&root).unwrap();
+            assert!(!profile.is_activatable());
+            assert!(
+                profile
+                    .diagnostics
+                    .iter()
+                    .all(|d| !d.message.contains("private"))
+            );
+        }
+        std::fs::write(temp.path().join("child.txt"), "Preamp: -1 dB").unwrap();
+        std::fs::write(&root, "Include: child.txt\n".repeat(80)).unwrap();
+        let profile = parse_file(&root).unwrap();
+        assert!(!profile.is_activatable());
+        assert_eq!(profile.preamps.len(), 63);
+        std::fs::write(
+            &root,
+            "private-token: private-value\nGraphicEQ: private-data",
+        )
+        .unwrap();
+        let profile = parse_file(&root).unwrap();
+        assert!(
+            profile
+                .diagnostics
+                .iter()
+                .all(|d| !d.message.contains("private"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn import_rejects_outside_symlinks_special_and_oversized_files() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        symlink(outside.path(), temp.path().join("child.txt")).unwrap();
+        let root = temp.path().join("root.txt");
+        std::fs::write(&root, "Include: child.txt").unwrap();
+        assert!(!parse_file(&root).unwrap().is_activatable());
+        std::fs::remove_file(temp.path().join("child.txt")).unwrap();
+        symlink("/dev/zero", temp.path().join("child.txt")).unwrap();
+        assert!(!parse_file(&root).unwrap().is_activatable());
+        let large = temp.path().join("large.txt");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(crate::file_io::MAX_PROFILE_BYTES as u64 + 1)
+            .unwrap();
+        assert!(parse_file(&large).is_err());
+    }
 
     #[test]
     fn parses_squiglink_and_per_ear_filters() {

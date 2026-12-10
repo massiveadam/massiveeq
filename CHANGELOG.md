@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Improve profile import and export validation, sync connections, and audio processing reliability.
+
 - **macOS:** store sync sign-in credentials in Keychain and improve app update reliability.
 
 ## 1.1.0 — 2026-12-10
