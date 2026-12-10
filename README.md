@@ -4,10 +4,9 @@ A system-wide EQ for Linux, macOS and Android, with an editor that's nice to use
 
 ## About this project
 
-MassiveEQ is a passion project first. I'm a designer by trade and an audio
-tinkerer by hobby, always measuring and tuning my gear. I wanted one EQ that
-ran on all my computers and my phone, with an editor I actually enjoyed using,
-so I built my own.
+MassiveEQ is a passion project first. I'm a designer, not an audio engineer. I
+wanted one EQ that ran on all my computers and my phone, with an editor I
+actually enjoyed using, so I built my own.
 
 The main thing I wanted was to EQ live against my own measurements. I measure
 my in-ears with a DIY rig and tune them toward my own DIY target, hearing each
@@ -23,8 +22,8 @@ edges, and please [report what you find](https://github.com/massiveadam/massivee
 
 ### Where I need help
 
-I know real-time audio and DSP, but I'm still learning how audio works inside
-Linux and Android. AI tools make it easy to build something that looks
+Audio and tinkering are my hobbies, but how audio works inside Linux and
+Android is still new to me. AI tools make it easy to build something that looks
 finished before I fully understand it, so I test every change on my own
 devices, measure the EQ where I can, and keep learning how each part works.
 I'd still love more experienced eyes on it. If you know PipeWire or Android
