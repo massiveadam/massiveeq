@@ -43,7 +43,7 @@ struct EQGraph<Dock: View>: View {
                               height: max(1, geometry.size.height - 86))
             let dockBottom = geometry.size.height - plot.maxY + dockInset
             let dockTop = plot.maxY - dockInset - dockHeight
-            let panelArea = CGRect(x: 8, y: 47, width: max(1, geometry.size.width - 16),
+            let panelArea = CGRect(x: plot.minX, y: 47, width: plot.width,
                                    height: max(0, dockTop - 53))
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
@@ -102,7 +102,9 @@ struct EQGraph<Dock: View>: View {
                 if let selection, model.bands.indices.contains(selection) {
                     let point = coordinate(model.bands[selection].frequency, model.bands[selection].gainDb, plot)
                     PositionedBandPanel(node: point, in: panelArea) {
-                        BandInspector(model: model, index: selection) { self.selection = nil }
+                        BandInspector(model: model, index: selection, maxWidth: panelArea.width) {
+                            self.selection = nil
+                        }
                     }
                     .id(selection)
                 }
@@ -437,7 +439,7 @@ private struct PositionedBandPanel<Panel: View>: View {
     @State private var side: Side?
     @State private var pinned: CGPoint?
     @State private var dragOrigin: CGPoint?
-    @State private var size = CGSize(width: 258, height: 110)
+    @State private var size = CGSize.zero
 
     init(node: CGPoint, in area: CGRect, @ViewBuilder panel: () -> Panel) {
         self.node = node
@@ -447,11 +449,10 @@ private struct PositionedBandPanel<Panel: View>: View {
 
     var body: some View {
         let placement = Self.placement(node: node, size: size, area: area, previous: side)
-        let fits = size.width <= area.width && size.height <= area.height
+        let fits = size.width > 0 && size.height > 0 && size.width <= area.width && size.height <= area.height
         let center = fits ? pinned.map(clamp) ?? placement.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) } : nil
         panel
-            .frame(width: size.width)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .background {
                 Rectangle().fill(.clear).contentShape(Rectangle())
@@ -469,7 +470,7 @@ private struct PositionedBandPanel<Panel: View>: View {
             .opacity(center == nil ? 0 : 1)
             .allowsHitTesting(center != nil)
             .accessibilityHidden(center == nil)
-            .onChange(of: placement?.side, initial: true) { _, next in
+            .onChange(of: fits ? placement?.side : nil, initial: true) { _, next in
                 if let next, next != side { side = next }
             }
     }
@@ -502,71 +503,141 @@ private struct PositionedBandPanel<Panel: View>: View {
     }
 }
 
+private struct BandStripLayout: Layout {
+    let maxWidth: CGFloat
+    private let spacing: CGFloat = 14
+    private let rowSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(for: subviews)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(for: subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.midX, y: bounds.minY + frame.midY),
+                          anchor: .center, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(for subviews: Subviews) -> [CGRect] {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rowHeight = sizes.map(\.height).max() ?? 0
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        return sizes.map { size in
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + rowSpacing
+            }
+            let frame = CGRect(x: x, y: y + (rowHeight - size.height) / 2,
+                               width: size.width, height: size.height)
+            x = frame.maxX + spacing
+            return frame
+        }
+    }
+}
+
 private struct BandInspector: View {
     @ObservedObject var model: AppModel
     let index: Int
+    let maxWidth: CGFloat
     let close: () -> Void
 
     var body: some View {
-        VStack(spacing: 9) {
-            if model.bands.indices.contains(index) {
-                HStack(spacing: 3) {
-                    ForEach([BandKind.LowShelf, .Peaking, .HighShelf], id: \.self) { kind in
-                        Button { binding(\.kind, .Peaking).wrappedValue = kind } label: {
-                            BandGlyph(kind: kind).stroke(lineWidth: 1.6).frame(width: 18, height: 10)
-                        }
-                        .buttonStyle(InstrumentButton(active: model.bands[index].kind == kind))
-                        .accessibilityLabel(kind.title)
-                    }
-                    Menu {
-                        ForEach(BandKind.allCases, id: \.self) { kind in
-                            Button(kind.title) { binding(\.kind, .Peaking).wrappedValue = kind }
-                        }
-                    } label: { Image(systemName: "chevron.down").font(.system(size: 10)) }
-                    .menuStyle(.borderlessButton)
-                    .tint(Display.ink)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .accessibilityLabel("Filter type")
-                    Spacer(minLength: 2)
-                    Menu {
-                        ForEach(BandChannel.allCases, id: \.self) { channel in
-                            Button(channel.title) { binding(\.channels, .All).wrappedValue = channel }
-                        }
-                    } label: {
-                        Text([BandChannel.Left: "L", .Right: "R", .All: "L+R"][model.bands[index].channels] ?? "L+R")
-                            .font(.system(size: 10, weight: .medium)).tracking(1)
-                            .frame(minWidth: 28, minHeight: 28)
-                    }
-                    .modifier(PickerFocus())
-                    .menuStyle(.borderlessButton)
-                    .tint(Display.ink)
-                    .fixedSize()
-                    .accessibilityLabel("Filter channel")
-                    Button { model.editBand(index) { $0.enabled.toggle() } } label: {
-                        Image(systemName: "power")
-                    }
-                    .buttonStyle(InstrumentButton(active: model.bands[index].enabled, signal: Display.gain))
-                    .accessibilityLabel(model.bands[index].enabled ? "Disable band" : "Enable band")
-                    Button {
-                        model.removeBand(index)
-                        close()
-                    } label: { Image(systemName: "xmark").frame(minWidth: 10) }
-                    .accessibilityLabel("Remove band")
-                }
-                HStack(spacing: 13) {
+        if model.bands.indices.contains(index) {
+            let band = model.bands[index]
+            BandStripLayout(maxWidth: maxWidth - 20) {
+                filterTypes(band.kind)
+                HStack(spacing: 14) {
+                    let wholeNumber = FloatingPointFormatStyle<Double>.number.grouping(.never)
+                        .precision(.fractionLength(0))
+                    let decibels = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+                        .sign(strategy: .always())
+                    let quality = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2))
                     InstrumentKnob(caption: "FREQ", value: binding(\.frequency, 1000), range: 20...20_000,
-                                   step: 1, tint: Display.frequency, logarithmic: true)
+                                   step: 1, tint: Display.frequency, logarithmic: true, format: wholeNumber,
+                                   inlineReadout: .init(width: 80) { value in
+                                       value < 1000 ? value.formatted(wholeNumber) + " Hz"
+                                           : (value / 1000).formatted(quality) + " kHz"
+                                   })
                     InstrumentKnob(caption: "GAIN", value: binding(\.gainDb, 0), range: -24...24,
-                                   step: 0.1, tint: Display.gain)
+                                   step: 0.1, tint: Display.gain, format: decibels,
+                                   inlineReadout: .init(width: 69) { $0.formatted(decibels) + " dB" })
                     InstrumentKnob(caption: "Q", value: binding(\.q, 1), range: 0.1...30,
-                                   step: 0.01, tint: Display.red, logarithmic: true,
-                                   format: .number.precision(.fractionLength(2)))
+                                   step: 0.01, tint: Display.red, logarithmic: true, format: quality,
+                                   inlineReadout: .init(width: 44) { $0.formatted(quality) })
+                }
+                bandActions(band)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .buttonStyle(InstrumentButton())
+        }
+    }
+
+    private func filterTypes(_ selected: BandKind) -> some View {
+        let common: [BandKind] = [.LowShelf, .Peaking, .HighShelf]
+        return HStack(spacing: 0) {
+            ForEach(common, id: \.self) { kind in
+                Button { binding(\.kind, .Peaking).wrappedValue = kind } label: {
+                    BandGlyph(kind: kind).stroke(lineWidth: 1.6).frame(width: 22, height: 12)
+                }
+                .buttonStyle(BandSegment(selected: selected == kind, width: 34))
+                .accessibilityLabel(kind.title)
+                .accessibilityAddTraits(selected == kind ? .isSelected : [])
+                .help(kind.title)
+                segmentDivider
+            }
+            Menu {
+                ForEach(BandKind.allCases, id: \.self) { kind in
+                    Button(kind.title) { binding(\.kind, .Peaking).wrappedValue = kind }
+                }
+            } label: {
+                if common.contains(selected) {
+                    Image(systemName: "chevron.down").font(.system(size: 9)).frame(width: 22)
+                } else {
+                    BandGlyph(kind: selected).stroke(lineWidth: 1.6).frame(width: 22, height: 12)
                 }
             }
+            .menuStyle(.borderlessButton)
+            .tint(common.contains(selected) ? Display.dim : Display.ink)
+            .menuIndicator(.hidden)
+            .frame(width: 32, height: 28)
+            .accessibilityLabel("Filter type")
         }
-        .padding(9)
-        .buttonStyle(InstrumentButton())
+        .segmentOutline()
+    }
+
+    private func bandActions(_ band: Band) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach([BandChannel.Left, .All, .Right], id: \.self) { channel in
+                    Button { binding(\.channels, .All).wrappedValue = channel } label: {
+                        Text(channel == .All ? "L+R" : channel == .Left ? "L" : "R")
+                            .font(.system(size: 10, weight: .semibold)).tracking(0.6)
+                    }
+                    .buttonStyle(BandSegment(selected: band.channels == channel, width: channel == .All ? 32 : 28))
+                    .accessibilityLabel(channel.title)
+                    .accessibilityAddTraits(band.channels == channel ? .isSelected : [])
+                    .help(channel.title)
+                    if channel != .Right { segmentDivider }
+                }
+            }
+            .segmentOutline()
+            Button { model.editBand(index) { $0.enabled.toggle() } } label: { Image(systemName: "power") }
+                .buttonStyle(InstrumentButton(active: band.enabled, signal: Display.gain))
+                .accessibilityLabel(band.enabled ? "Disable band" : "Enable band")
+            Button {
+                model.removeBand(index)
+                close()
+            } label: { Image(systemName: "xmark").frame(minWidth: 10) }
+            .accessibilityLabel("Remove band")
+        }
+    }
+
+    private var segmentDivider: some View {
+        Rectangle().fill(Display.edge).frame(width: 1, height: 28)
     }
 
     private func binding<T>(_ field: WritableKeyPath<Band, T>, _ fallback: T) -> Binding<T> {
@@ -578,5 +649,25 @@ private struct BandInspector: View {
                 if field == \Band.q { $0.bandwidth = nil }
             }
         }
+    }
+}
+
+private struct BandSegment: ButtonStyle {
+    let selected: Bool
+    let width: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: width, height: 28)
+            .foregroundStyle(selected ? Display.black : Display.dim)
+            .background(selected ? Display.ink : Display.ink.opacity(configuration.isPressed ? 0.13 : 0))
+            .contentShape(Rectangle())
+    }
+}
+
+private extension View {
+    func segmentOutline() -> some View {
+        let outline = RoundedRectangle(cornerRadius: 4)
+        return clipShape(outline).overlay { outline.strokeBorder(Display.edge).allowsHitTesting(false) }
     }
 }
