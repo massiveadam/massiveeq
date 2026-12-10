@@ -141,38 +141,25 @@ struct InstrumentKnob: View {
 
     var body: some View {
         VStack(spacing: 3) {
+            // A plain cap with a coloured dot for the value, like a hardware
+            // encoder; matches the desktop and Android knobs.
             Canvas { context, size in
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let radius = size.width / 2 - 2
-                let angle = 135 + 270 * fraction(value)
-                let width: CGFloat = 1.4
-                func ring(_ end: Double) -> Path {
-                    Path { path in
-                        path.addArc(center: center, radius: radius, startAngle: .degrees(135),
-                                    endAngle: .degrees(end), clockwise: false)
-                    }
-                }
-                func point(_ radius: CGFloat) -> CGPoint {
-                    CGPoint(x: center.x + cos(angle * .pi / 180) * radius,
-                            y: center.y + sin(angle * .pi / 180) * radius)
-                }
-                context.stroke(ring(405), with: .color(Display.edge), lineWidth: width)
-                context.stroke(ring(angle), with: .color(tint), lineWidth: width)
-                let inner = CGRect(x: center.x - radius + 5, y: center.y - radius + 5,
-                                   width: 2 * radius - 10, height: 2 * radius - 10)
-                context.stroke(Path(ellipseIn: inner), with: .color(focused ? tint : Display.rule), lineWidth: 1)
-                let tip = point(radius)
-                context.fill(Path(ellipseIn: CGRect(x: tip.x - 2, y: tip.y - 2, width: 4, height: 4)),
+                let radius = min(size.width, size.height) / 2 - 1.5
+                let angle = (135 + 270 * fraction(value)) * .pi / 180
+                let cap = CGRect(x: center.x - radius, y: center.y - radius,
+                                 width: 2 * radius, height: 2 * radius)
+                context.stroke(Path(ellipseIn: cap),
+                               with: .color(focused ? tint : Display.ink.opacity(dragStart != nil ? 0.75 : 0.22)),
+                               lineWidth: 1)
+                let reach = radius - 6
+                let dot = CGPoint(x: center.x + cos(angle) * reach, y: center.y + sin(angle) * reach)
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)),
                              with: .color(tint))
-                let tick = Path { path in
-                    path.move(to: point(radius - 8))
-                    path.addLine(to: point(radius - 14))
-                }
-                context.stroke(tick, with: .color(Display.ink), lineWidth: 1)
             }
             .frame(width: 37, height: 35)
             .background {
-                Circle().fill(Color(white: bodyBrightness)).padding(5)
+                Circle().fill(Color(white: bodyBrightness)).padding(1.5)
                     .animation(Display.transition, value: bodyBrightness)
             }
             .contentShape(Rectangle())
