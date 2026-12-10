@@ -33,7 +33,7 @@ open-source program.
 
 [![OSS hosting by Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
 
-### macOS preview
+### macOS alpha
 
 The native playback EQ and editor run on Apple Silicon with macOS 14.2 or later.
 See the [download and first-launch instructions](docs/macos.md#install-the-preview).
