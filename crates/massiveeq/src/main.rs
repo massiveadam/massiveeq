@@ -7091,9 +7091,45 @@ fn engine_tooltip_with_latency(
     )
 }
 
+/// Whether the desktop has a custom GTK theme for libadwaita apps. Themes
+/// reach MassiveEQ only through `~/.config/gtk-4.0/gtk.css` or `GTK_THEME`.
+fn custom_gtk_theme() -> bool {
+    std::env::var_os("GTK_THEME").is_some_and(|theme| !theme.is_empty())
+        || gtk::glib::user_config_dir()
+            .join("gtk-4.0/gtk.css")
+            .is_file()
+}
+
+/// The window buttons' look when no custom theme draws them: flat, like the
+/// rest of the header.
+const PLAIN_WINDOW_BUTTONS: &str = r#"
+        windowcontrols button {
+            background: none;
+            border: 1px solid transparent;
+            box-shadow: none;
+            border-radius: 4px;
+        }
+
+        windowcontrols button:hover {
+            background-color: alpha(@ink, 0.06);
+        }
+
+        windowcontrols button:active {
+            background-color: alpha(@ink, 0.12);
+        }
+
+        .paper windowcontrols button {
+            color: @paper_ink;
+        }
+
+        .paper windowcontrols button:hover {
+            background-color: alpha(@paper_ink, 0.05);
+        }
+"#;
+
 fn install_css() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(
+    let mut css = String::from(
         r#"
         /* MassiveEQ display. Black ground, hairline rules, Inter throughout,
            four signal colours (see theme.rs) and the accent for state. */
@@ -7119,14 +7155,16 @@ fn install_css() {
             font-feature-settings: "tnum";
         }
 
-        /* Plain buttons are outlined; classed buttons style themselves. */
-        button {
+        /* Plain buttons are outlined; classed buttons style themselves.
+           Window buttons (close, minimize, maximize, icon) are left to the
+           desktop's theme, which may draw them as backgrounds. */
+        button:not(.close):not(.minimize):not(.maximize):not(.icon) {
             background: none;
             border: 1px solid @edge;
             box-shadow: none;
         }
 
-        button:hover {
+        button:not(.close):not(.minimize):not(.maximize):not(.icon):hover {
             background-color: alpha(@ink, 0.06);
         }
 
@@ -7141,12 +7179,11 @@ fn install_css() {
                 color 140ms ease-out, box-shadow 180ms ease-out;
         }
 
-        button:active {
+        button:not(.close):not(.minimize):not(.maximize):not(.icon):active {
             background-color: alpha(@ink, 0.12);
         }
 
         button.flat,
-        windowcontrols button,
         menubutton.flat > button,
         .brand-menu > button {
             border-color: transparent;
@@ -7918,7 +7955,7 @@ fn install_css() {
             box-shadow: none;
         }
 
-        button {
+        button:not(.close):not(.minimize):not(.maximize):not(.icon) {
             border-radius: 4px;
         }
 
@@ -8291,7 +8328,7 @@ fn install_css() {
             border-bottom-color: @paper_rule;
         }
 
-        .paper button,
+        .paper button:not(.close):not(.minimize):not(.maximize):not(.icon),
         .paper entry,
         .paper spinbutton,
         .paper dropdown > button,
@@ -8305,7 +8342,7 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper button:hover {
+        .paper button:not(.close):not(.minimize):not(.maximize):not(.icon):hover {
             background-color: alpha(@paper_ink, 0.05);
         }
 
@@ -8314,7 +8351,6 @@ fn install_css() {
         }
 
         .paper button.flat,
-        .paper windowcontrols button,
         .paper .brand-menu > button,
         .paper button.menu-action {
             border-color: transparent;
@@ -8563,6 +8599,12 @@ fn install_css() {
         }
         "#,
     );
+    // A custom theme draws the window buttons its own way (macOS-style
+    // themes draw them as backgrounds), so leave them to it.
+    if !custom_gtk_theme() {
+        css.push_str(PLAIN_WINDOW_BUTTONS);
+    }
+    provider.load_from_string(&css);
     if let Some(display) = gtk::gdk::Display::default() {
         // Above the user's ~/.config/gtk-4.0/gtk.css: GTK themes installed
         // there restyle every button, and their light text and fills wash
