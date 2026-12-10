@@ -1,10 +1,12 @@
 use rustfft::{FftPlanner, num_complex::Complex64};
 use std::{
-    ffi::{CStr, CString, c_char, c_int, c_long, c_void},
-    os::unix::ffi::OsStrExt,
+    ffi::{CStr, c_char, c_int, c_long, c_void},
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
 };
 use thiserror::Error;
+
+pub const MAX_IR_SAMPLES: usize = 16 * 1024 * 1024;
 
 const SFM_READ: c_int = 0x10;
 const SRC_SINC_BEST_QUALITY: c_int = 0;
@@ -33,7 +35,7 @@ struct SrcData {
 
 #[link(name = "sndfile")]
 unsafe extern "C" {
-    fn sf_open(path: *const c_char, mode: c_int, info: *mut SfInfo) -> *mut c_void;
+    fn sf_open_fd(fd: c_int, mode: c_int, info: *mut SfInfo, close_desc: c_int) -> *mut c_void;
     fn sf_readf_float(handle: *mut c_void, samples: *mut f32, frames: i64) -> i64;
     fn sf_close(handle: *mut c_void) -> c_int;
     fn sf_strerror(handle: *mut c_void) -> *const c_char;
@@ -55,6 +57,10 @@ pub enum IrError {
     Empty,
     #[error("impulse response is longer than 10 seconds")]
     TooLong,
+    #[error("unsupported impulse response header")]
+    InvalidHeader,
+    #[error("impulse response exceeds the sample limit")]
+    TooLarge,
     #[error("impulse response contains a non-finite sample")]
     NonFinite,
     #[error("invalid target sample rate {0}")]
@@ -98,13 +104,23 @@ impl ConvolutionKernel {
 }
 
 pub fn load_ir(path: &Path, target_rate: u32) -> Result<IrData, IrError> {
+    load_ir_with_limit(path, target_rate, MAX_IR_SAMPLES)
+}
+
+pub(crate) fn load_ir_with_limit(
+    path: &Path,
+    target_rate: u32,
+    sample_limit: usize,
+) -> Result<IrData, IrError> {
     if !(8_000..=384_000).contains(&target_rate) {
         return Err(IrError::InvalidRate(target_rate));
     }
-    let c_path = CString::new(path.as_os_str().as_bytes()).map_err(|_| IrError::Open {
-        path: path.to_owned(),
-        message: "path contains a NUL byte".into(),
-    })?;
+    let file =
+        massiveeq_core::file_io::open_regular(path, massiveeq_core::file_io::MAX_IMPORT_BYTES)
+            .map_err(|error| IrError::Open {
+                path: path.to_owned(),
+                message: error.to_string(),
+            })?;
     let mut info = SfInfo {
         frames: 0,
         samplerate: 0,
@@ -113,8 +129,8 @@ pub fn load_ir(path: &Path, target_rate: u32) -> Result<IrData, IrError> {
         sections: 0,
         seekable: 0,
     };
-    // SAFETY: c_path and info are valid for the duration of the call.
-    let handle = unsafe { sf_open(c_path.as_ptr(), SFM_READ, &mut info) };
+    // SAFETY: file and info remain live; libsndfile does not own the descriptor.
+    let handle = unsafe { sf_open_fd(file.as_raw_fd(), SFM_READ, &mut info, 0) };
     if handle.is_null() {
         return Err(IrError::Open {
             path: path.to_owned(),
@@ -122,14 +138,9 @@ pub fn load_ir(path: &Path, target_rate: u32) -> Result<IrData, IrError> {
         });
     }
     let result = (|| {
-        if info.frames <= 0 || info.channels <= 0 || info.samplerate <= 0 {
-            return Err(IrError::Empty);
-        }
-        if info.frames as f64 / info.samplerate as f64 > 10.0 {
-            return Err(IrError::TooLong);
-        }
+        let (samples, _) = validate_header(&info, target_rate, sample_limit)?;
         let channels = info.channels as usize;
-        let mut interleaved = vec![0.0_f32; info.frames as usize * channels];
+        let mut interleaved = vec![0.0_f32; samples];
         // SAFETY: the buffer is sized for the requested number of interleaved frames.
         let read = unsafe { sf_readf_float(handle, interleaved.as_mut_ptr(), info.frames) };
         if read != info.frames {
@@ -144,7 +155,13 @@ pub fn load_ir(path: &Path, target_rate: u32) -> Result<IrData, IrError> {
         let resampled = if info.samplerate as u32 == target_rate {
             interleaved
         } else {
-            resample_interleaved(&interleaved, channels, info.samplerate as u32, target_rate)?
+            resample_interleaved(
+                &interleaved,
+                channels,
+                info.samplerate as u32,
+                target_rate,
+                sample_limit,
+            )?
         };
         let mut planar = vec![Vec::with_capacity(resampled.len() / channels); channels];
         for frame in resampled.chunks_exact(channels) {
@@ -168,11 +185,16 @@ fn resample_interleaved(
     channels: usize,
     source_rate: u32,
     target_rate: u32,
+    sample_limit: usize,
 ) -> Result<Vec<f32>, IrError> {
     let input_frames = input.len() / channels;
     let ratio = target_rate as f64 / source_rate as f64;
     let output_frames = ((input_frames as f64 * ratio).ceil() as usize + 256).max(1);
-    let mut output = vec![0.0_f32; output_frames * channels];
+    let samples = output_frames
+        .checked_mul(channels)
+        .filter(|count| *count <= sample_limit)
+        .ok_or(IrError::TooLarge)?;
+    let mut output = vec![0.0_f32; samples];
     let mut data = SrcData {
         data_in: input.as_ptr(),
         data_out: output.as_mut_ptr(),
@@ -206,5 +228,111 @@ fn sndfile_error(handle: *mut c_void) -> String {
         unsafe { CStr::from_ptr(pointer) }
             .to_string_lossy()
             .into_owned()
+    }
+}
+
+fn validate_header(
+    info: &SfInfo,
+    target_rate: u32,
+    sample_limit: usize,
+) -> Result<(usize, usize), IrError> {
+    if !(8_000..=384_000).contains(&info.samplerate)
+        || usize::try_from(info.channels)
+            .ok()
+            .and_then(massiveeq_core::ImpulseLayout::from_channels)
+            .is_none()
+    {
+        return Err(IrError::InvalidHeader);
+    }
+    if info.frames <= 0 {
+        return Err(IrError::Empty);
+    }
+    if info.frames > i64::from(info.samplerate) * 10 {
+        return Err(IrError::TooLong);
+    }
+    let frames = usize::try_from(info.frames).map_err(|_| IrError::TooLarge)?;
+    let channels = info.channels as usize;
+    let samples = frames
+        .checked_mul(channels)
+        .filter(|count| *count <= sample_limit)
+        .ok_or(IrError::TooLarge)?;
+    let output_frames = if target_rate == info.samplerate as u32 {
+        frames
+    } else {
+        (frames as u64 * u64::from(target_rate)).div_ceil(info.samplerate as u64) as usize + 256
+    };
+    let output_samples = output_frames
+        .checked_mul(channels)
+        .filter(|count| *count <= sample_limit)
+        .ok_or(IrError::TooLarge)?;
+    Ok((samples, output_samples))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav(channels: u16, rate: u32) -> Vec<u8> {
+        let data_len = u32::from(channels) * 4 * 2;
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16_u32.to_le_bytes());
+        bytes.extend_from_slice(&1_u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+        bytes.extend_from_slice(&(channels * 2).to_le_bytes());
+        bytes.extend_from_slice(&16_u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        bytes.resize(44 + data_len as usize, 0);
+        bytes
+    }
+
+    #[test]
+    fn rejects_unsupported_headers_before_decoding() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("impulse.wav");
+        for (channels, rate) in [(64, 48_000), (2, 4_000), (2, 400_000), (3, 48_000)] {
+            std::fs::write(&path, wav(channels, rate)).unwrap();
+            assert!(
+                matches!(load_ir(&path, 48_000), Err(IrError::InvalidHeader)),
+                "channels={channels}, rate={rate}"
+            );
+        }
+        std::fs::write(&path, wav(2, 48_000)).unwrap();
+        assert_eq!(load_ir(&path, 48_000).unwrap().frames(), 4);
+        assert!(matches!(
+            load_ir_with_limit(&path, 48_000, 7),
+            Err(IrError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn bounds_source_and_resampled_sample_counts() {
+        let mut info = SfInfo {
+            frames: 80_000,
+            samplerate: 8_000,
+            channels: 14,
+            format: 0,
+            sections: 0,
+            seekable: 0,
+        };
+        assert!(matches!(
+            validate_header(&info, 384_000, MAX_IR_SAMPLES),
+            Err(IrError::TooLarge)
+        ));
+        info.frames = 80_001;
+        assert!(matches!(
+            validate_header(&info, 48_000, MAX_IR_SAMPLES),
+            Err(IrError::TooLong)
+        ));
+        info.frames = 80_000;
+        info.samplerate = 384_000;
+        assert!(matches!(
+            validate_header(&info, 384_000, 100),
+            Err(IrError::TooLarge)
+        ));
     }
 }

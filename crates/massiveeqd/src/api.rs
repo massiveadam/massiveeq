@@ -334,12 +334,13 @@ impl Service {
         Ok(())
     }
 
-    async fn export_profile(&self, id: &str, destination: &str) -> fdo::Result<()> {
+    async fn export_profile(&self, id: &str) -> fdo::Result<(String, Vec<(String, Vec<u8>)>)> {
         let state = self.state.lock().await;
-        state
+        let export = state
             .storage
-            .export_profile(&state.library, id, std::path::Path::new(destination))
-            .map_err(failed)
+            .export_contents(&state.library, id)
+            .map_err(failed)?;
+        Ok((export.text, export.files))
     }
 
     async fn list_devices(&self) -> fdo::Result<String> {
@@ -678,11 +679,8 @@ impl Service {
 
     async fn sync_set_server(&self, server: &str) -> fdo::Result<String> {
         let server = server.trim().trim_end_matches('/').to_owned();
-        if !(server.starts_with("https://") || server.starts_with("http://")) {
-            return Err(fdo::Error::InvalidArgs(
-                "the server address must start with https://".into(),
-            ));
-        }
+        massiveeq_sync::validate_server_url(&server)
+            .map_err(|message| fdo::Error::InvalidArgs(message.into()))?;
         let mut state = self.sync.load();
         if state.server != server {
             state.sign_out();
