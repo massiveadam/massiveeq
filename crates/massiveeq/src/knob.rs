@@ -664,7 +664,8 @@ fn edit_value_text(value: f64) -> String {
 /// Parse user input at the UI boundary, before it reaches GtkAdjustment's
 /// clamping or the DSP model. Values outside the displayed range stay editable.
 fn parse_exact_value(text: &str, lower: f64, upper: f64) -> Option<f64> {
-    let value = text.trim().parse::<f64>().ok()?;
+    // Accept a decimal comma too, as typed in many locales.
+    let value = text.trim().replace(',', ".").parse::<f64>().ok()?;
     (value.is_finite() && value >= lower && value <= upper).then_some(value)
 }
 
@@ -783,6 +784,7 @@ mod tests {
         );
         assert_eq!(parse_exact_value("-7.25", -24.0, 24.0), Some(-7.25));
         assert_eq!(parse_exact_value("0.125", 0.1, 20.0), Some(0.125));
+        assert_eq!(parse_exact_value("1,41", 0.1, 20.0), Some(1.41));
         assert_eq!(parse_exact_value("20", 20.0, 20_000.0), Some(20.0));
         assert_eq!(parse_exact_value("20000", 20.0, 20_000.0), Some(20_000.0));
         for text in [

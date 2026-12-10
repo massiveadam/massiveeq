@@ -1,5 +1,6 @@
 package io.github.massiveadam.massiveeq.ui
 
+import java.util.Locale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -313,7 +314,7 @@ private fun DrawScope.drawDragGuides(measurer: TextMeasurer, filter: Filter, cen
     val text = buildString {
         append("${formatFrequency(filter.frequency)} Hz")
         if (filter.kind.hasGain) append("  ${formatDb(filter.gainDb)} dB")
-        append("  Q ${String.format("%.2f", filter.q)}")
+        append("  Q ${String.format(Locale.ROOT, "%.2f", filter.q)}")
     }
     val label = measurer.measure(text, Type.label.copy(color = Palette.text, fontSize = 11.sp))
     val padX = 8.dp.toPx()
@@ -351,9 +352,9 @@ private fun DrawScope.drawSelectedHandle(measurer: TextMeasurer, index: Int, cen
 fun pinchedQ(q: Double, factor: Double): Double = (q * factor).coerceIn(0.1, 20.0)
 
 fun formatFrequency(hz: Double): String =
-    if (hz >= 1000) String.format("%.2fk", hz / 1000).replace(Regex("\\.?0+k$"), "k") else String.format("%.0f", hz)
+    if (hz >= 1000) String.format(Locale.ROOT, "%.2fk", hz / 1000).replace(Regex("\\.?0+k$"), "k") else String.format(Locale.ROOT, "%.0f", hz)
 
-fun formatDb(db: Double): String = String.format("%+.1f", db)
+fun formatDb(db: Double): String = String.format(Locale.ROOT, "%+.1f", db)
 
 fun logPosition(value: Double, min: Double, max: Double): Double = ln(value / min) / ln(max / min)
 
