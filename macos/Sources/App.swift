@@ -119,7 +119,7 @@ struct MassiveEQApp: App {
         MenuBarExtra(isInserted: $showMenuBarControls) {
             QuickControls(model: delegate.model, editorActivation: delegate.editorActivation)
         } label: {
-            Image(systemName: "waveform.path")
+            Image(nsImage: menuBarMonogram)
                 .accessibilityLabel("MassiveEQ")
         }
     }
@@ -217,3 +217,33 @@ private struct QuickControls: View {
             .keyboardShortcut("q")
     }
 }
+
+/// The pixel "M" from the wordmark, as a template image so the menu bar
+/// tints it for light, dark and highlighted states.
+private let menuBarMonogram: NSImage = {
+    // crates/massiveeq/assets/monogram.svg, a 444×815 outline.
+    let outline: [(CGFloat, CGFloat)] = [
+        (0, 0), (74, 0), (74, 123), (135, 123), (135, 309), (197, 309), (197, 556),
+        (248, 556), (248, 309), (310, 309), (310, 123), (372, 123), (372, 0), (444, 0),
+        (444, 815), (372, 815), (372, 319), (321, 319), (321, 567), (259, 567),
+        (259, 752), (186, 752), (186, 567), (125, 567), (125, 319), (74, 319),
+        (74, 815), (0, 815),
+    ]
+    let height: CGFloat = 15
+    let scale = height / 815
+    let image = NSImage(size: NSSize(width: (444 * scale).rounded(.up), height: height),
+                        flipped: true) { _ in
+        let path = NSBezierPath()
+        for (index, point) in outline.enumerated() {
+            let scaled = NSPoint(x: point.0 * scale, y: point.1 * scale)
+            if index == 0 { path.move(to: scaled) } else { path.line(to: scaled) }
+        }
+        path.close()
+        NSColor.black.setFill()
+        path.fill()
+        return true
+    }
+    image.isTemplate = true
+    image.accessibilityDescription = "MassiveEQ"
+    return image
+}()
