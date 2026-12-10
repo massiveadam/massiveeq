@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.massiveadam.massiveeq"
         minSdk = 33
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 8
+        versionName = "0.1.7"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 

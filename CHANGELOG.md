@@ -1,20 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-10
 
-- Improve profile import and export validation, sync connections, and audio processing reliability.
+A security and reliability release. Thanks to everyone who reviewed the code
+and reported issues.
 
 ### Changed
 
-- **Android:** decode impulse response files in the app process, exclude app data from backups and device transfers, and explain the optional `DUMP` permission in Settings and the Android guide.
+- Profile import and export, impulse responses and the background service
+  check their input more carefully and run with tighter limits.
+- Sync enforces storage limits more reliably and handles sign-in and sessions
+  more safely.
+- **macOS:** sync sign-in is stored in the Keychain. The update check finds
+  both desktop and macOS-only releases and offers the newest.
+- **Android:** impulse responses are decoded inside the app, app data is left
+  out of backups and device transfers, and Settings explains the optional
+  `DUMP` permission.
 
 ### Fixed
 
-- Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
-
-- **macOS:** store sync sign-in credentials in Keychain and improve app update reliability.
-
-- Improve sync storage limits and session management.
+- Custom GTK themes draw the window buttons again; macOS-style themes left an
+  empty gap before the logo. Reported by sedna.wav.
 
 ## 1.1.0 — 2026-12-10
 
