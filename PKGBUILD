@@ -25,9 +25,12 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd "$pkgname"
-  # Only desktop tags (v1.0.0); the android-v* and macos-v* tags version other apps.
-  git describe --long --tags --abbrev=7 --match 'v[0-9]*' |
-    sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  # Base on the latest desktop tag (v1.0.0); android-v* and macos-v* tags
+  # version other apps. Count every commit so pkgver never goes backwards.
+  local _tag
+  _tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+  printf '%s.r%s.g%s' "${_tag#v}" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)" |
+    sed 's/-/./g'
 }
 
 prepare() {
