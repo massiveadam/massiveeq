@@ -23,12 +23,12 @@ edges, and please [report what you find](https://github.com/massiveadam/massivee
 ### Where I need help
 
 I know real-time audio and DSP, but I'm still learning how audio works inside
-Linux and Android, along with packaging and security. AI tools make it
-easy to build something that looks finished before I fully understand it, so
-I test every change on my own devices, measure the EQ where I can, and keep learning
-how each part works. I'd still love more experienced eyes on it. If you know
-these areas, reviewing the code or the packaging, or pointing out something
-done the wrong way, all help a lot.
+Linux and Android. AI tools make it easy to build something that looks
+finished before I fully understand it, so I test every change on my own
+devices, measure the EQ where I can, and keep learning how each part works.
+I'd still love more experienced eyes on it. If you know PipeWire or Android
+audio, reviewing the code or pointing out something done the wrong way helps
+a lot.
 [Open an issue](https://github.com/massiveadam/massiveeq/issues) or see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
