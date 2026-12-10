@@ -20,6 +20,18 @@ through tests and CI, and the EQ filters are checked against reference math,
 but it hasn't had the review a team-maintained project would. Expect rough
 edges, and please [report what you find](https://github.com/massiveadam/massiveeq/issues).
 
+### Where I need help
+
+Audio and tinkering are my hobbies, but how audio works inside Linux and
+Android is still new to me. AI tools make it easy to build something that looks
+finished before I fully understand it, so I test every change on my own
+devices, measure the EQ where I can, and keep learning how each part works.
+I'd still love more experienced eyes on it. If you know PipeWire or Android
+audio, reviewing the code or pointing out something done the wrong way helps
+a lot.
+[Open an issue](https://github.com/massiveadam/massiveeq/issues) or see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 Free and open source (MIT). No account needed, no ads.
 
 [Website](https://massiveeq.org/) ·
@@ -108,11 +120,6 @@ to C libraries (PipeWire, libsndfile, libsamplerate), the Android and Mac app
 bridges, and handing new filters to the real-time audio thread.
 
 To report a security problem privately, see [SECURITY.md](SECURITY.md).
-
-I'm learning as I go. If you spot something done the wrong way, in the code,
-the packaging or the process, please
-[open an issue](https://github.com/massiveadam/massiveeq/issues). That's the
-most useful feedback I can get.
 
 ## Thanks
 

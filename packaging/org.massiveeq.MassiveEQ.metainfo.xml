@@ -17,6 +17,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.0" date="2026-12-10" type="stable">
+      <description>
+        <p>Security and reliability fixes across sync, profile import and export, impulse responses and the background service, and custom GTK themes can style the window buttons again.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-10" type="stable">
       <description>
         <p>A plugin-style band strip, dot-cap knobs, an editor that fits small screens and tiled windows, target bass and treble controls, and fixes for USB DACs listed twice and Bluetooth call mode.</p>

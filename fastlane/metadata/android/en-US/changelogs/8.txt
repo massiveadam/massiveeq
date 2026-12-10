@@ -1,0 +1,1 @@
+Security and reliability fixes: impulse responses are decoded inside the app, app data is left out of backups, and Settings explains the optional DUMP permission.
