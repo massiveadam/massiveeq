@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: MassiveEQ version
-      placeholder: "e.g. 1.0.0.r266 (Linux), 0.1.5 (Android), 1.0.4 (Mac)"
+      placeholder: "e.g. 1.0.0.r266 (Linux), 0.1.6 (Android), 1.0.5 (Mac)"
     validations:
       required: true
   - type: input
