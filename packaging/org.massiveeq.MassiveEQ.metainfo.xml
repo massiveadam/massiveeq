@@ -9,7 +9,6 @@
   <url type="homepage">https://github.com/massiveadam/massiveeq</url>
   <description>
     <p>MassiveEQ is a system-wide equalizer for PipeWire. It applies parametric, graphic, per-ear, and convolution equalization to each playback device, and optional EQ, noise reduction, gate, and compression to a microphone.</p>
-    <p>MassiveEQ is an independent project and is not affiliated with Headphones.com or GraphWorks.</p>
   </description>
   <launchable type="desktop-id">org.massiveeq.MassiveEQ.desktop</launchable>
   <provides>

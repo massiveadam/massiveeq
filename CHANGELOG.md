@@ -70,10 +70,6 @@ First stable release. Profiles, assignments, and microphone settings stored by
 and Omarchy, PipeWire 1.6.8, and WirePlumber 0.5.15; see the README's
 Supported systems for details.
 
-MassiveEQ is an independent project and is not affiliated with Headphones.com,
-GraphWorks, or GraphWorks EQ. The README's "MassiveEQ and other projects"
-section explains what it does and does not use.
-
 ### Added
 
 - Input workspace for microphones, independent of playback: its own

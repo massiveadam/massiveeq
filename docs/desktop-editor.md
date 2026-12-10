@@ -162,10 +162,7 @@ differ).
 
 A range is drawn as a faint band with dotted edges. It is a reference, not a
 pass/fail test: listeners prefer quite different responses, and tuning
-outside a range is a perfectly good choice. Treating targets as ranges was
-informed by
-[Headphones.com's published re-analysis of listener preference research](https://headphones.com/blogs/features/what-headphone-sound-profiles-do-people-like);
-see [MassiveEQ and other projects](credits.md).
+outside a range is a perfectly good choice.
 
 **BASS** and **TREBLE** under TARGET tilt the target to taste with the two
 shelves listeners adjusted in Harman's published preference studies
