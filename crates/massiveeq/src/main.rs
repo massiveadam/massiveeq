@@ -5155,14 +5155,20 @@ fn build_band_editor(
     overlay: &gtk::Overlay,
     add: &gtk::Button,
 ) {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    root.add_css_class("band-panel");
-    root.set_halign(gtk::Align::Start);
-    root.set_valign(gtk::Align::Start);
-    let top = adw::WrapBox::builder()
-        .child_spacing(8)
+    // One strip: filter type, the three knobs, then ear, power and delete.
+    // It wraps onto a second line when the graph is too narrow.
+    let strip = adw::WrapBox::builder()
+        .child_spacing(14)
         .line_spacing(8)
         .build();
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.append(&strip);
+    root.add_css_class("band-panel");
+    root.add_css_class("band-strip");
+    root.set_halign(gtk::Align::Start);
+    root.set_valign(gtk::Align::Start);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.set_valign(gtk::Align::Center);
     let kind = Segmented::new(&BAND_KIND_LABELS, 1);
     kind.root.add_css_class("kind-picker");
     for ((button, name), filter_kind) in kind.buttons.iter().zip(BAND_KIND_NAMES).zip(BAND_KINDS) {
@@ -5172,7 +5178,8 @@ fn build_band_editor(
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
-    top.append(&kind.root);
+    kind.root.set_valign(gtk::Align::Center);
+    strip.append(&kind.root);
     let channels = Segmented::new(&["L", "L+R", "R"], 1);
     channels.root.add_css_class("ear-picker");
     for (button, name) in channels
@@ -5196,27 +5203,25 @@ fn build_band_editor(
     remove.set_tooltip_text(Some("Delete band"));
     remove.update_property(&[gtk::accessible::Property::Label("Delete selected band")]);
     top.append(&remove);
-    root.append(&top);
 
-    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    knobs.set_halign(gtk::Align::Center);
-    let frequency = knob::LabeledKnob::new(
+    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    knobs.set_valign(gtk::Align::Center);
+    let frequency = knob::LabeledKnob::inline(
         knob::Knob::new(20.0, 20_000.0, 1_000.0, knob::Taper::Log, false),
         "Freq",
         format_band_frequency,
     );
-    let gain = knob::LabeledKnob::new(
+    let gain = knob::LabeledKnob::inline(
         knob::Knob::new(-24.0, 24.0, 0.0, knob::Taper::Linear, true),
         "Gain",
         |value| format!("{} dB", signed_db(value, 1)),
     );
-    let q = knob::LabeledKnob::new(
+    let q = knob::LabeledKnob::inline(
         knob::Knob::new(0.1, 20.0, 1.0, knob::Taper::Log, false),
         "Q",
         |value| format!("{value:.2}"),
     );
     for (control, label) in [(&frequency, "Frequency"), (&gain, "Gain"), (&q, "Q")] {
-        control.knob.set_size_request(48, 48);
         control
             .knob
             .update_property(&[gtk::accessible::Property::Label(&format!(
@@ -5224,7 +5229,8 @@ fn build_band_editor(
             ))]);
         knobs.append(&control.root);
     }
-    root.append(&knobs);
+    strip.append(&knobs);
+    strip.append(&top);
     root.set_visible(false);
     overlay.add_overlay(&root);
     // Clicks on the panel leave keyboard focus on the graph, so the arrow
@@ -7464,6 +7470,26 @@ fn install_css() {
         knob {
             min-width: 42px;
             min-height: 42px;
+        }
+
+        .band-strip {
+            padding: 8px 10px;
+        }
+
+        .labeled-knob.inline knob {
+            min-width: 34px;
+            min-height: 34px;
+        }
+
+        .labeled-knob.inline .knob-value {
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 12px;
+            font-weight: 500;
+            letter-spacing: 0;
+        }
+
+        .labeled-knob.inline .knob-caption {
+            font-size: 9px;
         }
 
         .knob-value {

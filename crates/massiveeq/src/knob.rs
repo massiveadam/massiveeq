@@ -36,6 +36,8 @@ mod imp {
         pub drag_watchers: RefCell<Vec<DragWatcher>>,
         /// The knob's signal colour; the accent when unset.
         pub color: Cell<Option<crate::theme::Rgb>>,
+        /// Draw a plain cap with a coloured dot instead of the gauge arc.
+        pub dot: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -382,6 +384,10 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
         })
     };
     cr.set_line_cap(cairo::LineCap::Round);
+    if imp.dot.get() {
+        draw_dot(cr, knob, (cx, cy), size / 2.0 - 1.5, color, disabled);
+        return;
+    }
     // Track
     cr.set_line_width(2.0);
     theme::source(cr, theme::palette().rule, 1.0);
@@ -440,6 +446,45 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     let _ = cr.stroke();
 }
 
+/// A plain cap with a coloured dot for the value, like a hardware encoder.
+fn draw_dot(
+    cr: &cairo::Context,
+    knob: &Knob,
+    (cx, cy): (f64, f64),
+    radius: f64,
+    color: crate::theme::Rgb,
+    disabled: bool,
+) {
+    use crate::theme;
+    let angle = START + knob.fraction() * SWEEP;
+    let edge = if knob.is_dragging() {
+        0.75
+    } else if knob.has_focus() {
+        0.6
+    } else if !disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+        0.4
+    } else {
+        0.2
+    };
+    cr.arc(cx, cy, radius, 0.0, 2.0 * PI);
+    theme::source(cr, theme::palette().ink, 0.06);
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.0);
+    theme::source(cr, theme::palette().ink, edge);
+    let _ = cr.stroke();
+    let reach = (radius - 6.0).max(2.0);
+    cr.new_sub_path();
+    cr.arc(
+        cx + reach * angle.cos(),
+        cy + reach * angle.sin(),
+        3.0,
+        0.0,
+        2.0 * PI,
+    );
+    theme::source(cr, color, if disabled { 0.5 } else { 1.0 });
+    let _ = cr.fill();
+}
+
 /// A knob with its value and caption below it. Double-click its value to
 /// enter an exact number; Enter applies it and Escape or focus loss cancels.
 pub struct LabeledKnob {
@@ -451,8 +496,32 @@ pub struct LabeledKnob {
 
 impl LabeledKnob {
     pub fn new(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        Self::build(knob, caption, format, false)
+    }
+
+    /// A small dot knob with its caption and value beside it, for a strip.
+    pub fn inline(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
+        knob.imp().dot.set(true);
+        knob.set_size_request(34, 34);
+        knob.set_valign(gtk::Align::Center);
+        Self::build(knob, caption, format, true)
+    }
+
+    fn build(
+        knob: Knob,
+        caption: &str,
+        format: impl Fn(f64) -> String + 'static,
+        inline: bool,
+    ) -> Self {
+        let root = if inline {
+            gtk::Box::new(gtk::Orientation::Horizontal, 7)
+        } else {
+            gtk::Box::new(gtk::Orientation::Vertical, 2)
+        };
         root.add_css_class("labeled-knob");
+        if inline {
+            root.add_css_class("inline");
+        }
         knob.set_halign(gtk::Align::Center);
         knob.update_property(&[gtk::accessible::Property::Label(caption)]);
         // Each parameter keeps one colour everywhere it appears.
@@ -600,9 +669,22 @@ impl LabeledKnob {
                 }
             }
         });
-        root.append(&knob);
-        root.append(&readout);
-        root.append(&label);
+        if inline {
+            label.set_xalign(0.0);
+            value.set_xalign(0.0);
+            gtk::prelude::EditableExt::set_alignment(&entry, 0.0);
+            value.set_width_chars(7);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            column.set_valign(gtk::Align::Center);
+            column.append(&label);
+            column.append(&readout);
+            root.append(&knob);
+            root.append(&column);
+        } else {
+            root.append(&knob);
+            root.append(&readout);
+            root.append(&label);
+        }
         knob.connect_value_changed({
             let readout = readout.downgrade();
             let value = value.clone();
