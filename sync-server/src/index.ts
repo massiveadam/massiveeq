@@ -33,6 +33,7 @@ const LIMITS = {
   codesPerEmailPerHour: 5,
   codesPerIpPerHour: 30,
   codeTries: 5,
+  verifiesPerIpPerHour: 60,
   codeTtlMs: 10 * 60 * 1000,
   changesPage: 200,
   /** A changes page stops growing past this many bytes of profile data. */
@@ -173,16 +174,26 @@ async function authVerify(request: Request, env: Env): Promise<Response> {
   const code = String(body.code ?? "").trim();
   const device = cleanText(body.device, LIMITS.deviceChars) || "Unknown device";
 
-  const row = await env.DB.prepare("SELECT code_hash, expires_at, attempts FROM codes WHERE email = ?")
-    .bind(email)
-    .first<{ code_hash: string; expires_at: number; attempts: number }>();
-  if (!row || row.expires_at < Date.now() || row.attempts >= LIMITS.codeTries) {
-    throw new HttpError(401, "the code has expired; ask for a new one");
-  }
-  if (!/^\d{6}$/.test(code) || (await sha256Hex(`${email}:${code}`)) !== row.code_hash) {
-    await env.DB.prepare("UPDATE codes SET attempts = attempts + 1 WHERE email = ?").bind(email).run();
+  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+  await rateLimit(env, `verify:${await sha256Hex(ip)}`, LIMITS.verifiesPerIpPerHour, HOUR, "too many attempts; try again in an hour");
+
+  // Count the attempt before comparing, in one statement, so parallel
+  // requests can't get more than codeTries guesses.
+  const row = await env.DB.prepare(
+    "UPDATE codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires_at >= ? RETURNING code_hash",
+  )
+    .bind(email, LIMITS.codeTries, Date.now())
+    .first<{ code_hash: string }>();
+  if (!row) throw new HttpError(401, "the code has expired; ask for a new one");
+  const hash = await sha256Hex(`${email}:${code}`);
+  if (!/^\d{6}$/.test(code) || hash !== row.code_hash) {
     throw new HttpError(401, "that code is not right");
   }
+  // A code signs in once.
+  const claimed = await env.DB.prepare("DELETE FROM codes WHERE email = ? AND code_hash = ? RETURNING email")
+    .bind(email, hash)
+    .first<{ email: string }>();
+  if (!claimed) throw new HttpError(401, "the code has expired; ask for a new one");
 
   const now = Date.now();
   await env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING")
@@ -192,12 +203,11 @@ async function authVerify(request: Request, env: Env): Promise<Response> {
   if (!user) throw new HttpError(500, "account could not be created");
 
   const token = randomToken();
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM codes WHERE email = ?").bind(email),
-    env.DB.prepare(
-      "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) VALUES (?, ?, ?, ?, ?)",
-    ).bind(await sha256Hex(token), user.id, device, now, now),
-  ]);
+  await env.DB.prepare(
+    "INSERT INTO sessions (token_hash, user_id, device, created_at, last_seen) VALUES (?, ?, ?, ?, ?)",
+  )
+    .bind(await sha256Hex(token), user.id, device, now, now)
+    .run();
   return json({ token, email });
 }
 
@@ -395,13 +405,15 @@ async function putProfile(request: Request, env: Env, session: Session, id: stri
     env.DB.prepare(
       `INSERT INTO profiles (user_id, id, revision, deleted, name, trim_db, text, files, updated_at, device)
        SELECT ?1, ?2, seq, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM users WHERE id = ?1 AND ?10 = 0
+         AND (?3 = 1 OR (SELECT COUNT(*) FROM profiles WHERE user_id = ?1 AND deleted = 0) < ?11)
        ON CONFLICT(user_id, id) DO NOTHING`,
-    ).bind(session.userId, id, deleted ? 1 : 0, name, trim, deleted ? "" : text, JSON.stringify(files), now, session.device, base),
+    ).bind(session.userId, id, deleted ? 1 : 0, name, trim, deleted ? "" : text, JSON.stringify(files), now, session.device, base, LIMITS.profiles),
     env.DB.prepare(
       `UPDATE profiles SET revision = (SELECT seq FROM users WHERE id = ?1), deleted = ?3, name = ?4,
          trim_db = ?5, text = ?6, files = ?7, updated_at = ?8, device = ?9
-       WHERE user_id = ?1 AND id = ?2 AND revision = ?10 AND ?10 > 0`,
-    ).bind(session.userId, id, deleted ? 1 : 0, name, trim, deleted ? "" : text, JSON.stringify(files), now, session.device, base),
+       WHERE user_id = ?1 AND id = ?2 AND revision = ?10 AND ?10 > 0
+         AND (?3 = 1 OR deleted = 0 OR (SELECT COUNT(*) FROM profiles WHERE user_id = ?1 AND deleted = 0) < ?11)`,
+    ).bind(session.userId, id, deleted ? 1 : 0, name, trim, deleted ? "" : text, JSON.stringify(files), now, session.device, base, LIMITS.profiles),
   ]);
   const written = (results[1].meta.changes ?? 0) + (results[2].meta.changes ?? 0);
   const current = await env.DB.prepare(
@@ -410,6 +422,9 @@ async function putProfile(request: Request, env: Env, session: Session, id: stri
     .bind(session.userId, id)
     .first<ProfileRow>();
   if (written === 0) {
+    // Not a conflict: the write would have gone over the profile limit.
+    const sameBase = current ? current.revision === base : base === 0;
+    if (!deleted && sameBase) throw new HttpError(413, `an account holds at most ${LIMITS.profiles} profiles`);
     throw new HttpError(409, "changed elsewhere", { error: "changed elsewhere", current: current ? profileJson(current) : null });
   }
   return json(profileJson(current!));
