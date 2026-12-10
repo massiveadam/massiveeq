@@ -6,7 +6,12 @@ A system-wide EQ for Linux, macOS and Android, with an editor that's nice to use
 
 MassiveEQ is a passion project first. I'm a designer, not an audio engineer. I
 wanted one EQ that ran on all my computers and my phone, with an editor I
-actually enjoyed using, so I built my own. I use it every day across my own
+actually enjoyed using, so I built my own.
+
+The main thing I wanted was to EQ live against my own measurements. I measure
+my in-ears with a DIY rig and tune them toward my own DIY target, hearing each
+change as I make it, and I couldn't find an app that let me do that
+system-wide on every device I use. I use MassiveEQ every day across my own
 devices, and I'm sharing it in case it's useful to you too.
 
 It's built with AI coding tools alongside me. I design it, decide what it does
