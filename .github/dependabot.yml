@@ -7,6 +7,13 @@ updates:
     groups:
       rust:
         update-types: [minor, patch]
+    ignore:
+      # 0.11.5 doesn't build against the GTK in current distros.
+      - dependency-name: "gtk4*"
+        versions: ["0.11.5"]
+      # 0.22 rewrote the API; the Android bridge needs porting first.
+      - dependency-name: jni
+        versions: [">= 0.22"]
   - package-ecosystem: npm
     directory: /sync-server
     schedule: { interval: weekly }

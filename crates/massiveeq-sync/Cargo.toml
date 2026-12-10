@@ -11,7 +11,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 # HTTPS with rustls on the ring provider and Mozilla's roots: the same on
 # every Linux distribution and Android, with no C toolchain beyond ring's.
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
