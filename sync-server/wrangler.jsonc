@@ -37,7 +37,7 @@
     // "open": anyone can sign up, within the limits below. "invite": only
     // invited addresses (the invites table) and existing accounts.
     "SIGNUPS": "open",
-    // Sign-in emails per day for the whole service (Resend free: 100/day).
+    // Code emails per day for new accounts. Existing accounts have a separate budget.
     "DAILY_CODE_LIMIT": "80",
     // New addresses that can start signing up per day.
     "NEW_ACCOUNTS_PER_DAY": "40",

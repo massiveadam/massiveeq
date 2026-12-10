@@ -14,6 +14,8 @@
 
 - **macOS:** store sync sign-in credentials in Keychain and improve app update reliability.
 
+- Improve sync storage limits and session management.
+
 ## 1.1.0 — 2026-12-10
 
 ### Added
