@@ -22,13 +22,13 @@ edges, and please [report what you find](https://github.com/massiveadam/massivee
 
 ### Where I need help
 
-There's a lot here I don't have a background in: real-time audio and DSP,
-Linux and Android audio internals, packaging, and security. AI tools make it
+I know real-time audio and DSP, but I'm still learning how audio works inside
+Linux and Android, along with packaging and security. AI tools make it
 easy to build something that looks finished before I fully understand it, so
 I test every change on my own devices, measure the EQ where I can, and keep learning
 how each part works. I'd still love more experienced eyes on it. If you know
-any of these areas, reviewing the code, checking the filter math or the
-packaging, or pointing out something done the wrong way all help a lot.
+these areas, reviewing the code or the packaging, or pointing out something
+done the wrong way, all help a lot.
 [Open an issue](https://github.com/massiveadam/massiveeq/issues) or see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
