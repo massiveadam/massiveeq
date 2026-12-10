@@ -65,3 +65,16 @@ jobs:
           dbus-run-session -- xvfb-run -a env GSK_RENDERER=cairo GDK_DEBUG=no-portals GIO_USE_VFS=local
           timeout 30s cargo test -p massiveeq --release --locked
           switching_input_profile_preserves -- --ignored
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      # Fails on known vulnerabilities in Cargo.lock. "Unmaintained" notices
+      # are printed as warnings.
+      - name: Check Rust dependencies against the RustSec database
+        run: cargo audit

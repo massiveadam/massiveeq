@@ -1,0 +1,47 @@
+name: Bug report
+description: Something doesn't work or sounds wrong
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Linux, Android, macOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MassiveEQ version
+      placeholder: "e.g. 1.0.0.r266 (Linux), 0.1.5 (Android), 1.0.4 (Mac)"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Linux distro and desktop, Android phone model, or macOS version.
+      placeholder: "e.g. Arch, KDE Plasma 6.5 / Pixel 8, Android 16 / macOS 15.2"
+    validations:
+      required: true
+  - type: input
+    id: output
+    attributes:
+      label: Output device
+      placeholder: "e.g. USB DAC, Bluetooth headphones, built-in speakers"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "Linux: journalctl --user -u massiveeq.service -b"
+      render: text
