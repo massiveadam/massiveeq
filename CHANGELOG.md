@@ -12,6 +12,8 @@
 
 - Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
 
+- **macOS:** store sync sign-in credentials in Keychain and improve app update reliability.
+
 ## 1.1.0 — 2026-12-10
 
 ### Added

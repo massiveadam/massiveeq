@@ -10,7 +10,9 @@ typedef struct MEQAudio MEQAudio;
 typedef struct MEQRenderer MEQRenderer;
 
 char *meq_library(const char *path, const char *request);
-char *meq_sync(const char *path, const char *request);
+typedef bool (*MEQStoreSyncToken)(void *context, const char *token);
+char *meq_sync(const char *path, const char *request, const char *token,
+               void *context, MEQStoreSyncToken store_token);
 bool meq_is_volume_jump(double previous, double next);
 void meq_string_free(char *value);
 char *meq_engine_create(
