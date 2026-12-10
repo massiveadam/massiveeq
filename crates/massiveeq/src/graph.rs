@@ -79,7 +79,7 @@ pub fn response_graph(
     overlay: Rc<RefCell<Overlay>>,
 ) -> DrawingArea {
     let area = DrawingArea::builder()
-        .height_request(300)
+        .height_request(160)
         .hexpand(true)
         .build();
     area.set_draw_func(move |widget, context, width, height| {

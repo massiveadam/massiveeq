@@ -362,16 +362,12 @@ pub fn from_fraction(fraction: f64, lower: f64, upper: f64, taper: Taper) -> f64
 const START: f64 = 0.75 * PI;
 const SWEEP: f64 = 1.5 * PI;
 
-/// An encoder on a display: a fine track, the value as a coloured arc with a
-/// dot at its end, and a thin pointer.
+/// A plain cap with a coloured dot for the value, like a hardware encoder.
 fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     use crate::theme;
     theme::use_palette_for(knob);
     let imp = knob.imp();
     let size = width.min(height);
-    let (cx, cy) = (width / 2.0, height / 2.0);
-    let radius = size / 2.0 - 3.0;
-    let fraction = knob.fraction();
     let disabled = !knob.is_sensitive();
     let color = if disabled {
         theme::palette().dim
@@ -381,63 +377,52 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
             (accent.0, accent.1, accent.2)
         })
     };
-    cr.set_line_cap(cairo::LineCap::Round);
-    // Track
-    cr.set_line_width(2.0);
-    theme::source(cr, theme::palette().rule, 1.0);
-    cr.arc(cx, cy, radius, START, START + SWEEP);
-    let _ = cr.stroke();
-    // Value arc, from the minimum or from the centre.
-    let origin = if imp.bipolar.get() { 0.5 } else { 0.0 };
-    let angle = START + fraction * SWEEP;
-    if (fraction - origin).abs() > 0.002 {
-        let (from, to) = if fraction > origin {
-            (origin, fraction)
-        } else {
-            (fraction, origin)
-        };
-        cr.set_line_width(2.5);
-        theme::source(cr, color, 1.0);
-        cr.arc(cx, cy, radius, START + from * SWEEP, START + to * SWEEP);
-        let _ = cr.stroke();
-    }
-    cr.new_sub_path();
-    theme::source(cr, color, 1.0);
-    cr.arc(
-        cx + radius * angle.cos(),
-        cy + radius * angle.sin(),
-        3.0,
-        0.0,
-        2.0 * PI,
+    draw_cap(
+        cr,
+        knob,
+        (width / 2.0, height / 2.0),
+        size / 2.0 - 1.5,
+        color,
+        disabled,
     );
-    let _ = cr.fill();
-    // Body and pointer
-    cr.new_sub_path();
-    cr.set_line_width(1.0);
-    // Rest, hover, keyboard focus and drag each read differently.
-    let body = if knob.is_dragging() {
+}
+
+fn draw_cap(
+    cr: &cairo::Context,
+    knob: &Knob,
+    (cx, cy): (f64, f64),
+    radius: f64,
+    color: crate::theme::Rgb,
+    disabled: bool,
+) {
+    use crate::theme;
+    let angle = START + knob.fraction() * SWEEP;
+    let edge = if knob.is_dragging() {
         0.75
     } else if knob.has_focus() {
         0.6
     } else if !disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT) {
         0.4
     } else {
-        0.22
+        0.2
     };
-    theme::source(cr, theme::palette().ink, body);
-    cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
+    cr.arc(cx, cy, radius, 0.0, 2.0 * PI);
+    theme::source(cr, theme::palette().ink, 0.06);
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.0);
+    theme::source(cr, theme::palette().ink, edge);
     let _ = cr.stroke();
-    cr.set_line_width(1.6);
-    theme::source(cr, theme::palette().ink, if disabled { 0.4 } else { 0.95 });
-    cr.move_to(
-        cx + (radius - 15.0).max(2.0) * angle.cos(),
-        cy + (radius - 15.0).max(2.0) * angle.sin(),
+    let reach = (radius - 6.0).max(2.0);
+    cr.new_sub_path();
+    cr.arc(
+        cx + reach * angle.cos(),
+        cy + reach * angle.sin(),
+        3.0,
+        0.0,
+        2.0 * PI,
     );
-    cr.line_to(
-        cx + (radius - 8.0) * angle.cos(),
-        cy + (radius - 8.0) * angle.sin(),
-    );
-    let _ = cr.stroke();
+    theme::source(cr, color, if disabled { 0.5 } else { 1.0 });
+    let _ = cr.fill();
 }
 
 /// A knob with its value and caption below it. Double-click its value to
@@ -451,8 +436,31 @@ pub struct LabeledKnob {
 
 impl LabeledKnob {
     pub fn new(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        Self::build(knob, caption, format, false)
+    }
+
+    /// A small dot knob with its caption and value beside it, for a strip.
+    pub fn inline(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
+        knob.set_size_request(34, 34);
+        knob.set_valign(gtk::Align::Center);
+        Self::build(knob, caption, format, true)
+    }
+
+    fn build(
+        knob: Knob,
+        caption: &str,
+        format: impl Fn(f64) -> String + 'static,
+        inline: bool,
+    ) -> Self {
+        let root = if inline {
+            gtk::Box::new(gtk::Orientation::Horizontal, 7)
+        } else {
+            gtk::Box::new(gtk::Orientation::Vertical, 2)
+        };
         root.add_css_class("labeled-knob");
+        if inline {
+            root.add_css_class("inline");
+        }
         knob.set_halign(gtk::Align::Center);
         knob.update_property(&[gtk::accessible::Property::Label(caption)]);
         // Each parameter keeps one colour everywhere it appears.
@@ -600,9 +608,27 @@ impl LabeledKnob {
                 }
             }
         });
-        root.append(&knob);
-        root.append(&readout);
-        root.append(&label);
+        if inline {
+            label.set_xalign(0.0);
+            value.set_xalign(0.0);
+            gtk::prelude::EditableExt::set_alignment(&entry, 0.0);
+            // The entry takes exactly the label's width, so typing a value
+            // never widens the strip and pushes its last group onto a new line.
+            value.set_width_chars(8);
+            entry.set_width_chars(3);
+            entry.set_max_width_chars(3);
+            readout.set_hhomogeneous(true);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            column.set_valign(gtk::Align::Center);
+            column.append(&label);
+            column.append(&readout);
+            root.append(&knob);
+            root.append(&column);
+        } else {
+            root.append(&knob);
+            root.append(&readout);
+            root.append(&label);
+        }
         knob.connect_value_changed({
             let readout = readout.downgrade();
             let value = value.clone();

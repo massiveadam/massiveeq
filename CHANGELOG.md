@@ -13,8 +13,19 @@
 - On KDE Plasma the window buttons follow KWin's titlebar layout, also
   when Plasma's GTK settings bridge does not pass it on.
 
+### Changed
+
+- The selected band's panel is one plugin-style strip: filter type, three
+  knobs with their value beside them, then ear, power and delete. It covers
+  less of the curve and wraps on narrow graphs. The mic EQ uses it too.
+- Every knob is now a plain cap with a coloured dot.
+
 ### Fixed
 
+- Small screens and tiles: the editor fits down to about 800×520. The graph
+  shrinks, the output picker moves into the playback dock below 1010 px, and
+  anything that still can't fit scrolls instead of being cut off.
+- Typing an exact knob value no longer widens the band panel.
 - Outputs: a USB DAC or adapter is no longer listed twice after it comes back
   as a different ALSA card number. Cards are recognised by serial or bus
   position, and profiles assigned under the old IDs move across, including

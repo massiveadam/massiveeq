@@ -988,7 +988,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
             ..Default::default()
         })),
     );
-    graph.set_height_request(240);
+    graph.set_height_request(160);
     graph.set_vexpand(true);
     graph.set_focusable(true);
     graph.update_property(&[gtk::accessible::Property::Label("Microphone EQ graph")]);
@@ -1176,14 +1176,18 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     eq_row.append(&advanced);
     managed.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     managed.append(&eq_row);
-    let selected_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    selected_box.add_css_class("band-panel");
-    selected_box.set_halign(gtk::Align::Start);
-    selected_box.set_valign(gtk::Align::Start);
-    let top = adw::WrapBox::builder()
-        .child_spacing(8)
+    let strip = adw::WrapBox::builder()
+        .child_spacing(14)
         .line_spacing(8)
         .build();
+    let selected_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    selected_box.append(&strip);
+    selected_box.add_css_class("band-panel");
+    selected_box.add_css_class("band-strip");
+    selected_box.set_halign(gtk::Align::Start);
+    selected_box.set_valign(gtk::Align::Start);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.set_valign(gtk::Align::Center);
     let kind = crate::Segmented::new(
         &["Peak", "Low shelf", "High shelf", "High pass", "Low pass"],
         0,
@@ -1204,17 +1208,17 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     band_enabled.set_tooltip_text(Some("Band on or off"));
     band_enabled.update_property(&[gtk::accessible::Property::Label("Input band enabled")]);
     band_enabled.set_focus_on_click(false);
-    let frequency = knob::LabeledKnob::new(
+    let frequency = knob::LabeledKnob::inline(
         knob::Knob::new(20.0, 20_000.0, 1000.0, knob::Taper::Log, false),
         "Freq",
         crate::format_band_frequency,
     );
-    let gain = knob::LabeledKnob::new(
+    let gain = knob::LabeledKnob::inline(
         knob::Knob::new(-24.0, 24.0, 0.0, knob::Taper::Linear, true),
         "Gain",
         |v| format!("{} dB", crate::signed_db(v, 1)),
     );
-    let q = knob::LabeledKnob::new(
+    let q = knob::LabeledKnob::inline(
         knob::Knob::new(0.1, 20.0, 1.0, knob::Taper::Log, false),
         "Q",
         |v| format!("{v:.2}"),
@@ -1229,17 +1233,17 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     remove.add_css_class("band-remove");
     remove.set_tooltip_text(Some("Remove input band"));
     remove.set_focus_on_click(false);
-    top.append(&kind.root);
+    kind.root.set_valign(gtk::Align::Center);
     top.append(&band_enabled);
     top.append(&remove);
-    selected_box.append(&top);
-    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    knobs.set_halign(gtk::Align::Center);
+    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    knobs.set_valign(gtk::Align::Center);
     for control in [&frequency, &gain, &q] {
-        control.knob.set_size_request(48, 48);
         knobs.append(&control.root);
     }
-    selected_box.append(&knobs);
+    strip.append(&kind.root);
+    strip.append(&knobs);
+    strip.append(&top);
     selected_box.set_visible(false);
     graph_overlay.add_overlay(&selected_box);
     let voice_box = crate::menu::panel("Voice processing", None);
