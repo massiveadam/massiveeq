@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 final class SyncCredentials {
@@ -10,11 +11,13 @@ final class SyncCredentials {
     }
 
     private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        return [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "org.massiveeq.MassiveEQ.sync",
          kSecAttrAccount as String: account,
          kSecAttrSynchronizable as String: false,
-         kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail]
+         kSecUseAuthenticationContext as String: context]
     }
 
     func load() throws -> String? {
@@ -26,7 +29,7 @@ final class SyncCredentials {
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data,
               let token = String(data: data, encoding: .utf8), !token.contains("\0") else {
-            throw AudioError("Could not read the sync credential from Keychain.")
+            throw AudioError("Could not read the sync credential from Keychain (\(status)).")
         }
         return token
     }
@@ -35,7 +38,7 @@ final class SyncCredentials {
         guard let token else {
             let status = SecItemDelete(query as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw AudioError("Could not remove the sync credential from Keychain.")
+                throw AudioError("Could not remove the sync credential from Keychain (\(status)).")
             }
             return
         }
@@ -47,7 +50,7 @@ final class SyncCredentials {
             status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else {
-            throw AudioError("Could not store the sync credential in Keychain.")
+            throw AudioError("Could not store the sync credential in Keychain (\(status)).")
         }
     }
 

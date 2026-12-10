@@ -72,7 +72,7 @@ xcrun clang -mmacosx-version-min=14.2 -O2 -std=c11 -fblocks -Wall -Wextra -Werro
 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.2 -O \
   -import-objc-header macos/Bridge/MassiveEQ.h \
   -L "$native_lib" "$native_lib/libsndfile.a" "$native_lib/libsamplerate.a" \
-  -framework CoreAudio -framework AudioToolbox -framework Security \
+  -framework CoreAudio -framework AudioToolbox -framework Security -framework LocalAuthentication \
   macos/Sources/*.swift "$work/render.o" "$work/rust/release/libmassiveeq_macos.a" \
   -o "$contents/MacOS/MassiveEQ"
 ln -s MassiveEQ "$contents/MacOS/massiveeqctl"

@@ -114,8 +114,8 @@ final class ControlSocket {
     private let lock: Int32
     private let socket: URL
 
-    init(command: @escaping ([String]) throws -> Data) throws {
-        let directory = try socketDirectory()
+    init(directory: URL? = nil, command: @escaping ([String]) throws -> Data) throws {
+        let directory = try directory ?? socketDirectory()
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
@@ -189,8 +189,8 @@ final class ControlSocket {
         close(lock)
     }
 
-    static func send(_ arguments: [String]) throws -> Data {
-        let socket = try socketDirectory().appending(path: "control.sock")
+    static func send(_ arguments: [String], directory: URL? = nil) throws -> Data {
+        let socket = try (directory ?? socketDirectory()).appending(path: "control.sock")
         let connection = NWConnection(to: .unix(path: socket.path), using: .tcp)
         let command = try JSONEncoder().encode(arguments) + Data([10])
         let completed = DispatchSemaphore(value: 0)

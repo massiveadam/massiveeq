@@ -78,6 +78,10 @@ library. It also passes a sample buffer through the Core Audio callback and
 checks the processed output. It bundles the audio libraries, so the app can run without Homebrew.
 Pull request builds produce ad hoc signed ZIPs for testing.
 
+After building, run `macos/check-platform.sh` from a logged-in Mac session to
+check Keychain operations, token migration, and the control socket with a
+temporary app and data directory. It leaves the installed app and its data alone.
+
 The executable links libsndfile and libsamplerate statically and enables the
 hardened runtime. It needs no library-validation exception. Core Audio process
 taps use `NSAudioCaptureUsageDescription` and System Audio Recording permission;
