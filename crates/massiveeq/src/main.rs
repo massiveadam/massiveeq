@@ -425,7 +425,7 @@ fn build_ui(app: &adw::Application) {
     let global_bypass_label = gtk::Label::new(Some("ENGINE"));
     global_bypass_label.add_css_class("header-data");
     header.pack_end(&account::account_menu(model.client.clone(), &window));
-    update::add_update_button(&header, &window);
+    let update_caption = update::add_update_button(&header, &window);
     toolbar.add_top_bar(&header);
 
     let profile_status = gtk::Label::new(None);
@@ -764,7 +764,7 @@ fn build_ui(app: &adw::Application) {
     text_view.set_wrap_mode(gtk::WrapMode::None);
     text_view.buffer().set_enable_undo(true);
     let text_scroll = gtk::ScrolledWindow::builder()
-        .min_content_height(420)
+        .min_content_height(160)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(&text_view)
@@ -1027,7 +1027,15 @@ fn build_ui(app: &adw::Application) {
             }
         }
     });
-    window.set_content(Some(&workspaces));
+    // A last resort for small screens and tiles: anything the breakpoints
+    // can't fit scrolls instead of being cut off by the compositor.
+    let fit = gtk::ScrolledWindow::builder()
+        .child(&workspaces)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .build();
+    window.set_size_request(360, 320);
+    window.set_content(Some(&fit));
 
     // The status strip gives way first; narrow windows stack the footer.
     let crowded = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -1051,6 +1059,7 @@ fn build_ui(app: &adw::Application) {
     ));
     for breakpoint in [&crowded, &narrow, &compact] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(&update_caption, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&compact_latency_slot, "visible", Some(&true.to_value()));
     }
     for breakpoint in [&narrow, &compact] {
@@ -1065,33 +1074,35 @@ fn build_ui(app: &adw::Application) {
         "visible-child-name",
         Some(&"monogram".to_value()),
     );
-    // The narrowest header has no room for the output picker, so it joins
-    // the playback dock until the window widens again.
-    compact.connect_apply({
-        let device_slot = device_slot.clone();
-        let plot_controls = plot_controls.clone();
-        let device_drop = device_drop.clone();
-        move |_| {
-            if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
-                device_slot.remove(&device_drop);
-                plot_controls.append(&device_drop);
+    // Narrow headers have no room for the output picker, so it joins the
+    // playback dock until the window widens again.
+    for breakpoint in [&narrow, &compact] {
+        breakpoint.connect_apply({
+            let device_slot = device_slot.clone();
+            let plot_controls = plot_controls.clone();
+            let device_drop = device_drop.clone();
+            move |_| {
+                if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
+                    device_slot.remove(&device_drop);
+                    plot_controls.append(&device_drop);
+                }
             }
-        }
-    });
-    compact.connect_unapply({
-        let device_slot = device_slot.clone();
-        let plot_controls = plot_controls.clone();
-        let device_drop = device_drop.clone();
-        move |_| {
-            if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                plot_controls.remove(&device_drop);
-                device_slot.append(&device_drop);
+        });
+        breakpoint.connect_unapply({
+            let device_slot = device_slot.clone();
+            let plot_controls = plot_controls.clone();
+            let device_drop = device_drop.clone();
+            move |_| {
+                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&device_drop);
+                    device_slot.append(&device_drop);
+                }
             }
-        }
-    });
-    // With the picker in the dock, the header keeps just the action, which
-    // leaves room for Save.
-    compact.add_setter(&device_slot, "visible", Some(&false.to_value()));
+        });
+        // With the picker in the dock, the header keeps just the action, which
+        // leaves room for Save.
+        breakpoint.add_setter(&device_slot, "visible", Some(&false.to_value()));
+    }
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
     window.add_breakpoint(compact);

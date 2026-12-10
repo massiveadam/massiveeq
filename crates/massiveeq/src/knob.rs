@@ -36,8 +36,6 @@ mod imp {
         pub drag_watchers: RefCell<Vec<DragWatcher>>,
         /// The knob's signal colour; the accent when unset.
         pub color: Cell<Option<crate::theme::Rgb>>,
-        /// Draw a plain cap with a coloured dot instead of the gauge arc.
-        pub dot: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -364,16 +362,12 @@ pub fn from_fraction(fraction: f64, lower: f64, upper: f64, taper: Taper) -> f64
 const START: f64 = 0.75 * PI;
 const SWEEP: f64 = 1.5 * PI;
 
-/// An encoder on a display: a fine track, the value as a coloured arc with a
-/// dot at its end, and a thin pointer.
+/// A plain cap with a coloured dot for the value, like a hardware encoder.
 fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     use crate::theme;
     theme::use_palette_for(knob);
     let imp = knob.imp();
     let size = width.min(height);
-    let (cx, cy) = (width / 2.0, height / 2.0);
-    let radius = size / 2.0 - 3.0;
-    let fraction = knob.fraction();
     let disabled = !knob.is_sensitive();
     let color = if disabled {
         theme::palette().dim
@@ -383,71 +377,17 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
             (accent.0, accent.1, accent.2)
         })
     };
-    cr.set_line_cap(cairo::LineCap::Round);
-    if imp.dot.get() {
-        draw_dot(cr, knob, (cx, cy), size / 2.0 - 1.5, color, disabled);
-        return;
-    }
-    // Track
-    cr.set_line_width(2.0);
-    theme::source(cr, theme::palette().rule, 1.0);
-    cr.arc(cx, cy, radius, START, START + SWEEP);
-    let _ = cr.stroke();
-    // Value arc, from the minimum or from the centre.
-    let origin = if imp.bipolar.get() { 0.5 } else { 0.0 };
-    let angle = START + fraction * SWEEP;
-    if (fraction - origin).abs() > 0.002 {
-        let (from, to) = if fraction > origin {
-            (origin, fraction)
-        } else {
-            (fraction, origin)
-        };
-        cr.set_line_width(2.5);
-        theme::source(cr, color, 1.0);
-        cr.arc(cx, cy, radius, START + from * SWEEP, START + to * SWEEP);
-        let _ = cr.stroke();
-    }
-    cr.new_sub_path();
-    theme::source(cr, color, 1.0);
-    cr.arc(
-        cx + radius * angle.cos(),
-        cy + radius * angle.sin(),
-        3.0,
-        0.0,
-        2.0 * PI,
+    draw_cap(
+        cr,
+        knob,
+        (width / 2.0, height / 2.0),
+        size / 2.0 - 1.5,
+        color,
+        disabled,
     );
-    let _ = cr.fill();
-    // Body and pointer
-    cr.new_sub_path();
-    cr.set_line_width(1.0);
-    // Rest, hover, keyboard focus and drag each read differently.
-    let body = if knob.is_dragging() {
-        0.75
-    } else if knob.has_focus() {
-        0.6
-    } else if !disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT) {
-        0.4
-    } else {
-        0.22
-    };
-    theme::source(cr, theme::palette().ink, body);
-    cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
-    let _ = cr.stroke();
-    cr.set_line_width(1.6);
-    theme::source(cr, theme::palette().ink, if disabled { 0.4 } else { 0.95 });
-    cr.move_to(
-        cx + (radius - 15.0).max(2.0) * angle.cos(),
-        cy + (radius - 15.0).max(2.0) * angle.sin(),
-    );
-    cr.line_to(
-        cx + (radius - 8.0) * angle.cos(),
-        cy + (radius - 8.0) * angle.sin(),
-    );
-    let _ = cr.stroke();
 }
 
-/// A plain cap with a coloured dot for the value, like a hardware encoder.
-fn draw_dot(
+fn draw_cap(
     cr: &cairo::Context,
     knob: &Knob,
     (cx, cy): (f64, f64),
@@ -501,7 +441,6 @@ impl LabeledKnob {
 
     /// A small dot knob with its caption and value beside it, for a strip.
     pub fn inline(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
-        knob.imp().dot.set(true);
         knob.set_size_request(34, 34);
         knob.set_valign(gtk::Align::Center);
         Self::build(knob, caption, format, true)

@@ -988,7 +988,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
             ..Default::default()
         })),
     );
-    graph.set_height_request(240);
+    graph.set_height_request(160);
     graph.set_vexpand(true);
     graph.set_focusable(true);
     graph.update_property(&[gtk::accessible::Property::Label("Microphone EQ graph")]);

@@ -39,8 +39,9 @@ read -rp 'Press Enter to close. ' _
 "#;
 
 /// The header button: UPDATE when GitHub has a newer revision, RESTART once
-/// a newer version is installed under the running editor.
-pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindow) {
+/// a newer version is installed under the running editor. Returns its
+/// caption, which narrow windows hide to leave just the icon.
+pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindow) -> gtk::Label {
     let button = gtk::Button::new();
     button.add_css_class("update-button");
     button.set_valign(gtk::Align::Center);
@@ -91,6 +92,7 @@ pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindo
     }
     // pacman replacing the editor's binary means an update was installed,
     // by this button, cachy-update, or an AUR helper.
+    let shown = caption.clone();
     glib::timeout_add_seconds_local(10, move || {
         if !massiveeq_core::upgrade::executable_replaced() {
             return glib::ControlFlow::Continue;
@@ -106,6 +108,7 @@ pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindo
         button.set_visible(true);
         glib::ControlFlow::Break
     });
+    shown
 }
 
 fn check_upstream(button: &gtk::Button) {
