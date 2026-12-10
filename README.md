@@ -121,6 +121,7 @@ bugs they found.
 
 ## Documentation
 
+- [Contributing: how the code fits together, building and testing](CONTRIBUTING.md)
 - [Desktop editor and supported profile formats](docs/desktop-editor.md)
 - [Build on Linux, configure desktop integrations, and troubleshoot](docs/linux.md)
 - [Release process for maintainers](docs/releasing.md)

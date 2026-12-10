@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Source through devbox/massiveeq-shot.sh; private synthetic graph and XDG dirs.
+# Source through the $MEQ_DEVBOX/massiveeq-shot.sh harness; private synthetic graph and XDG dirs.
 prepare() {
   pw-loopback --channels 1 --channel-map '[ MONO ]' \
     --capture-props '{ node.name = input-fixture-feed node.autoconnect = false }' \
