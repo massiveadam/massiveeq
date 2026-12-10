@@ -40,12 +40,12 @@ fn seven_filter_profile_matches_the_rbj_reference() {
         let mut output = [0.0f32; BLOCK * 2];
         // Finish the profile crossfade while the input is silent.
         for _ in 0..8 {
-            assert_eq!(unsafe { engine.process(&input, &mut output) }, output.len());
+            assert_eq!(engine.process(&input, &mut output).unwrap(), output.len());
         }
         input[..2].copy_from_slice(&[8192, -8192]);
         let mut response = Vec::with_capacity((rate as usize).next_multiple_of(BLOCK) * 2);
         for _ in 0..(rate as usize).div_ceil(BLOCK) {
-            assert_eq!(unsafe { engine.process(&input, &mut output) }, output.len());
+            assert_eq!(engine.process(&input, &mut output).unwrap(), output.len());
             response.extend(output);
             input[..2].fill(0);
         }

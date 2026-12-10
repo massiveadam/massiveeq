@@ -530,8 +530,29 @@ class Controller(private val context: Context) {
 
     private fun assets(profileDir: String?): Pair<Array<String>, Array<ParcelFileDescriptor>> {
         val files = profileDir?.let { File(it, "assets").listFiles()?.filter(File::isFile) }.orEmpty()
-        return files.map { it.name }.toTypedArray() to
-            files.map { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }.toTypedArray()
+        if (files.isEmpty()) return emptyArray<String>() to emptyArray()
+        val decodedDir = File(context.cacheDir, "decoded-ir").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val names = ArrayList<String>(files.size)
+        val descriptors = ArrayList<ParcelFileDescriptor>(files.size)
+        try {
+            for ((index, file) in files.withIndex()) {
+                val decoded = File(decodedDir, "ir-$index.meir")
+                val error = Native.decodeIr(file.absolutePath, decoded.absolutePath)
+                check(error.isEmpty()) { error }
+                val descriptor = ParcelFileDescriptor.open(decoded, ParcelFileDescriptor.MODE_READ_ONLY)
+                decoded.delete()
+                names.add(file.name)
+                descriptors.add(descriptor)
+            }
+            return names.toTypedArray() to descriptors.toTypedArray()
+        } catch (t: Throwable) {
+            descriptors.forEach { runCatching { it.close() } }
+            decodedDir.deleteRecursively()
+            throw t
+        }
     }
 
     private fun currentOutputGuess(): Output? {
@@ -559,6 +580,6 @@ class Controller(private val context: Context) {
         private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
-        private const val ENGINE_VERSION = 5
+        private const val ENGINE_VERSION = 6
     }
 }
