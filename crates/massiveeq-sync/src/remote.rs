@@ -69,6 +69,7 @@ impl Http {
             .tls_config(tls)
             .timeout_global(Some(Duration::from_secs(60)))
             .timeout_connect(Some(Duration::from_secs(10)))
+            .max_redirects(0)
             .http_status_as_error(false)
             .user_agent(concat!("MassiveEQ/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -80,8 +81,10 @@ impl Http {
         }
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
+    fn url(&self, path: &str) -> Result<String, RemoteError> {
+        crate::validate_server_url(&self.base)
+            .map_err(|message| RemoteError::Server(message.into()))?;
+        Ok(format!("{}{path}", self.base))
     }
 
     fn auth(&self) -> String {
@@ -91,7 +94,7 @@ impl Http {
     pub fn start_sign_in(&self, email: &str) -> Result<(), RemoteError> {
         let response = self
             .agent
-            .post(&self.url("/v1/auth/start"))
+            .post(&self.url("/v1/auth/start")?)
             .send_json(json!({ "email": email }))
             .map_err(network)?;
         check(response).map(|_| ())
@@ -105,7 +108,7 @@ impl Http {
     ) -> Result<SignedIn, RemoteError> {
         let response = self
             .agent
-            .post(&self.url("/v1/auth/verify"))
+            .post(&self.url("/v1/auth/verify")?)
             .send_json(json!({ "email": email, "code": code, "device": device }))
             .map_err(network)?;
         // A 401 here is a wrong or expired code, not an ended session: keep
@@ -116,7 +119,7 @@ impl Http {
     pub fn sign_out(&self) -> Result<(), RemoteError> {
         let response = self
             .agent
-            .post(&self.url("/v1/auth/logout"))
+            .post(&self.url("/v1/auth/logout")?)
             .header("Authorization", &self.auth())
             .send_empty()
             .map_err(network)?;
@@ -126,7 +129,7 @@ impl Http {
     pub fn account(&self) -> Result<Account, RemoteError> {
         let response = self
             .agent
-            .get(&self.url("/v1/account"))
+            .get(&self.url("/v1/account")?)
             .header("Authorization", &self.auth())
             .call()
             .map_err(network)?;
@@ -136,7 +139,7 @@ impl Http {
     pub fn delete_account(&self) -> Result<(), RemoteError> {
         let response = self
             .agent
-            .delete(&self.url("/v1/account"))
+            .delete(&self.url("/v1/account")?)
             .header("Authorization", &self.auth())
             .call()
             .map_err(network)?;
@@ -148,7 +151,7 @@ impl Remote for Http {
     fn changes(&mut self, since: u64) -> Result<ChangesPage, RemoteError> {
         let response = self
             .agent
-            .get(&self.url(&format!("/v1/changes?since={since}")))
+            .get(&self.url(&format!("/v1/changes?since={since}"))?)
             .header("Authorization", &self.auth())
             .call()
             .map_err(network)?;
@@ -158,7 +161,7 @@ impl Remote for Http {
     fn put(&mut self, id: &str, body: &PutProfile<'_>) -> Result<PutOutcome, RemoteError> {
         let response = self
             .agent
-            .put(&self.url(&format!("/v1/profiles/{id}")))
+            .put(&self.url(&format!("/v1/profiles/{id}"))?)
             .header("Authorization", &self.auth())
             .send_json(body)
             .map_err(network)?;
@@ -180,7 +183,7 @@ impl Remote for Http {
         }
         let response = self
             .agent
-            .post(&self.url("/v1/files/missing"))
+            .post(&self.url("/v1/files/missing")?)
             .header("Authorization", &self.auth())
             .send_json(json!({ "sha256": hashes }))
             .map_err(network)?;
@@ -190,7 +193,7 @@ impl Remote for Http {
     fn upload(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), RemoteError> {
         let response = self
             .agent
-            .put(&self.url(&format!("/v1/files/{sha256}")))
+            .put(&self.url(&format!("/v1/files/{sha256}"))?)
             .header("Authorization", &self.auth())
             .header("Content-Type", "application/octet-stream")
             .send(bytes)
@@ -201,7 +204,7 @@ impl Remote for Http {
     fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError> {
         let response = self
             .agent
-            .get(&self.url(&format!("/v1/files/{sha256}")))
+            .get(&self.url(&format!("/v1/files/{sha256}"))?)
             .header("Authorization", &self.auth())
             .call()
             .map_err(network)?;
