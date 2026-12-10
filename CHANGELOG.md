@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Improve sync storage limits and session management.
+
 ## 1.1.0 — 2026-12-10
 
 ### Added
