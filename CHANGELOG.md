@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Android:** Playback capture mode (experimental) equalizes without Shizuku,
+  using Android's screen-sharing consent each time EQ turns on. Choose it
+  under Settings › Playback mode.
+- **Android:** dragging a band shows guides and its frequency, gain and Q
+  above your finger.
 - Target BASS and TREBLE (CURVES menu): shelve the loaded target to taste,
   with marks for where the middle 90% of listeners set each in Harman's
   published 2015 study. Saved per profile; Fit bass to target follows it.
@@ -15,6 +20,12 @@
 
 ### Changed
 
+- **Android:** the editor fits more bands. The L / L+R / R selector sits in
+  the band header, undo and redo are small icons, + BAND stays at the right,
+  and band dots sit on the response curve.
+- **Android:** text editing is off by default; turn it on in Settings › Editor.
+- **Android:** Outputs has one all-filters switch in its header, buttons are
+  rounded throughout, and Settings text is larger and split into sections.
 - The selected band's panel is one plugin-style strip: filter type, three
   knobs with their value beside them, then ear, power and delete. It covers
   less of the curve and wraps on narrow graphs. The mic EQ uses it too.
@@ -22,6 +33,8 @@
 
 ### Fixed
 
+- **Android:** long output names ("USB-Audio - …") no longer squeeze the
+  banner, footer and rows, and rows stack at large system font sizes.
 - Small screens and tiles: the editor fits down to about 800×520. The graph
   shrinks, the output picker moves into the playback dock below 1010 px, and
   anything that still can't fit scrolls instead of being cut off.
