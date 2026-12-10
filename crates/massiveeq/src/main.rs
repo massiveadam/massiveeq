@@ -7100,36 +7100,33 @@ fn custom_gtk_theme() -> bool {
             .is_file()
 }
 
-/// The window buttons' look when no custom theme draws them: flat, like the
-/// rest of the header.
-const PLAIN_WINDOW_BUTTONS: &str = r#"
-        windowcontrols button {
-            background: none;
-            border: 1px solid transparent;
-            box-shadow: none;
-            border-radius: 4px;
-        }
-
-        windowcontrols button:hover {
-            background-color: alpha(@ink, 0.06);
-        }
-
-        windowcontrols button:active {
-            background-color: alpha(@ink, 0.12);
-        }
-
-        .paper windowcontrols button {
-            color: @paper_ink;
-        }
-
-        .paper windowcontrols button:hover {
-            background-color: alpha(@paper_ink, 0.05);
-        }
-"#;
+/// With a custom theme, leave the window buttons to it: macOS-style themes
+/// draw them as backgrounds, which the plain button style would erase.
+/// Only the rules that reach window buttons change, and they stay as low in
+/// specificity as possible so classed buttons keep their own styles.
+fn leave_window_buttons_to_theme(css: &str) -> String {
+    css.lines()
+        .filter_map(|line| {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            match line.trim() {
+                "windowcontrols button," | ".paper windowcontrols button," => None,
+                "button {" | "button:hover {" | "button:active {" => {
+                    Some(format!("{indent}:not(windowcontrols) > {}", line.trim()))
+                }
+                ".paper button," | ".paper button:hover {" => Some(format!(
+                    "{indent}.paper :not(windowcontrols) > {}",
+                    line.trim().trim_start_matches(".paper ")
+                )),
+                _ => Some(line.to_owned()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 fn install_css() {
     let provider = gtk::CssProvider::new();
-    let mut css = String::from(
+    let css = String::from(
         r#"
         /* MassiveEQ display. Black ground, hairline rules, Inter throughout,
            four signal colours (see theme.rs) and the accent for state. */
@@ -7155,16 +7152,14 @@ fn install_css() {
             font-feature-settings: "tnum";
         }
 
-        /* Plain buttons are outlined; classed buttons style themselves.
-           Window buttons (close, minimize, maximize, icon) are left to the
-           desktop's theme, which may draw them as backgrounds. */
-        button:not(.close):not(.minimize):not(.maximize):not(.icon) {
+        /* Plain buttons are outlined; classed buttons style themselves. */
+        button {
             background: none;
             border: 1px solid @edge;
             box-shadow: none;
         }
 
-        button:not(.close):not(.minimize):not(.maximize):not(.icon):hover {
+        button:hover {
             background-color: alpha(@ink, 0.06);
         }
 
@@ -7179,11 +7174,12 @@ fn install_css() {
                 color 140ms ease-out, box-shadow 180ms ease-out;
         }
 
-        button:not(.close):not(.minimize):not(.maximize):not(.icon):active {
+        button:active {
             background-color: alpha(@ink, 0.12);
         }
 
         button.flat,
+        windowcontrols button,
         menubutton.flat > button,
         .brand-menu > button {
             border-color: transparent;
@@ -7955,7 +7951,7 @@ fn install_css() {
             box-shadow: none;
         }
 
-        button:not(.close):not(.minimize):not(.maximize):not(.icon) {
+        button {
             border-radius: 4px;
         }
 
@@ -8328,7 +8324,7 @@ fn install_css() {
             border-bottom-color: @paper_rule;
         }
 
-        .paper button:not(.close):not(.minimize):not(.maximize):not(.icon),
+        .paper button,
         .paper entry,
         .paper spinbutton,
         .paper dropdown > button,
@@ -8342,7 +8338,7 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper button:not(.close):not(.minimize):not(.maximize):not(.icon):hover {
+        .paper button:hover {
             background-color: alpha(@paper_ink, 0.05);
         }
 
@@ -8351,6 +8347,7 @@ fn install_css() {
         }
 
         .paper button.flat,
+        .paper windowcontrols button,
         .paper .brand-menu > button,
         .paper button.menu-action {
             border-color: transparent;
@@ -8599,12 +8596,11 @@ fn install_css() {
         }
         "#,
     );
-    // A custom theme draws the window buttons its own way (macOS-style
-    // themes draw them as backgrounds), so leave them to it.
-    if !custom_gtk_theme() {
-        css.push_str(PLAIN_WINDOW_BUTTONS);
+    if custom_gtk_theme() {
+        provider.load_from_string(&leave_window_buttons_to_theme(&css));
+    } else {
+        provider.load_from_string(&css);
     }
-    provider.load_from_string(&css);
     if let Some(display) = gtk::gdk::Display::default() {
         // Above the user's ~/.config/gtk-4.0/gtk.css: GTK themes installed
         // there restyle every button, and their light text and fills wash
