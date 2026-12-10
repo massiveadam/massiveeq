@@ -12,9 +12,9 @@ a niri desktop with Noctalia 4.7.7.
 ![Editor with a measurement, target range, EQ curve, and the selected band's panel](screenshots/editor-overview.png)
 
 The graph is the editor. Double-click to add a band, drag it for frequency and
-gain, and scroll over it for Q. The selected band's panel floats beside its
-node: low shelf, peak, or high shelf, the ears it applies to, frequency, gain,
-and Q knobs, an on/off switch, and delete. The footer lists every band, with
+gain, and scroll over it for Q. The selected band's strip floats beside its
+node: low shelf, peak, or high shelf, then the frequency, gain, and Q knobs with
+their values, the ears it applies to, an on/off switch, and delete. The footer lists every band, with
 the **Bass**, **Tilt**, and **Output** knobs beside them.
 
 ## TONE GEN: the tone finder
