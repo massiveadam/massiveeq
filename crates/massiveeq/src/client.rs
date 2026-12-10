@@ -138,8 +138,13 @@ impl Client {
             .context("delete failed")
     }
     pub fn export(&self, id: &str, destination: &str) -> Result<()> {
-        self.proxy()?
-            .call("ExportProfile", &(id, destination))
+        let (text, files) = self
+            .proxy()?
+            .call("ExportProfile", &(id,))
+            .context("export failed")?;
+        let export = massiveeq_core::storage::ExportedProfile { text, files };
+        export
+            .write_new(std::path::Path::new(destination))
             .context("export failed")
     }
     pub fn assign(&self, device_key: &str, profile_id: &str) -> Result<()> {
