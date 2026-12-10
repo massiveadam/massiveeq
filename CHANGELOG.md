@@ -8,6 +8,10 @@
 
 - **Android:** decode impulse response files in the app process, exclude app data from backups and device transfers, and explain the optional `DUMP` permission in Settings and the Android guide.
 
+### Fixed
+
+- Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
+
 ## 1.1.0 — 2026-12-10
 
 ### Added
