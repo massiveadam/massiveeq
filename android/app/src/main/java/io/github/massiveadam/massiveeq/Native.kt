@@ -24,6 +24,9 @@ object Native {
     /** Account sync requests; see crates/massiveeq-android/src/sync.rs. Network: call off the main thread. */
     @JvmStatic external fun sync(dataDir: String, configDir: String, request: String): String
 
+    /** App process: validates and decodes an impulse response into the raw-float engine format. */
+    @JvmStatic external fun decodeIr(inputPath: String, outputPath: String): String
+
     @JvmStatic external fun engineCreate(sampleRate: Int, quantum: Int): Long
     @JvmStatic external fun engineLoad(
         handle: Long,

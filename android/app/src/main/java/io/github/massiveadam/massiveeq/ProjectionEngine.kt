@@ -39,6 +39,7 @@ internal class ProjectionEngine(
     private val callbacks = HandlerThread("massiveeq-capture-control").apply { start() }
     private val handler = Handler(callbacks.looper)
     private val assetsDir = File(context.cacheDir, "playback-capture-profile")
+    private val nativeLock = Any()
     private val mutingLock = Any()
     private data class MutedEffect(val effect: DynamicsProcessing, val wasEnabled: Boolean, val gains: List<Float>)
     private val muted = mutableMapOf<Int, MutedEffect>()
@@ -47,7 +48,7 @@ internal class ProjectionEngine(
     private var record: AudioRecord? = null
     private var track: AudioTrack? = null
     private var pump: Thread? = null
-    private var closed = false
+    @Volatile private var closed = false
     private var usages = captureUsages(true, true)
     @Volatile private var routed: AudioDeviceInfo? = null
     @Volatile private var running = false
@@ -173,10 +174,13 @@ internal class ProjectionEngine(
             input.startRecording()
             check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Android denied playback capture." }
             output.play()
-            running = true
-            audio.registerAudioPlaybackCallback(playbackCallback, handler)
-            handler.post(checkRoutes)
-            pump = Thread({ process(input, output) }, "massiveeq-capture-audio").also { it.start() }
+            synchronized(nativeLock) {
+                check(!closed) { "Playback capture engine is closed." }
+                running = true
+                audio.registerAudioPlaybackCallback(playbackCallback, handler)
+                handler.post(checkRoutes)
+                pump = Thread({ process(input, output) }, "massiveeq-capture-audio").also { it.start() }
+            }
             ""
         }.getOrElse { error ->
             Log.w(TAG, "Could not start", error)
@@ -289,9 +293,9 @@ internal class ProjectionEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             var blockPeak = 0f
             var blocks = 0
-            while (running) {
+            while (running && !closed) {
                 val bytes = input.read(source, source.capacity(), AudioRecord.READ_BLOCKING)
-                if (!running) break
+                if (!running || closed) break
                 check(bytes >= 0) { "AudioRecord.read returned $bytes." }
                 if (bytes == 0) continue
                 val count = bytes / 2
@@ -301,6 +305,7 @@ internal class ProjectionEngine(
                         break
                     }
                 }
+                if (!running || closed) break
                 val written = Native.engineProcess(nativeHandle, source, target, count)
                 check(written == count) { "DSP rejected playback data." }
                 for (i in 0 until written) blockPeak = maxOf(blockPeak, abs(targetPcm.get(i)))
@@ -328,27 +333,31 @@ internal class ProjectionEngine(
     }
 
     override fun stop() {
-        if (closed) return
-        closed = true
-        synchronized(mutingLock) {
-            running = false
-            restoreOriginal(track)
+        val worker: Thread?
+        synchronized(nativeLock) {
+            if (closed) return
+            closed = true
+            synchronized(mutingLock) {
+                running = false
+                restoreOriginal(track)
+            }
+            handler.removeCallbacksAndMessages(null)
+            runCatching { audio.unregisterAudioPlaybackCallback(playbackCallback) }
+            runCatching { projection.unregisterCallback(projectionCallback) }
+            runCatching { record?.stop() }
+            runCatching { track?.pause() }
+            runCatching { projection.stop() }
+            worker = pump
+            pump = null
         }
-        handler.removeCallbacksAndMessages(null)
-        runCatching { audio.unregisterAudioPlaybackCallback(playbackCallback) }
-        runCatching { projection.unregisterCallback(projectionCallback) }
-        runCatching { record?.stop() }
-        runCatching { track?.pause() }
-        runCatching { projection.stop() }
-        pump?.join(1000)
-        if (pump?.isAlive != true) {
+        worker?.join(1000)
+        if (worker?.isAlive != true) {
             Native.engineDestroy(nativeHandle)
         } else {
             // A blocked platform write must not leave the original muted or
             // let JNI observe a freed handle. Reclaim it after the thread exits.
-            val worker = pump
             Thread({
-                worker?.join()
+                worker.join()
                 Native.engineDestroy(nativeHandle)
             }, "massiveeq-capture-cleanup").start()
         }
@@ -359,7 +368,10 @@ internal class ProjectionEngine(
 
     override fun destroy() = stop()
 
-    override fun loadOff(): String = Native.engineLoad(nativeHandle, null, null, 0.0, false)
+    override fun loadOff(): String = synchronized(nativeLock) {
+        check(!closed) { "Playback capture engine is closed." }
+        Native.engineLoad(nativeHandle, null, null, 0.0, false)
+    }
 
     override fun loadProfile(
         text: String,
@@ -367,34 +379,51 @@ internal class ProjectionEngine(
         bypassed: Boolean,
         assetNames: Array<String>,
         assets: Array<ParcelFileDescriptor>,
-    ): String = runCatching {
-        assetsDir.deleteRecursively()
-        val files = File(assetsDir, "assets").apply { mkdirs() }
-        for ((name, fd) in assetNames.zip(assets)) {
-            // The local call and the controller share descriptors. Duplicate
-            // before handing ownership to the input stream.
-            ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.fileDescriptor)).use { input ->
-                File(files, File(name).name).outputStream().use { input.copyTo(it) }
+    ): String = synchronized(nativeLock) {
+        check(!closed) { "Playback capture engine is closed." }
+        runCatching {
+            check(assetNames.size == assets.size) { "asset list mismatch" }
+            check(assetNames.size <= EngineService.MAX_ASSETS) { "too many impulse response assets" }
+            assetsDir.deleteRecursively()
+            val files = File(assetsDir, "assets").apply { mkdirs() }
+            for (i in assetNames.indices) {
+                val name = assetNames[i]
+                check(EngineService.isSafeAssetName(name)) { "invalid asset name" }
+                // The local call and the controller share descriptors. Duplicate
+                // before handing ownership to the input stream.
+                ParcelFileDescriptor.AutoCloseInputStream(
+                    ParcelFileDescriptor.dup(assets[i].fileDescriptor),
+                ).use { input ->
+                    File(files, name).outputStream().use {
+                        EngineService.copyBounded(input, it, EngineService.MAX_DECODED_IR_BYTES)
+                    }
+                }
             }
-        }
-        Native.engineLoad(nativeHandle, text, assetsDir.absolutePath, trimDb, bypassed)
-    }.getOrElse { it.message ?: "Could not load the profile." }
+            Native.engineLoad(nativeHandle, text, assetsDir.absolutePath, trimDb, bypassed)
+        }.getOrElse { it.message ?: "Could not load the profile." }
+    }
 
     override fun setListener(listener: IEngineListener?) {
         this.listener = listener
         routed?.let { listener?.onRoute(it.type, it.productName.toString(), it.address) }
     }
 
-    override fun status(): String = JSONObject()
-        .put("running", running)
-        .put("sample_rate", if (running) RATE else 0)
-        .put("latency_frames", if (closed) 0 else Native.engineLatency(nativeHandle))
-        .put("underruns", underruns)
-        .put("frames", frames)
-        .put("peak", peak.toDouble())
-        .put("capture_status", captureStatus)
-        .put("capture_active", mutedIds.isNotEmpty())
-        .toString()
+    override fun status(): String {
+        val latency = synchronized(nativeLock) {
+            check(!closed) { "Playback capture engine is closed." }
+            Native.engineLatency(nativeHandle).coerceAtLeast(0)
+        }
+        return JSONObject()
+            .put("running", running)
+            .put("sample_rate", if (running) RATE else 0)
+            .put("latency_frames", latency)
+            .put("underruns", underruns)
+            .put("frames", frames)
+            .put("peak", peak.toDouble())
+            .put("capture_status", captureStatus)
+            .put("capture_active", mutedIds.isNotEmpty())
+            .toString()
+    }
 
     override fun players(): String = JSONArray().apply {
         for (session in sessions.distinctBy { it.uid to it.id }) {
