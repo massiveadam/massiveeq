@@ -2,7 +2,7 @@
 
 MassiveEQ is a free, open-source system-wide equalizer. On Linux, it uses
 PipeWire for playback and microphone EQ. The Android preview uses Shizuku for
-playback EQ and shares the desktop filter engine and profile format.
+playback EQ and shares the desktop filter engine and profile format. This is created as a passion project so should be treated as such!
 
 [Website](https://massiveeq.org/) ·
 [Setup and listening guide](https://massiveeq.org/guide.html) ·
@@ -61,8 +61,6 @@ bugs they found. More credits are in [MassiveEQ and other projects](docs/credits
 
 ## Documentation
 
-- [Tune headphones in four steps](docs/personal-eq.md)
 - [Desktop editor and supported profile formats](docs/desktop-editor.md)
 - [Build on Linux, configure desktop integrations, and troubleshoot](docs/linux.md)
-- [MassiveEQ and other projects](docs/credits.md)
 - [Release process for maintainers](docs/releasing.md)
