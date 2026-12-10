@@ -90,12 +90,19 @@ In practice:
 - **It runs on real hardware.** I use it daily on Linux, a Pixel and a Mac, a
   weekly CI job builds and checks it on other Linux distributions, and
   sedna.wav tests it across desktops.
+- **Dependencies are watched.** CI checks the Rust crates and the sync
+  server's packages against known-vulnerability databases, and Dependabot
+  opens updates weekly.
 - **Your data stays yours.** No account is needed. [Sync](docs/sync.md) is
   optional and only stores profiles; sign-in codes and tokens are stored
   hashed, and the server is open source, so you can host your own.
 
 What it doesn't have yet: an outside security review, Apple notarization for
-the Mac app, or Linux packages beyond Arch.
+the Mac app, or Linux packages beyond Arch. Unsafe Rust is limited to talking
+to C libraries (PipeWire, libsndfile, libsamplerate), the Android and Mac app
+bridges, and handing new filters to the real-time audio thread.
+
+To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 I'm learning as I go. If you spot something done the wrong way, in the code,
 the packaging or the process, please
