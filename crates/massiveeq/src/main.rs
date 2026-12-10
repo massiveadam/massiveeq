@@ -7152,6 +7152,29 @@ fn install_css() {
             border-color: transparent;
         }
 
+        /* The plain button style above wipes out themes that draw window
+           buttons as backgrounds (macOS-style themes), leaving blank space.
+           Draw them as icons in the app's own colors instead. */
+        windowcontrols button {
+            min-width: 24px;
+            min-height: 24px;
+            margin: 0 1px;
+            padding: 0;
+            border-radius: 6px;
+            color: @ink;
+        }
+
+        windowcontrols button > image {
+            background: none;
+            border: none;
+            box-shadow: none;
+            margin: 0;
+            padding: 0;
+            color: inherit;
+            opacity: 1;
+            -gtk-icon-size: 16px;
+        }
+
         window,
         .instrument-root {
             background-color: @ground;
@@ -8311,6 +8334,10 @@ fn install_css() {
 
         .paper .brand-menu > button:hover {
             background-color: alpha(@paper_ink, 0.08);
+        }
+
+        .paper windowcontrols button {
+            color: @paper_ink;
         }
 
         .paper button.flat,
