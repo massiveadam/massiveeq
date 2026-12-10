@@ -28,6 +28,11 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    strategy:
+      fail-fast: false
+      matrix:
+        # massiveeq-git follows main; massiveeq is the newest release tag on main.
+        package: [massiveeq-git, massiveeq]
     runs-on: ubuntu-latest
     environment: aur
     container: archlinux:base-devel
@@ -79,7 +84,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          runuser -u packager -- env HOME=/home/packager \
+          runuser -u packager -- env HOME=/home/packager AUR_PACKAGE="${{ matrix.package }}" \
             "$GITHUB_WORKSPACE/packaging/aur/sync.sh" --check
           status=$?
           set -e
@@ -132,12 +137,14 @@ jobs:
           steps.check.outputs.update == 'true' &&
           (github.event_name == 'workflow_run' || inputs.publish)
         env:
-          AUR_COMMIT_MESSAGE: Update to MassiveEQ ${{ steps.source.outputs.ref }}
+          AUR_COMMIT_MESSAGE: ${{ matrix.package == 'massiveeq-git' && format('Update to MassiveEQ {0}', steps.source.outputs.ref) || '' }}
+          AUR_PACKAGE: ${{ matrix.package }}
           AUR_GIT_EMAIL: massiveadam@users.noreply.github.com
           AUR_GIT_NAME: massiveadam
         run: |
           runuser -u packager -- env \
             HOME=/home/packager \
+            AUR_PACKAGE="$AUR_PACKAGE" \
             AUR_COMMIT_MESSAGE="$AUR_COMMIT_MESSAGE" \
             AUR_GIT_EMAIL="$AUR_GIT_EMAIL" \
             AUR_GIT_NAME="$AUR_GIT_NAME" \
