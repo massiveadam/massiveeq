@@ -53,7 +53,6 @@ struct AccountPanel: View {
             syncServer.disabled(model.accountBusy)
             HStack(spacing: 14) {
                 Link("Privacy", destination: URL(string: "https://massiveeq.org/privacy")!)
-                Link("Support MassiveEQ", destination: URL(string: "https://liberapay.com/massiveadam")!)
             }
             .font(.system(size: 12))
             .foregroundStyle(Display.dim)

@@ -60,6 +60,7 @@ body::before {
 a { color: var(--ink); text-decoration-color: var(--dim); text-underline-offset: 0.25em; }
 a:hover { text-decoration-color: var(--ink); }
 :focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+p, li, dd, figcaption { text-wrap: pretty; }
 p { margin: 0 0 1rem; }
 h1, h2, h3 { margin: 0; font-weight: 300; letter-spacing: -0.005em; line-height: 1.12; text-wrap: balance; }
 h1 { font-size: clamp(1.75rem, 3.4vw, 2.75rem); }
@@ -293,8 +294,6 @@ dd { margin: 0; }
 
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 2rem 3rem; }
 .split p { color: var(--dim); }
-.support { padding: clamp(1.75rem, 4vw, 3rem); border: 1px solid var(--edge); background: var(--ground); align-items: end; }
-.support .actions { justify-content: flex-end; }
 
 /* Guide and privacy pages */
 .prose { max-width: 46rem; padding-block: clamp(2.75rem, 6vw, 5rem); }
@@ -337,13 +336,12 @@ footer a:hover { color: var(--ink); }
   .frame { padding: 0.35rem; }
   .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
-  .support .actions { justify-content: flex-start; }
 }
 
 @media (max-width: 640px) {
-  /* Logo left, Support right; the download CTA sits under the hero. */
+  /* Logo only; the download CTA sits under the hero. */
   .top .wrap { align-items: center; padding-block: 1.75rem 3.25rem; }
-  .header-actions [data-download] { display: none; }
+  .header-actions { display: none; }
   .button { padding: 0.85em 1em; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   /* Footer as a small spec block: name, then the links in two columns. */
@@ -353,3 +351,5 @@ footer a:hover { color: var(--ink); }
   .footer-mark { margin-top: 1.5rem; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
+
+.fingerprint { overflow-wrap: anywhere; }

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>MassiveEQ — System-wide EQ for Linux, macOS, and Android</title>
-  <meta name="description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux, macOS, and Android.">
+  <meta name="description" content="A personal, open-source system-wide parametric EQ for Linux, macOS, and Android.">
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -13,12 +14,12 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="MassiveEQ">
   <meta property="og:title" content="MassiveEQ — System-wide EQ for Linux, macOS, and Android">
-  <meta property="og:description" content="Tune headphones and speakers across your apps with free, open-source parametric EQ for Linux, macOS, and Android.">
+  <meta property="og:description" content="A personal, open-source system-wide parametric EQ for Linux, macOS, and Android.">
   <meta property="og:url" content="https://massiveeq.org/">
   <meta property="og:image" content="https://massiveeq.org/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="MassiveEQ: One EQ for every app you listen with. Linux and Android.">
+  <meta property="og:image:alt" content="MassiveEQ: system-wide parametric EQ for Linux, macOS, and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,16 +28,15 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
-        <a href="#get"><span>01</span> Get</a>
+        <a href="#get"><span>01</span> Builds</a>
         <a href="#features"><span>02</span> Features</a>
-        <a href="#specs"><span>03</span> Specs</a>
+        <a href="#specs"><span>03</span> Details</a>
         <a href="#accuracy"><span>04</span> Accuracy</a>
         <a href="#sync"><span>05</span> Sync</a>
         <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
       </nav>
       <div class="header-actions">
-        <a class="button" href="#support">Support</a>
-        <a class="button primary" data-download href="#get">Download ↓</a>
+        <a class="button" data-download href="#get">Download ↓</a>
       </div>
     </div>
   </header>
@@ -51,21 +51,22 @@
         </div>
       </figure>
       <div class="hero-copy">
-        <h1 id="hero-title">One EQ for every app you listen with.</h1>
-        <p class="lede"><strong>Free and open source.</strong> Tune headphones and speakers across music, games and video on Linux, macOS, and Android. Each output keeps its own profile.</p>
+        <h1 id="hero-title">System-wide EQ for Linux, macOS, and Android</h1>
+        <p class="lede"><strong>A personal, open-source project</strong> I built to EQ my headphones and speakers across all my devices against measurements. This page holds the builds, features, and links in one place.</p>
         <div class="actions">
-          <a class="button primary" data-download href="#get">Download ↓</a>
+          <a class="button" data-download href="#get">Download ↓</a>
           <a href="#get">All platforms →</a>
-          <a href="https://github.com/massiveadam/massiveeq">Source on GitHub ↗</a>
+          <a href="guide.html">Guide →</a>
+          <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
         </div>
       </div>
     </section>
 
     <section class="section" id="get" aria-labelledby="get-title">
       <div class="wrap">
-        <div class="index"><span class="label">01 — Get MassiveEQ</span></div>
-        <h2 id="get-title">Download.</h2>
-        <p class="lede">Free on every platform, MIT licensed. All the code is on <a href="https://github.com/massiveadam/massiveeq">GitHub</a>, and every release is built there in public.</p>
+        <div class="index"><span class="label">01 — Builds</span></div>
+        <h2 id="get-title">Platforms and links</h2>
+        <p class="lede">MIT licensed. The source is on <a href="https://github.com/massiveadam/massiveeq">GitHub</a>, and releases are built there in public.</p>
         <div class="platforms">
           <article class="platform" id="linux">
             <div class="platform-head">
@@ -74,9 +75,9 @@
             </div>
             <h3>Linux</h3>
             <p>Install from the AUR on Arch Linux x86-64. Build from source on other PipeWire distributions.</p>
-            <pre><code>yay -S massiveeq-git</code></pre>
+            <pre><code>yay -S massiveeq</code></pre>
             <div class="actions">
-              <a href="https://aur.archlinux.org/packages/massiveeq-git">AUR package ↗</a>
+              <a href="https://aur.archlinux.org/packages/massiveeq">AUR package ↗</a>
               <a href="guide.html#linux-compatibility">Compatibility →</a>
             </div>
           </article>
@@ -89,7 +90,7 @@
             <p>Android 13 and later. Uses <a href="https://shizuku.rikka.app/">Shizuku</a> for playback EQ without root.</p>
             <p class="label store"><span class="dot hollow">F-Droid in review</span><a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61129">Submission ↗</a></p>
             <div class="actions">
-              <a class="button" href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.4/MassiveEQ-0.1.4.apk">Download APK ↓</a>
+              <a class="button" href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.8/MassiveEQ-0.1.8.apk">Download APK ↓</a>
               <a href="guide.html#android">Android guide →</a>
             </div>
           </article>
@@ -134,8 +135,8 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
     <section class="section" id="features" aria-labelledby="features-title">
       <div class="wrap">
         <div class="index"><span class="label">02 — Features</span><span class="label">Linux · Android</span></div>
-        <h2 id="features-title">The graph is the editor.</h2>
-        <p class="lede">Double-click to add a band. Drag it for frequency and gain, scroll for Q. Everything else sits one click away from the graph.</p>
+        <h2 id="features-title">Graph editor and tools</h2>
+        <p class="lede">Double-click the graph to add a band, drag for frequency and gain, scroll for Q. The other tools sit in the menus around it.</p>
         <div class="gallery">
           <figure class="pair">
             <div class="frame wide"><img src="shots/preference-bounds.png" alt="MassiveEQ on Linux: a corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
@@ -150,7 +151,7 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
           <div class="trio">
             <figure class="third">
               <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 03 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear.</p></figcaption>
+              <figcaption><span class="label">Fig. 03 — Tone finder</span><p>Sweep a sine wave or pink noise through the current EQ to check peaks by ear.</p></figcaption>
             </figure>
             <figure class="third">
               <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
@@ -181,19 +182,19 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
 
     <section class="section" id="specs" aria-labelledby="specs-title">
       <div class="wrap">
-        <div class="index"><span class="label">03 — Specifications</span></div>
-        <h2 id="specs-title">What it does.</h2>
+        <div class="index"><span class="label">03 — Details</span></div>
+        <h2 id="specs-title">Overview</h2>
         <dl class="specs">
-          <div><dt>Platforms</dt><dd>Linux with PipeWire; Android 13 and later with Shizuku</dd></div>
+          <div><dt>Platforms</dt><dd>Linux (PipeWire), macOS 14.2+ (Apple Silicon, alpha), Android 13+ (Shizuku)</dd></div>
           <div><dt>Filters</dt><dd>Low shelf, peak and high shelf, per ear or both</dd></div>
           <div><dt>Imports</dt><dd>Equalizer APO, AutoEQ, Squiglink and REW</dd></div>
-          <div><dt>Filter design</dt><dd>Matches Equalizer APO, so presets sound the same</dd></div>
+          <div><dt>Filter design</dt><dd>RBJ biquads matching Equalizer APO</dd></div>
           <div><dt>Sample rates</dt><dd>Tested at 44.1, 48, 96 and 192 kHz</dd></div>
           <div><dt>Convolution</dt><dd>Impulse responses with EQ on Linux and macOS</dd></div>
           <div><dt>Profiles</dt><dd>One per output, switched as you switch devices</dd></div>
           <div><dt>Sync</dt><dd>Optional, email sign-in or self-hosted</dd></div>
-          <div><dt>Account</dt><dd>Optional. MassiveEQ works offline.</dd></div>
-          <div><dt>License</dt><dd>MIT, free</dd></div>
+          <div><dt>Account</dt><dd>Not required; works fully offline</dd></div>
+          <div><dt>License</dt><dd>MIT</dd></div>
         </dl>
       </div>
     </section>
@@ -202,10 +203,10 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
       <div class="wrap">
         <div class="index"><span class="label">04 — Accuracy</span><span class="label">Tested on Android · Dec 2026</span></div>
         <div class="split">
-          <h2 id="accuracy-title">Measured, not assumed.</h2>
+          <h2 id="accuracy-title">Measured filter accuracy</h2>
           <div>
-            <p>We tested on a phone, because that's where EQ accuracy problems are most common. We used the seven-filter test profile from <a href="https://insertdeeperaudio.blogspot.com/2026/07/eq-implementation-accuracy-test_01862390493.html">Insert Deeper Audio's EQ implementation accuracy test</a>, played it through MassiveEQ for Android on a Pixel 10 Pro, and recorded the earphone with a measurement microphone. Then we compared the recording with what the filter math says should happen.</p>
-            <p>Across 95% of the range, MassiveEQ landed within 0.12 dB of the math. On Linux, the same profile run digitally through the filter matches the math to within 0.00001 dB.</p>
+            <p>I checked Android specifically because phone EQ pipelines are where filter accuracy usually drifts. Using the seven-filter test profile from <a href="https://insertdeeperaudio.blogspot.com/2026/07/eq-implementation-accuracy-test_01862390493.html">Insert Deeper Audio's EQ implementation accuracy test</a>, I played pink noise through MassiveEQ on a Pixel 10 Pro, recorded the earphone with a measurement mic, and compared it against the filter math.</p>
+            <p>Across 95% of the range, the recording landed within 0.12 dB of the math. On Linux, running the same profile digitally through the DSP matches the math to within 0.00001 dB.</p>
             <div class="actions">
               <a href="https://insertdeeperaudio.blogspot.com/2026/07/eq-implementation-accuracy-test_01862390493.html">The test, by Insert Deeper Audio ↗</a>
               <a href="https://www.reddit.com/r/inearfidelity/comments/1vbalfp/eq_implementation_accuracy_test/">Discussion ↗</a>
@@ -243,10 +244,11 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
       <div class="wrap">
         <div class="index"><span class="label">05 — Sync</span></div>
         <div class="split">
-          <h2 id="sync-title">Take your profiles with you.</h2>
+          <h2 id="sync-title">Optional profile sync</h2>
           <div>
-            <p>Optional sync shares your profile library across devices and keeps output assignments local.</p>
-            <p>Sign in with an email code, or run the open-source sync server on your own Cloudflare account.</p>
+            <p>Optional sync shares a profile library across devices while keeping output assignments local.</p>
+            <p>Sign in with an email code, or host the open-source sync server on your own Cloudflare account.</p>
+            <p>MassiveEQ is a personal project only — I cover the cost of the sync server myself.</p>
             <div class="actions">
               <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/sync.md">Sync guide ↗</a>
               <a href="https://github.com/massiveadam/massiveeq/tree/main/sync-server">Self-host ↗</a>
@@ -256,17 +258,21 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
         </div>
       </div>
     </section>
-
-    <section class="wrap section" id="support" aria-labelledby="support-title">
-      <div class="support split">
-        <div>
-          <p class="label">06 — Support</p>
-          <h2 id="support-title">Keep it free.</h2>
-          <p class="after">Donations cover hosting and ongoing development. <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue</a>.</p>
-        </div>
-        <div class="actions">
-          <a class="button primary" href="https://ko-fi.com/massivadam">Tip on Ko-fi ↗</a>
-          <a class="button" href="https://liberapay.com/massiveadam">Liberapay ↗</a>
+    <section class="section" id="made" aria-labelledby="made-title">
+      <div class="wrap">
+        <div class="index"><span class="label">06 — Development</span></div>
+        <div class="split">
+          <h2 id="made-title">How it’s developed</h2>
+          <div>
+            <p>I'm a designer, not an audio engineer. I build MassiveEQ with AI coding tools: I design it, decide what it does and test it on my own gear, and AI agents write much of the code.</p>
+            <p>Every change goes through a pull request, and CI runs the tests and a dependency audit before it can merge. The filters are checked against reference math, and Android was measured on real hardware. Releases are built on GitHub, and Android builds are reproducible.</p>
+            <p>It hasn't had an outside security review, and I'm still learning. If something looks wrong, I'd like to hear about it.</p>
+            <div class="actions">
+              <a href="https://github.com/massiveadam/massiveeq#how-its-built-and-checked">How it's checked ↗</a>
+              <a href="https://github.com/massiveadam/massiveeq/blob/main/CONTRIBUTING.md">Contributing ↗</a>
+              <a href="https://github.com/massiveadam/massiveeq/issues">Report an issue ↗</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>

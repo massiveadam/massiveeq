@@ -1,3 +1,4 @@
+use crate::file_io::{MAX_IMPORT_BYTES, MAX_PROFILE_BYTES, read_bytes, read_text};
 use crate::{
     ChannelSelection, Convolution, ProfileDocument, ProfileInfo, RememberedDevice, parse_file,
     parse_text, serialize_profile,
@@ -108,8 +109,8 @@ impl Storage {
     }
 
     pub fn new(data_dir: PathBuf, config_dir: PathBuf) -> Result<Self, StorageError> {
-        fs::create_dir_all(data_dir.join("profiles"))?;
-        fs::create_dir_all(&config_dir)?;
+        create_private_dirs(data_dir.join("profiles"))?;
+        create_private_dirs(&config_dir)?;
         Ok(Self {
             data_dir,
             state_path: config_dir.join("state.json"),
@@ -162,13 +163,17 @@ impl Storage {
     }
 
     pub fn get_profile(&self, record: &ProfileRecord) -> Result<ProfileInfo, StorageError> {
-        let text = fs::read_to_string(self.profile_path(&record.id))?;
+        let text = read_text(&self.profile_path(&record.id), MAX_PROFILE_BYTES)?;
         let parsed = parse_text(record.name.clone(), &text);
-        let impulse_layout = parsed.convolutions.first().and_then(|convolution| {
-            let path = self.profile_dir(&record.id).join(&convolution.path);
-            let (_, _, channels) = crate::pipewire::audio_file_info(&path)?;
-            crate::ImpulseLayout::from_channels(channels)
-        });
+        let impulse_layout = self
+            .validate_stored_convolutions(&record.id, &parsed)
+            .ok()
+            .and_then(|()| parsed.convolutions.first())
+            .and_then(|convolution| {
+                let path = self.profile_dir(&record.id).join(&convolution.path);
+                let (_, _, channels) = crate::pipewire::audio_file_info(&path)?;
+                crate::ImpulseLayout::from_channels(channels)
+            });
         Ok(ProfileInfo {
             id: record.id.clone(),
             name: record.name.clone(),
@@ -191,7 +196,7 @@ impl Storage {
             name: unique_name(library, name),
             manual_trim_db: 0.0,
         };
-        fs::create_dir_all(self.profile_dir(&id).join("assets"))?;
+        create_private_dirs(self.profile_dir(&id).join("assets"))?;
         let profile = ProfileDocument::empty(record.name.clone());
         atomic_write(
             &self.profile_path(&id),
@@ -215,6 +220,7 @@ impl Storage {
                 "manual trim must be a finite number".into(),
             ));
         }
+        validate_text_size(text)?;
         let parsed = parse_text(name, text);
         if !parsed.is_activatable() {
             let message = parsed
@@ -254,13 +260,19 @@ impl Storage {
                 .join("; ");
             return Err(StorageError::InvalidProfile(message));
         }
+        if parsed.convolutions.len() > 4 {
+            return Err(StorageError::InvalidProfile(
+                "At most four convolutions are supported".into(),
+            ));
+        }
         let id = Uuid::new_v4().to_string();
         parsed.name = unique_name(library, &parsed.name);
         let profile_dir = self.profile_dir(&id);
         let asset_dir = profile_dir.join("assets");
-        fs::create_dir_all(&asset_dir)?;
+        create_private_dirs(&asset_dir)?;
         let convolution_count = parsed.convolutions.len();
         for convolution in &mut parsed.convolutions {
+            crate::file_io::open_regular(&convolution.path, MAX_IMPORT_BYTES)?;
             let Some((frames, sample_rate, ir_channels)) =
                 crate::pipewire::audio_file_info(&convolution.path)
             else {
@@ -269,7 +281,10 @@ impl Storage {
                     convolution.path.display()
                 )));
             };
-            if frames as f64 / sample_rate as f64 > 10.0 {
+            if frames <= 0
+                || !(8_000..=384_000).contains(&sample_rate)
+                || frames as f64 / sample_rate as f64 > 10.0
+            {
                 return Err(StorageError::InvalidProfile(format!(
                     "Convolution file {} is longer than the 10 second version 1 limit",
                     convolution.path.display()
@@ -283,14 +298,16 @@ impl Storage {
                 .and_then(|v| v.to_str())
                 .unwrap_or("impulse.wav");
             let destination = unique_asset_path(&asset_dir, file_name);
-            fs::copy(&convolution.path, &destination)?;
+            atomic_write(
+                &destination,
+                &read_bytes(&convolution.path, MAX_IMPORT_BYTES)?,
+            )?;
             convolution.path =
                 PathBuf::from("assets").join(destination.file_name().expect("asset filename"));
         }
-        atomic_write(
-            &profile_dir.join("profile.txt"),
-            serialize_profile(&parsed).as_bytes(),
-        )?;
+        let text = serialize_profile(&parsed);
+        validate_text_size(&text)?;
+        atomic_write(&profile_dir.join("profile.txt"), text.as_bytes())?;
         let record = ProfileRecord {
             id: id.clone(),
             name: parsed.name.clone(),
@@ -312,6 +329,7 @@ impl Storage {
             .profiles
             .get(id)
             .ok_or_else(|| StorageError::MissingProfile(id.into()))?;
+        crate::file_io::open_regular(source, MAX_IMPORT_BYTES)?;
         let Some((frames, sample_rate, ir_channels)) = crate::pipewire::audio_file_info(source)
         else {
             return Err(StorageError::InvalidProfile(format!(
@@ -319,7 +337,10 @@ impl Storage {
                 source.display()
             )));
         };
-        if frames as f64 / sample_rate as f64 > 10.0 {
+        if frames <= 0
+            || !(8_000..=384_000).contains(&sample_rate)
+            || frames as f64 / sample_rate as f64 > 10.0
+        {
             return Err(StorageError::InvalidProfile(
                 "Convolution files are limited to 10 seconds".into(),
             ));
@@ -332,15 +353,15 @@ impl Storage {
         crate::validate_impulse(ir_channels, channels, 1).map_err(StorageError::InvalidProfile)?;
 
         let asset_dir = self.profile_dir(id).join("assets");
-        fs::create_dir_all(&asset_dir)?;
+        create_private_dirs(&asset_dir)?;
         let file_name = source
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or("impulse.wav");
         let destination = unique_asset_path(&asset_dir, file_name);
-        fs::copy(source, &destination)?;
+        atomic_write(&destination, &read_bytes(source, MAX_IMPORT_BYTES)?)?;
 
-        let text = fs::read_to_string(self.profile_path(id))?;
+        let text = read_text(&self.profile_path(id), MAX_PROFILE_BYTES)?;
         let mut document = parse_text(&record.name, &text);
         // The IR replaces any previous one; EQ stays and is applied on top.
         document.convolutions.clear();
@@ -385,7 +406,7 @@ impl Storage {
 
     /// Writes a whole profile received from sync: its record, its text, and
     /// exactly `files` in its folder. Creates the profile when `id` is new.
-    /// The text is stored as received, even if this build cannot play it.
+    /// Text and assets are validated together before replacing stored files.
     pub fn write_synced_profile(
         &self,
         library: &mut Library,
@@ -408,13 +429,30 @@ impl Storage {
                 "bad file path {path:?}"
             )));
         }
-        let trim = if manual_trim_db.is_finite() {
-            manual_trim_db.clamp(-24.0, 24.0)
-        } else {
-            0.0
-        };
+        validate_text_size(text)?;
+        let parsed = parse_text(name, text);
+        if !parsed.is_activatable() || !manual_trim_db.is_finite() {
+            return Err(StorageError::InvalidProfile(
+                "Invalid synced profile".into(),
+            ));
+        }
+        if files.len() > 128
+            || files
+                .iter()
+                .any(|(_, bytes)| bytes.len() > MAX_IMPORT_BYTES)
+        {
+            return Err(StorageError::InvalidProfile(
+                "Profile assets exceed size limits".into(),
+            ));
+        }
+        let staged = tempfile::tempdir_in(self.data_dir.join("profiles"))?;
+        for (path, bytes) in files {
+            atomic_write(&staged.path().join(path), bytes)?;
+        }
+        validate_convolutions(staged.path(), &parsed)?;
+        let trim = manual_trim_db.clamp(-24.0, 24.0);
         let root = self.profile_dir(id);
-        fs::create_dir_all(root.join("assets"))?;
+        create_private_dirs(root.join("assets"))?;
         for (path, bytes) in files {
             atomic_write(&root.join(path), bytes)?;
         }
@@ -479,9 +517,9 @@ impl Storage {
         let destination = directory.join(kind.file_name());
         match source {
             Some(source) => {
-                let text = fs::read_to_string(source)?;
+                let text = read_text(source, MAX_PROFILE_BYTES)?;
                 crate::parse_curve(&text, kind).map_err(StorageError::InvalidProfile)?;
-                fs::create_dir_all(&directory)?;
+                create_private_dirs(&directory)?;
                 let sidecar = directory.join(kind.metadata_file_name());
                 if sidecar.exists() {
                     fs::remove_file(sidecar)?;
@@ -546,7 +584,7 @@ impl Storage {
                 crate::MAX_PLACEMENTS
             )));
         }
-        let text = fs::read_to_string(source)?;
+        let text = read_text(source, MAX_PROFILE_BYTES)?;
         crate::parse_curve(&text, crate::CurveKind::Measurement)
             .map_err(StorageError::InvalidProfile)?;
         let next = existing
@@ -626,7 +664,7 @@ impl Storage {
                 fs::remove_file(path)?;
             }
         } else {
-            fs::create_dir_all(&directory)?;
+            create_private_dirs(&directory)?;
             atomic_write(&path, &serde_json::to_vec_pretty(&adjustment)?)?;
         }
         Ok(self.curves(id))
@@ -739,25 +777,37 @@ impl Storage {
         if !library.profiles.contains_key(id) {
             return Err(StorageError::MissingProfile(id.into()));
         }
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(self.profile_path(id), destination)?;
-        let source_assets = self.profile_dir(id).join("assets");
-        if source_assets.exists() {
-            let destination_assets = destination
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join("assets");
-            fs::create_dir_all(&destination_assets)?;
-            for entry in fs::read_dir(source_assets)? {
-                let entry = entry?;
-                if entry.file_type()?.is_file() {
-                    fs::copy(entry.path(), destination_assets.join(entry.file_name()))?;
-                }
-            }
-        }
+        let export = self.export_contents(library, id)?;
+        export.write_new(destination)?;
         Ok(())
+    }
+
+    pub fn export_contents(
+        &self,
+        library: &Library,
+        id: &str,
+    ) -> Result<ExportedProfile, StorageError> {
+        let record = library
+            .profiles
+            .get(id)
+            .ok_or_else(|| StorageError::MissingProfile(id.into()))?;
+        let profile = self.get_profile(record)?;
+        self.validate_stored_convolutions(id, &parse_text(&record.name, &profile.text))?;
+        let files = self
+            .profile_files(id)?
+            .into_iter()
+            .filter(|path| path.starts_with("assets/"))
+            .map(|path| {
+                Ok((
+                    path.clone(),
+                    read_bytes(&self.profile_dir(id).join(&path), MAX_IMPORT_BYTES)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, StorageError>>()?;
+        Ok(ExportedProfile {
+            text: profile.text,
+            files,
+        })
     }
 
     pub fn parsed_profile(
@@ -769,7 +819,7 @@ impl Storage {
             .profiles
             .get(id)
             .ok_or_else(|| StorageError::MissingProfile(id.into()))?;
-        let text = fs::read_to_string(self.profile_path(id))?;
+        let text = read_text(&self.profile_path(id), MAX_PROFILE_BYTES)?;
         Ok((parse_text(&record.name, &text), record.manual_trim_db))
     }
 
@@ -781,51 +831,7 @@ impl Storage {
         if profile.convolutions.is_empty() {
             return Ok(());
         }
-        let root = fs::canonicalize(self.profile_dir(id))?;
-        for convolution in &profile.convolutions {
-            if convolution.path.is_absolute() {
-                return Err(StorageError::InvalidProfile(format!(
-                    "Convolution asset must use a portable path inside the profile: {}",
-                    convolution.path.display()
-                )));
-            }
-            let requested = self.profile_dir(id).join(&convolution.path);
-            let canonical = fs::canonicalize(&requested).map_err(|_| {
-                StorageError::InvalidProfile(format!(
-                    "Convolution asset does not exist: {}",
-                    convolution.path.display()
-                ))
-            })?;
-            if !canonical.starts_with(&root) {
-                return Err(StorageError::InvalidProfile(format!(
-                    "Convolution asset escapes the profile directory: {}",
-                    convolution.path.display()
-                )));
-            }
-            let Some((frames, sample_rate, channels)) =
-                crate::pipewire::audio_file_info(&canonical)
-            else {
-                return Err(StorageError::InvalidProfile(format!(
-                    "Could not decode convolution asset {}",
-                    convolution.path.display()
-                )));
-            };
-            if frames <= 0 || sample_rate <= 0 || channels == 0 {
-                return Err(StorageError::InvalidProfile(format!(
-                    "Convolution asset is empty: {}",
-                    convolution.path.display()
-                )));
-            }
-            if frames as f64 / sample_rate as f64 > 10.0 {
-                return Err(StorageError::InvalidProfile(format!(
-                    "Convolution asset is longer than 10 seconds: {}",
-                    convolution.path.display()
-                )));
-            }
-            crate::validate_impulse(channels, convolution.channels, profile.convolutions.len())
-                .map_err(StorageError::InvalidProfile)?;
-        }
-        Ok(())
+        validate_convolutions(&self.profile_dir(id), profile)
     }
 }
 
@@ -929,7 +935,7 @@ pub fn is_sync_path(path: &str) -> bool {
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
+    create_private_dirs(parent)?;
     let mut temp = NamedTempFile::new_in(parent)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
@@ -981,6 +987,55 @@ fn unique_asset_path(dir: &Path, file_name: &str) -> PathBuf {
 #[cfg(test)]
 mod sync_tests {
     use super::*;
+
+    #[test]
+    fn synced_text_and_assets_are_validated_before_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        storage
+            .write_synced_profile(&mut library, "abc", "Good", 0.0, "Preamp: -2 dB", &[])
+            .unwrap();
+        for text in [
+            "Include: child.txt".to_owned(),
+            "Convolution: /tmp/ir.wav".into(),
+            "Convolution: assets/missing.wav".into(),
+            "x".repeat(MAX_PROFILE_BYTES + 1),
+        ] {
+            assert!(
+                storage
+                    .write_synced_profile(&mut library, "abc", "Bad", 0.0, &text, &[])
+                    .is_err()
+            );
+            assert_eq!(
+                storage.get_profile(&library.profiles["abc"]).unwrap().text,
+                "Preamp: -2 dB"
+            );
+        }
+    }
+
+    #[test]
+    fn export_does_not_replace_existing_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profile.txt");
+        let export = ExportedProfile {
+            text: "Preamp: -3 dB".into(),
+            files: vec![],
+        };
+        export.write_new(&path).unwrap();
+        assert!(export.write_new(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), export.text);
+        let assets = temp.path().join("assets");
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::write(assets.join("ir.wav"), "original").unwrap();
+        let export = ExportedProfile {
+            text: "Preamp: -4 dB".into(),
+            files: vec![("assets/ir.wav".into(), b"new".to_vec())],
+        };
+        assert!(export.write_new(&temp.path().join("other.txt")).is_err());
+        assert_eq!(std::fs::read(assets.join("ir.wav")).unwrap(), b"original");
+        assert!(!temp.path().join("other.txt").exists());
+    }
 
     #[test]
     fn synced_profiles_replace_their_files() {
@@ -1634,7 +1689,7 @@ mod tests {
     fn older_state_migrates_with_an_empty_remembered_device_registry() {
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config");
-        std::fs::create_dir_all(&config).unwrap();
+        create_private_dirs(&config).unwrap();
         std::fs::write(
             config.join("state.json"),
             r#"{"schema_version":1,"profiles":{},"assignments":{},"bypassed_devices":[],"global_bypass":false}"#,
@@ -1651,7 +1706,7 @@ mod tests {
     fn newer_state_schema_is_rejected_without_rewriting_it() {
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config");
-        std::fs::create_dir_all(&config).unwrap();
+        create_private_dirs(&config).unwrap();
         let state = config.join("state.json");
         let original = br#"{"schema_version":999,"profiles":{},"assignments":{},"bypassed_devices":[],"global_bypass":false}"#;
         std::fs::write(&state, original).unwrap();
@@ -1721,6 +1776,11 @@ mod tests {
             .unwrap();
         let source = temp.path().join("room.wav");
         write_test_wav(&source);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o777)).unwrap();
+        }
         let updated = storage
             .set_convolution(&library, &profile.id, &source, ChannelSelection::All)
             .unwrap();
@@ -1728,11 +1788,52 @@ mod tests {
         assert_eq!(parsed.filters.len(), 1);
         assert_eq!(parsed.convolutions.len(), 1);
         assert!(parsed.convolutions[0].path.starts_with("assets"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = storage
+                .profile_dir(&profile.id)
+                .join(&parsed.convolutions[0].path);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(path.parent().unwrap())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o077,
+                0
+            );
+        }
         assert!(
             storage
                 .profile_dir(&profile.id)
                 .join(&parsed.convolutions[0].path)
                 .exists()
+        );
+    }
+
+    #[test]
+    fn profile_info_does_not_inspect_external_impulses() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        let profile = storage.create_profile(&mut library, "IR").unwrap();
+        let external = temp.path().join("room.wav");
+        write_test_wav(&external);
+        std::fs::write(
+            storage.profile_path(&profile.id),
+            format!("Convolution: {}", external.display()),
+        )
+        .unwrap();
+        assert_eq!(
+            storage
+                .get_profile(&library.profiles[&profile.id])
+                .unwrap()
+                .impulse_layout,
+            None
         );
     }
 
@@ -1765,4 +1866,149 @@ mod tests {
                 .is_err()
         );
     }
+}
+
+fn validate_convolutions(directory: &Path, profile: &ProfileDocument) -> Result<(), StorageError> {
+    if profile.convolutions.is_empty() {
+        return Ok(());
+    }
+    if profile.convolutions.len() > 4 {
+        return Err(StorageError::InvalidProfile(
+            "At most four convolutions are supported".into(),
+        ));
+    }
+    let root = fs::canonicalize(directory)?;
+    for convolution in &profile.convolutions {
+        if convolution.path.is_absolute() {
+            return Err(StorageError::InvalidProfile(format!(
+                "Convolution asset must use a portable path inside the profile: {}",
+                convolution.path.display()
+            )));
+        }
+        let requested = directory.join(&convolution.path);
+        let canonical = fs::canonicalize(&requested).map_err(|_| {
+            StorageError::InvalidProfile(format!(
+                "Convolution asset does not exist: {}",
+                convolution.path.display()
+            ))
+        })?;
+        if !canonical.starts_with(&root) {
+            return Err(StorageError::InvalidProfile(format!(
+                "Convolution asset escapes the profile directory: {}",
+                convolution.path.display()
+            )));
+        }
+        crate::file_io::open_regular(&canonical, MAX_IMPORT_BYTES)?;
+        let Some((frames, sample_rate, channels)) = crate::pipewire::audio_file_info(&canonical)
+        else {
+            return Err(StorageError::InvalidProfile(format!(
+                "Could not decode convolution asset {}",
+                convolution.path.display()
+            )));
+        };
+        if frames <= 0 || !(8_000..=384_000).contains(&sample_rate) || channels == 0 {
+            return Err(StorageError::InvalidProfile(format!(
+                "Convolution asset is empty: {}",
+                convolution.path.display()
+            )));
+        }
+        if frames as f64 / sample_rate as f64 > 10.0 {
+            return Err(StorageError::InvalidProfile(format!(
+                "Convolution asset is longer than 10 seconds: {}",
+                convolution.path.display()
+            )));
+        }
+        crate::validate_impulse(channels, convolution.channels, profile.convolutions.len())
+            .map_err(StorageError::InvalidProfile)?;
+    }
+    Ok(())
+}
+
+fn validate_text_size(text: &str) -> Result<(), StorageError> {
+    if text.len() > MAX_PROFILE_BYTES {
+        return Err(StorageError::InvalidProfile(
+            "Profile text is too large".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn create_private_dirs(path: impl AsRef<Path>) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ExportedProfile {
+    pub text: String,
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+impl ExportedProfile {
+    pub fn write_new(&self, destination: &Path) -> Result<(), StorageError> {
+        validate_text_size(&self.text)?;
+        if self.files.iter().any(|(path, bytes)| {
+            !is_sync_path(path) || !path.starts_with("assets/") || bytes.len() > MAX_IMPORT_BYTES
+        }) {
+            return Err(StorageError::InvalidProfile("Invalid export assets".into()));
+        }
+        if let Some(parent) = destination
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            create_private_dirs(parent)?;
+        }
+        // Reserve every destination before writing any contents.
+        let mut destinations = Vec::new();
+        let mut created = Vec::new();
+        let result = (|| -> Result<(), StorageError> {
+            destinations.push((new_export_file(destination)?, self.text.as_bytes()));
+            created.push(destination.to_owned());
+            for (path, bytes) in &self.files {
+                let path = destination
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(path);
+                create_private_dirs(path.parent().unwrap())?;
+                destinations.push((new_export_file(&path)?, bytes.as_slice()));
+                created.push(path);
+            }
+            for (file, bytes) in &mut destinations {
+                file.write_all(bytes)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            drop(destinations);
+            for path in created {
+                let _ = fs::remove_file(path);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+fn new_export_file(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Expected a regular export file",
+        ));
+    }
+    Ok(file)
 }

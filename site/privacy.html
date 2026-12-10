@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Privacy · MassiveEQ</title>
   <meta name="description" content="What MassiveEQ's optional profile sync stores, why, for how long, and how to delete it.">
   <meta name="theme-color" content="#000000">
@@ -18,7 +19,7 @@
   <meta property="og:image" content="https://massiveeq.org/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="MassiveEQ: One EQ for every app you listen with. Linux and Android.">
+  <meta property="og:image:alt" content="MassiveEQ: system-wide parametric EQ for Linux, macOS, and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,13 +28,12 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
-        <a href="./#features"><span>01</span> Features</a>
-        <a href="./#get"><span>03</span> Get</a>
+        <a href="./#get"><span>01</span> Builds</a>
+        <a href="./#features"><span>02</span> Features</a>
         <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
       </nav>
       <div class="header-actions">
-        <a class="button" href="./#support">Support</a>
-        <a class="button primary" data-download href="./#get">Download ↓</a>
+        <a class="button" data-download href="./#get">Download ↓</a>
       </div>
     </div>
   </header>
@@ -91,7 +91,6 @@
       <nav aria-label="Footer">
         <a href="https://github.com/massiveadam/massiveeq">Source</a>
         <a href="./">Home</a>
-        <a href="./#support">Support</a>
       </nav>
       <img class="footer-mark" src="logo.svg" alt="" width="3174" height="815" loading="lazy">
     </div>

@@ -118,11 +118,10 @@ fun requestUnrestricted(context: Context) {
         .onFailure { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
 }
 
-/** The project's pages. Donations are voluntary; nothing in the app depends on them. */
+/** The project's pages. */
 object Links {
     const val WEBSITE = "https://massiveeq.org"
     const val PRIVACY = "https://massiveeq.org/privacy"
-    const val SUPPORT = "https://liberapay.com/massiveadam"
     const val SOURCE = "https://github.com/massiveadam/massiveeq"
 }
 

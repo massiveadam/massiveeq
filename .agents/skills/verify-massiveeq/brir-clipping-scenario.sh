@@ -1,4 +1,4 @@
-# Run only inside devbox/massiveeq-shot.sh's private PipeWire/D-Bus session.
+# Run only inside the $MEQ_DEVBOX/massiveeq-shot.sh harness's private PipeWire/D-Bus session.
 # Optional BRIR_CLIPPING_IR tests a supplied 24-bit four-channel WAV/IRS too.
 # BRIR_EXPECT_LIMITED=0 records the old behavior for before/after comparison.
 prepare() {

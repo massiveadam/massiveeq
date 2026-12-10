@@ -35,14 +35,14 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The version comes from git describe.
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Build OBS sources
         run: scripts/obs-source.sh obs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: obs-sources
           path: obs/
@@ -64,8 +64,8 @@ jobs:
           - { id: debian-13, name: Debian 13, image: 'debian:trixie', kind: deb, cloudsmith: debian/trixie }
           - { id: ubuntu-26.04, name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb, cloudsmith: ubuntu/resolute }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: obs-sources
           path: obs
@@ -77,7 +77,7 @@ jobs:
             "${{ matrix.image }}" bash /test.sh "${{ matrix.kind }}"
       - name: Record the Cloudsmith target
         run: echo "${{ matrix.kind }} ${{ matrix.cloudsmith }}" | sudo tee obs/dist/TARGET
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.id }}
           path: obs/dist/
@@ -85,8 +85,9 @@ jobs:
 
   cloudsmith:
     needs: test-build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: packages
     env:
       CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
       REPO: ${{ vars.CLOUDSMITH_OWNER || 'massiveadam' }}/${{ vars.CLOUDSMITH_REPO || 'massiveeq' }}
@@ -100,7 +101,7 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.creds.outputs.ready == 'true'
         with:
           pattern: package-*
@@ -108,7 +109,7 @@ jobs:
       - name: Publish the tested packages
         if: steps.creds.outputs.ready == 'true'
         run: |
-          pip install --quiet cloudsmith-cli
+          pip install --quiet cloudsmith-cli==1.32.2
           for dir in packages/package-*; do
             read -r kind target < "$dir/TARGET"
             for file in "$dir"/*."$kind"; do
@@ -119,8 +120,9 @@ jobs:
 
   obs:
     needs: test-build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: packages
     env:
       OBS_USERNAME: ${{ secrets.OBS_USERNAME }}
       OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
@@ -135,9 +137,9 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.creds.outputs.ready == 'true'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.creds.outputs.ready == 'true'
         with:
           name: obs-sources

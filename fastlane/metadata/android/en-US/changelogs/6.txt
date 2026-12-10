@@ -1,0 +1,1 @@
+Knobs are now plain caps with a coloured dot, matching the desktop and Mac apps.

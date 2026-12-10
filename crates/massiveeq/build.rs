@@ -10,6 +10,14 @@ fn main() {
         .or_else(git_commit)
         .unwrap_or_else(|| "unknown".to_owned());
     println!("cargo:rustc-env=MASSIVEEQ_BUILD_COMMIT={commit}");
+
+    // The stable AUR package checks releases; everything else follows main.
+    println!("cargo:rerun-if-env-changed=MASSIVEEQ_UPDATE_CHANNEL");
+    let channel = match env::var("MASSIVEEQ_UPDATE_CHANNEL").as_deref() {
+        Ok("release") => "release",
+        _ => "git",
+    };
+    println!("cargo:rustc-env=MASSIVEEQ_UPDATE_CHANNEL={channel}");
 }
 
 fn watch_git_revision() {

@@ -2,7 +2,7 @@
 """Real GTK input workspace persistence and playback isolation checks.
 
 Run inside input-workspace-scenario.sh, never against normal profile storage.
-Needs the existing devbox UI helper and wtype. Does not start the real input service.
+Needs the $MEQ_DEVBOX UI helper and wtype. Does not start the real input service.
 """
 import json
 import math
@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, '/home/adam/Playground/devbox')
+sys.path.insert(0, os.environ.get('MEQ_DEVBOX', os.path.expanduser('~/Playground/devbox')))
 import ui
 import pointer
 from gi.repository import Atspi
@@ -83,7 +83,7 @@ time.sleep(.4)
 followed = panel_rect()
 assert abs(followed.x-floating.x)+abs(followed.y-floating.y) > 10, (floating,followed)
 # Changing a control while the pointer is over the panel must not move it.
-hover = subprocess.Popen(['python3', '/home/adam/Playground/devbox/pointer.py', f'move {followed.x+followed.width/2} {followed.y+followed.height/2}', 'sleep 4'])
+hover = subprocess.Popen(['python3', os.path.join(os.environ.get('MEQ_DEVBOX', os.path.expanduser('~/Playground/devbox')), 'pointer.py'), f'move {followed.x+followed.width/2} {followed.y+followed.height/2}', 'sleep 4'])
 time.sleep(1.7)
 ui.main(['setnamedvalue', 'Input band Frequency', '2200'])
 saved()

@@ -9,7 +9,6 @@
   <url type="homepage">https://github.com/massiveadam/massiveeq</url>
   <description>
     <p>MassiveEQ is a system-wide equalizer for PipeWire. It applies parametric, graphic, per-ear, and convolution equalization to each playback device, and optional EQ, noise reduction, gate, and compression to a microphone.</p>
-    <p>MassiveEQ is an independent project and is not affiliated with Headphones.com or GraphWorks.</p>
   </description>
   <launchable type="desktop-id">org.massiveeq.MassiveEQ.desktop</launchable>
   <provides>
@@ -18,6 +17,21 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.1" date="2026-12-10" type="stable">
+      <description>
+        <p>A stable AUR package that follows releases, typed values that accept a decimal comma, and updated dependencies.</p>
+      </description>
+    </release>
+    <release version="1.2.0" date="2026-12-10" type="stable">
+      <description>
+        <p>Security and reliability fixes across sync, profile import and export, impulse responses and the background service, and custom GTK themes can style the window buttons again.</p>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-10" type="stable">
+      <description>
+        <p>A plugin-style band strip, dot-cap knobs, an editor that fits small screens and tiled windows, target bass and treble controls, and fixes for USB DACs listed twice and Bluetooth call mode.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-29" type="stable">
       <description>
         <p>First stable release: a microphone Input workspace, a bass fit from measurements, a personal EQ guide, desktop accent colors, volume control in MassiveEQ, measurement averaging and placements, and Equalizer APO-exact filter design.</p>

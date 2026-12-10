@@ -27,7 +27,7 @@ jobs:
           rustup default stable
           rustup component add rustfmt clippy
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The AUR sync refuses to publish when these drift, so catch it before merge.
       - name: Check AUR .SRCINFO matches PKGBUILD
@@ -60,8 +60,25 @@ jobs:
       - name: Test microphone configuration and routing
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_microphone.py -v
 
+      # Build first, so the 30 s limit below only covers the test itself.
+      - name: Build input profile switching test
+        run: cargo test -p massiveeq --release --locked --no-run
+
       - name: Test input profile switching during autosave
         run: >-
           dbus-run-session -- xvfb-run -a env GSK_RENDERER=cairo GDK_DEBUG=no-portals GIO_USE_VFS=local
           timeout 30s cargo test -p massiveeq --release --locked
           switching_input_profile_preserves -- --ignored
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      # Fails on known vulnerabilities in Cargo.lock. "Unmaintained" notices
+      # are printed as warnings.
+      - name: Check Rust dependencies against the RustSec database
+        run: cargo audit

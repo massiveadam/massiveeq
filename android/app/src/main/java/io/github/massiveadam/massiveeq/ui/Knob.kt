@@ -130,7 +130,7 @@ fun Knob(
     if (editing) {
         ValueDialog(
             title = label,
-            initial = display.filter { it.isDigit() || it == '.' || it == '-' || it == '+' || it == 'k' },
+            initial = display.replace(',', '.').filter { it.isDigit() || it == '.' || it == '-' || it == '+' || it == 'k' },
             parse = parse,
             onDismiss = { editing = false },
             onConfirm = {
@@ -152,7 +152,8 @@ fun ValueDialog(
     onConfirm: (Double) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial) }
-    val parsed = parse(text)
+    // Some keyboards type a decimal comma; read it as a point.
+    val parsed = parse(text.replace(',', '.'))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = Type.title) },

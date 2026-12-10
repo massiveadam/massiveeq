@@ -32,6 +32,23 @@ else:
     elif len(changelog.read_bytes()) > 500:
         problems.append(f"{changelog} is over F-Droid's 500-byte limit")
 
+# The stable AUR package must build and install exactly what massiveeq-git does.
+def aur_shared(text, stable):
+    text = re.sub(r"(?ms)^pkgver\(\) \{.*?^\}\n\n", "", text)
+    text = re.sub(r"(?m)^(pkgname|pkgver|pkgrel|makedepends|provides|conflicts|source|sha256sums)=.*\n", "", text)
+    if stable:
+        text = text.replace('"$pkgname-$pkgver"', '"$pkgname"')
+        text = re.sub(r"(?m)^  # The editor checks GitHub releases.*\n", "", text)
+        text = re.sub(r"(?m)^  export MASSIVEEQ_UPDATE_CHANNEL=release\n", "", text)
+    return text
+
+stable = Path("packaging/aur/massiveeq/PKGBUILD").read_text()
+if aur_shared(Path("PKGBUILD").read_text(), False) != aur_shared(stable, True):
+    problems.append("packaging/aur/massiveeq/PKGBUILD differs from PKGBUILD beyond its source and version")
+stable_version = re.search(r"(?m)^pkgver=(.+)$", stable)
+if not stable_version or stable_version.group(1) != cargo_version:
+    problems.append(f"packaging/aur/massiveeq/PKGBUILD pkgver is not Cargo.toml's {cargo_version}")
+
 for line in problems:
     print(f"release metadata: {line}", file=sys.stderr)
 sys.exit(1 if problems else 0)

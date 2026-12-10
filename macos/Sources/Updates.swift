@@ -79,8 +79,11 @@ struct MacRelease: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let entries = try decoder.decode([Entry].self, from: data)
         return entries.compactMap { entry -> MacRelease? in
-            guard !entry.draft, entry.tagName.hasPrefix("macos-v") else { return nil }
-            let name = String(entry.tagName.dropFirst("macos-v".count))
+            // Stable releases (vX.Y.Z) and Mac-only previews (macos-vX.Y.Z) both
+            // carry a Mac ZIP; the highest version wins.
+            guard !entry.draft,
+                  let prefix = ["macos-v", "v"].first(where: { entry.tagName.hasPrefix($0) }) else { return nil }
+            let name = String(entry.tagName.dropFirst(prefix.count))
             guard let version = MacVersion(name) else { return nil }
             let filename = "MassiveEQ-macOS-\(name).zip"
             let address = "\(repository)/download/\(entry.tagName)/\(filename)"
@@ -175,7 +178,7 @@ struct MacUpdateSignature: Sendable {
         var pinned: SecRequirement?
         guard SecRequirementCreateWithString(Self.releaseRequirement as CFString, SecCSFlags(), &pinned) == errSecSuccess,
               let pinned,
-              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode),
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures),
                                          pinned) == errSecSuccess else { return false }
         // An ad hoc build has no certificate to compare. Its only upgrade
         // path is to the pinned release identity.
@@ -227,7 +230,8 @@ enum MacUpdateInstaller {
         let staging = parent.appending(path: ".MassiveEQ-update-\(UUID().uuidString)", directoryHint: .isDirectory)
         try files.createDirectory(at: staging, withIntermediateDirectories: false,
                                   attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: staging) }
+        var removeStaging = true
+        defer { if removeStaging { try? files.removeItem(at: staging) } }
         _ = try run("/usr/bin/ditto", ["-x", "-k", archive.path, staging.path])
         let candidate = staging.appending(path: "MassiveEQ.app", directoryHint: .isDirectory)
         let attributes = try candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -248,6 +252,13 @@ enum MacUpdateInstaller {
         // to a complete bundle, even if the app exits during the exchange.
         guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, app.path, UInt32(RENAME_SWAP)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard signature.accepts(app) else {
+            guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, app.path, UInt32(RENAME_SWAP)) == 0 else {
+                removeStaging = false
+                throw UpdateError.failed("The installed update failed verification. The previous app is saved at \(candidate.path).")
+            }
+            throw UpdateError.failed("The installed update failed verification. The previous app was restored.")
         }
     }
 

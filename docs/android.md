@@ -3,13 +3,22 @@
 MassiveEQ for Android is available as a preview build for Android 13 and later.
 It provides playback EQ. The microphone EQ and voice controls are on Linux.
 
-Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.4).
+Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.8).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
 the notification. Install updates from the same channel. To switch from a
 CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
 signing keys. Updates from the signed 0.1.2 release install in place.
+
+Release APKs are signed with one key. Its certificate SHA-256 is:
+
+```
+ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7
+```
+
+Check a download with `apksigner verify --print-certs MassiveEQ-*.apk`. An APK
+signed with any other key isn't from this project.
 
 ## Playback mode
 
@@ -38,8 +47,10 @@ record from the microphone. If the source audio cannot be captured and
 muted, it plays unprocessed. Other session effects can prevent muting.
 An app's own volume fades and ducking may differ in the copied stream.
 
-The ADB grant lets MassiveEQ inspect Android's audio routes to identify
-the exact sessions copied to its recorder. To remove it, turn EQ off and run:
+`android.permission.DUMP` is a broad Android diagnostic permission: granting it
+allows the app to read diagnostic dumps from Android system services, not only
+audio routing. MassiveEQ only reads `media.audio_policy` to identify the exact
+sessions copied to its recorder. To remove the grant, turn EQ off and run:
 
 ```sh
 adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP

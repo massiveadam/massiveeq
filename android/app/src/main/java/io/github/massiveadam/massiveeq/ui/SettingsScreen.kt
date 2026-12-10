@@ -1,5 +1,6 @@
 package io.github.massiveadam.massiveeq.ui
 
+import java.util.Locale
 import android.annotation.SuppressLint
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
@@ -76,6 +77,11 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                     Note("adb shell pm grant ${context.packageName} ${ProjectionEngine.DUMP_PERMISSION}")
                 }
             }
+            Note(
+                "Note: android.permission.DUMP lets an app read diagnostic dumps from Android system " +
+                    "services, not only audio routing. MassiveEQ only reads media.audio_policy to " +
+                    "identify captured sessions. Revoke it anytime with adb shell pm revoke.",
+            )
             engine.captureStatus?.let { Note(it) }
         } else {
             Note("Routes supported playback directly through MassiveEQ using Shizuku.")
@@ -133,18 +139,17 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
             listOf(
                 "STATE" to if (engine.running) "running" else if (engine.connected) "connected" else "off",
                 "RATE" to if (info.sampleRate > 0) "${info.sampleRate / 1000.0} kHz" else "—",
-                "FILTER DELAY" to if (info.sampleRate > 0) String.format("%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
+                "FILTER DELAY" to if (info.sampleRate > 0) String.format(Locale.ROOT, "%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
         SettingsSection("ABOUT")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "MassiveEQ is free and open source. If it's useful to you, a donation helps keep sync running.",
+                "MassiveEQ is free and open source.",
                 style = SettingsType.note,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Link("SUPPORT MASSIVEEQ", Links.SUPPORT)
                 Link("WEBSITE", Links.WEBSITE)
                 Link("PRIVACY", Links.PRIVACY)
                 Link("SOURCE", Links.SOURCE)
