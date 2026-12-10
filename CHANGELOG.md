@@ -29,7 +29,8 @@
 - The selected band's panel is one plugin-style strip: filter type, three
   knobs with their value beside them, then ear, power and delete. It covers
   less of the curve and wraps on narrow graphs. The mic EQ uses it too.
-- Every knob is now a plain cap with a coloured dot.
+- Every knob is now a plain cap with a coloured dot, on Linux, Android and
+  macOS.
 
 ### Fixed
 
