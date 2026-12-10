@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Window buttons are visible with macOS-style GTK themes, which left an empty gap before the logo. Reported by sedna.wav.
+- Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
 
 ## 1.1.0 — 2026-12-10
 
