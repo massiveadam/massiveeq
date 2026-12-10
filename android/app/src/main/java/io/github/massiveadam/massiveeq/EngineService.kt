@@ -14,12 +14,16 @@ import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import org.json.JSONObject
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -55,10 +59,17 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
     }
 
     private val lock = Any()
+    private val allowedUid: Int = run {
+        val fromBase = baseContext.applicationInfo?.takeIf {
+            it.packageName == BuildConfig.APPLICATION_ID && it.uid > 0
+        }?.uid
+        fromBase ?: context.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0)
+    }
     private val engine: Long
     private val profileDir = File(context.cacheDir, "massiveeq-profile")
     private var policy: Any? = null
     private var worker: Thread? = null
+    @Volatile private var currentRecord: AudioRecord? = null
     @Volatile private var currentTrack: AudioTrack? = null
     @Volatile private var running = false
     @Volatile private var lastError = ""
@@ -72,10 +83,20 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
     private val callbackHandler = Handler(callbacks.looper)
 
     init {
+        check(allowedUid > 0) { "could not resolve app uid" }
         HiddenApiBypass.addHiddenApiExemptions("")
         Native.load(baseContext.applicationInfo.nativeLibraryDir)
         engine = Native.engineCreate(SAMPLE_RATE, QUANTUM)
         check(engine != 0L) { "engine could not be created" }
+    }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        val caller = Binder.getCallingUid()
+        if (!isCallerAllowed(caller, code, allowedUid, Process.myUid())) {
+            Log.w(TAG, "Rejected binder transaction $code from uid $caller")
+            throw SecurityException("Unauthorized caller")
+        }
+        return super.onTransact(code, data, reply, flags)
     }
 
     override fun start(): String = synchronized(lock) {
@@ -114,19 +135,25 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         assets: Array<ParcelFileDescriptor>,
     ): String = synchronized(lock) {
         try {
+            check(assetNames.size == assets.size) { "asset list mismatch" }
+            check(assetNames.size <= MAX_ASSETS) { "too many impulse response assets" }
             // A fresh directory per load, so assets from a previous profile never linger.
             profileDir.deleteRecursively()
             val assetDir = File(profileDir, "assets").apply { mkdirs() }
-            assetNames.zip(assets).forEach { (name, descriptor) ->
-                val target = File(assetDir, File(name).name)
-                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
-                    target.outputStream().use { input.copyTo(it) }
+            for (i in assetNames.indices) {
+                val name = assetNames[i]
+                check(isSafeAssetName(name)) { "invalid asset name" }
+                val target = File(assetDir, name)
+                ParcelFileDescriptor.AutoCloseInputStream(assets[i]).use { input ->
+                    target.outputStream().use { copyBounded(input, it, MAX_DECODED_IR_BYTES) }
                 }
             }
             Native.engineLoad(engine, text, profileDir.absolutePath, trimDb, bypassed)
         } catch (t: Throwable) {
             Log.e(TAG, "load failed", t)
             "${t.javaClass.simpleName}: ${t.message}"
+        } finally {
+            assets.forEach { runCatching { it.close() } }
         }
     }
 
@@ -148,7 +175,7 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         .put("peak", peak.toDouble())
         .put("underruns", underruns)
         .put("route", route)
-        .put("latency_frames", Native.engineLatency(engine))
+        .put("latency_frames", Native.engineLatency(engine).coerceAtLeast(0))
         .put("sample_rate", SAMPLE_RATE)
         .put("error", lastError)
         .toString()
@@ -234,6 +261,11 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
 
     @SuppressLint("MissingPermission")
     private fun startLocked() {
+        worker?.let { old ->
+            if (old.isAlive) old.join(JOIN_TIMEOUT_MS)
+            check(!old.isAlive) { "previous audio thread is still stopping" }
+            worker = null
+        }
         // The remote submix behind a loopback mix only offers 16-bit PCM.
         val captureFormat = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -283,6 +315,7 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         policy = newPolicy
 
         val record = createLoopbackRecord(newPolicy, mix!!, captureFormat)
+        currentRecord = record
         check(record.state == AudioRecord.STATE_INITIALIZED) { "loopback AudioRecord not initialized" }
 
         val minTrack = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
@@ -379,12 +412,14 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             while (running) {
                 input.clear()
                 val bytes = record.read(input, samples * 2, AudioRecord.READ_BLOCKING)
+                if (!running) break
                 if (bytes <= 0) {
                     if (bytes < 0) error("AudioRecord.read returned $bytes")
                     continue
                 }
                 val written = Native.engineProcess(engine, input, output, bytes / 2)
                 check(written >= 0) { "engine rejected the audio buffers" }
+                if (!running) break
                 for (i in 0 until written) blockPeak = maxOf(blockPeak, abs(floats.get(i)))
                 output.position(0).limit(written * 4)
                 track.write(output, written * 4, AudioTrack.WRITE_BLOCKING)
@@ -397,23 +432,28 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
                 }
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "pump failed", t)
-            lastError = "${t.javaClass.simpleName}: ${t.message}"
-            running = false
-            runCatching { listener?.onStopped(lastError) }
+            if (running) {
+                Log.e(TAG, "pump failed", t)
+                lastError = "${t.javaClass.simpleName}: ${t.message}"
+                running = false
+                runCatching { listener?.onStopped(lastError) }
+            }
         } finally {
-            currentTrack = null
+            if (currentRecord === record) currentRecord = null
+            if (currentTrack === track) currentTrack = null
             runCatching { record.stop() }
-            record.release()
+            runCatching { record.release() }
             runCatching { track.stop() }
-            track.release()
+            runCatching { track.release() }
         }
     }
 
     private fun stopLocked() {
         running = false
-        worker?.join(1000)
-        worker = null
+        runCatching { currentRecord?.stop() }
+        runCatching { currentTrack?.pause() }
+        runCatching { currentTrack?.flush() }
+        runCatching { currentTrack?.stop() }
         policy?.let { p ->
             runCatching {
                 val audioManager = context.getSystemService(AudioManager::class.java)
@@ -421,6 +461,26 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             }.onFailure { Log.e(TAG, "unregister failed", it) }
         }
         policy = null
+        val existing = worker
+        if (existing != null) {
+            existing.interrupt()
+            existing.join(JOIN_TIMEOUT_MS)
+            if (!existing.isAlive) {
+                worker = null
+            } else {
+                Log.w(TAG, "pump thread still alive after stop")
+            }
+        }
+        if (worker == null) {
+            currentRecord?.let {
+                currentRecord = null
+                runCatching { it.release() }
+            }
+            currentTrack?.let {
+                currentTrack = null
+                runCatching { it.release() }
+            }
+        }
     }
 
     companion object {
@@ -430,6 +490,44 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         private const val CHANNELS = 2
         /** Most frames per engine call; the loopback read is sized to it. */
         private const val QUANTUM = 256
+        private const val JOIN_TIMEOUT_MS = 2_000L
+        /** Matches AIDL `void destroy() = 16777114` (`FIRST_CALL_TRANSACTION + 16777114`). */
+        internal const val DESTROY_TRANSACTION = IBinder.FIRST_CALL_TRANSACTION + 16777114
+        internal const val MAX_ASSETS = 16
+        internal const val MAX_DECODED_IR_BYTES = 64L * 1024 * 1024 + 20L
+
+        internal fun isCallerAllowed(callerUid: Int, code: Int, appUid: Int, serviceUid: Int): Boolean {
+            if (appUid > 0 && callerUid == appUid) return true
+            val isShizukuServer =
+                callerUid == serviceUid || callerUid == Process.ROOT_UID || callerUid == Process.SHELL_UID
+            if (isShizukuServer &&
+                (code == DESTROY_TRANSACTION || code == IBinder.PING_TRANSACTION || code == IBinder.INTERFACE_TRANSACTION)
+            ) {
+                return true
+            }
+            return false
+        }
+
+        internal fun isSafeAssetName(name: String): Boolean =
+            name.isNotEmpty() &&
+                name != "." &&
+                name != ".." &&
+                '/' !in name &&
+                '\\' !in name &&
+                '\u0000' !in name
+
+        internal fun copyBounded(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                check(total <= maxBytes) { "decoded impulse response exceeds size limit" }
+                output.write(buffer, 0, read)
+            }
+            return total
+        }
         private val DEFAULT_USAGES = intArrayOf(
             AudioAttributes.USAGE_MEDIA,
             AudioAttributes.USAGE_GAME,
