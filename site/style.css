@@ -338,9 +338,9 @@ footer a:hover { color: var(--ink); }
 }
 
 @media (max-width: 640px) {
-  /* Logo left, Support right; the download CTA sits under the hero. */
+  /* Logo only; the download CTA sits under the hero. */
   .top .wrap { align-items: center; padding-block: 1.75rem 3.25rem; }
-  .header-actions [data-download] { display: none; }
+  .header-actions { display: none; }
   .button { padding: 0.85em 1em; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   /* Footer as a small spec block: name, then the links in two columns. */
