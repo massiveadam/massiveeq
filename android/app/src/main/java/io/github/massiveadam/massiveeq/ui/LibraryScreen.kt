@@ -1,6 +1,7 @@
 package io.github.massiveadam.massiveeq.ui
 
 import android.content.Context
+import androidx.compose.ui.text.style.TextOverflow
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -11,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +53,7 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(controller: Controller, onOpen: (ProfileInfo) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -77,18 +81,21 @@ fun LibraryScreen(controller: Controller, onOpen: (ProfileInfo) -> Unit, modifie
     }
 
     Column(modifier.fillMaxSize()) {
-        Row(
+        // A flow row so that with large system fonts the buttons drop below the
+        // title instead of squeezing it to a letter per line.
+        FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("PROFILES", style = Type.title, modifier = Modifier.weight(1f))
+            Text("PROFILES", style = Type.label, maxLines = 1, modifier = Modifier.weight(1f))
             Pill("NEW") { creating = true }
             Pill("IMPORT") { picker.launch(arrayOf("text/*", "application/octet-stream")) }
             Pill("PASTE") { pasting = true }
         }
         message?.let {
-            Text(it, style = Type.label.copy(color = Palette.accentText), modifier = Modifier.padding(horizontal = 16.dp))
+            Text(it, style = Type.note.copy(color = Palette.accentText), modifier = Modifier.padding(horizontal = 16.dp))
         }
         LazyColumn(
             Modifier.weight(1f),
@@ -183,8 +190,8 @@ private fun ProfileRow(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(profile.name, style = Type.value, maxLines = 1)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(profile.name, style = Type.value, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 buildString {
                     if (onCurrent) append("PLAYING ON ${currentOutput?.uppercase()}")
@@ -192,8 +199,9 @@ private fun ProfileRow(
                     else append("NOT ASSIGNED")
                     if (!profile.activatable) append(" · CANNOT PLAY")
                 },
-                style = Type.label.copy(color = if (onCurrent) Palette.accentText else Palette.muted),
+                style = Type.label.copy(color = if (onCurrent) Palette.green else Palette.muted),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (!onCurrent && currentOutput != null && profile.activatable) {

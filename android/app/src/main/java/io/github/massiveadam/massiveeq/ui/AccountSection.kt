@@ -1,6 +1,7 @@
 package io.github.massiveadam.massiveeq.ui
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,10 +53,10 @@ fun AccountSection(controller: Controller) {
         }
     }
 
-    Section("ACCOUNT")
+    SettingsSection("ACCOUNT", first = true)
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (status.signedIn) {
-            Text(status.email.orEmpty(), style = Type.value)
+            Text(status.email.orEmpty(), style = SettingsType.title)
             Text(
                 when {
                     syncing -> "SYNCING…"
@@ -75,53 +79,82 @@ fun AccountSection(controller: Controller) {
             }
             Text(
                 "Profiles sync between every device signed in to this account. Which output plays which profile stays on each device.",
-                style = Type.label,
+                style = SettingsType.note,
             )
         } else {
             Text(
                 "Sync profiles with MassiveEQ on your other phones and computers. Optional: without an account nothing leaves this phone.",
-                style = Type.label,
+                style = SettingsType.note,
             )
             Link("WHAT SYNC STORES: PRIVACY", Links.PRIVACY)
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it; codeSent = false },
-                label = { Text("Email") },
-                singleLine = true,
-                enabled = !busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
-                modifier = Modifier.fillMaxWidth(),
+            // Each field shares a row with the button that sends it, at the same height.
+            val fieldShape = RoundedCornerShape(50)
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Palette.text,
+                unfocusedBorderColor = Palette.border,
             )
-            if (codeSent) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
-                    label = { Text("6-digit code from the email") },
+                    value = email,
+                    onValueChange = { email = it; codeSent = false },
+                    placeholder = { Text("Email", style = SettingsType.title.copy(color = Palette.muted)) },
+                    textStyle = SettingsType.title,
                     singleLine = true,
                     enabled = !busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = fieldShape,
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
+                    modifier = Modifier.weight(1f).height(56.dp),
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!codeSent) {
-                    Pill("SEND CODE", active = true, enabled = !busy && email.contains('@')) {
+                    Pill("SEND CODE", Modifier.height(56.dp), enabled = !busy && email.contains('@')) {
                         run {
                             controller.startSignIn(email.trim()).also { if (it == null) codeSent = true }
                         }
                     }
-                } else {
-                    Pill("SIGN IN", active = true, enabled = !busy && code.length == 6) {
-                        run { controller.finishSignIn(email.trim(), code) }
-                    }
-                    Pill("NEW CODE", enabled = !busy) { run { controller.startSignIn(email.trim()) } }
                 }
             }
+            if (codeSent) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                        placeholder = { Text("6-digit code", style = SettingsType.title.copy(color = Palette.muted)) },
+                        textStyle = SettingsType.title,
+                        singleLine = true,
+                        enabled = !busy,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    )
+                    Pill("SIGN IN", Modifier.height(56.dp), enabled = !busy && code.length == 6) {
+                        run { controller.finishSignIn(email.trim(), code) }
+                    }
+                }
+                Pill("NEW CODE", enabled = !busy) { run { controller.startSignIn(email.trim()) } }
+            }
         }
-        message?.let { Text(it, style = Type.label.copy(color = Palette.red)) }
+        message?.let { Text(it, style = SettingsType.note.copy(color = Palette.red)) }
+        // The server and its change link read as one line.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("SERVER  ${status.server.removePrefix("https://")}", style = Type.label, modifier = Modifier.weight(1f), maxLines = 1)
-            Pill("CHANGE", enabled = !busy) { editingServer = true }
+            Text(
+                "SERVER  ${status.server.removePrefix("https://")}",
+                style = Type.label,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                "CHANGE",
+                style = Type.label.copy(
+                    color = if (busy) Palette.faint else Palette.text,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                ),
+                modifier = Modifier
+                    .clickable(enabled = !busy, role = androidx.compose.ui.semantics.Role.Button) { editingServer = true }
+                    .padding(horizontal = 10.dp, vertical = 14.dp),
+            )
         }
     }
 

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Setup and listening guide · MassiveEQ</title>
   <meta name="description" content="Install MassiveEQ on Arch Linux or Android and set up your first equalizer profile.">
   <meta name="theme-color" content="#000000">
@@ -18,7 +19,7 @@
   <meta property="og:image" content="https://massiveeq.org/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="MassiveEQ: One EQ for every app you listen with. Linux and Android.">
+  <meta property="og:image:alt" content="MassiveEQ: system-wide parametric EQ for Linux, macOS, and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,13 +28,12 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
-        <a href="./#features"><span>01</span> Features</a>
-        <a href="./#get"><span>03</span> Get</a>
+        <a href="./#get"><span>01</span> Builds</a>
+        <a href="./#features"><span>02</span> Features</a>
         <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
       </nav>
       <div class="header-actions">
-        <a class="button" href="./#support">Support</a>
-        <a class="button primary" data-download href="./#get">Download ↓</a>
+        <a class="button" data-download href="./#get">Download ↓</a>
       </div>
     </div>
   </header>
@@ -49,19 +49,20 @@
     <h2 id="linux">Install on Arch Linux</h2>
     <p>The packaged desktop build targets fully updated Arch Linux on x86-64. It uses PipeWire 1.4 or later and WirePlumber 0.5 or later.</p>
     <p>Install the AUR package with <code>yay</code>.</p>
-    <pre><code>yay -S massiveeq-git</code></pre>
+    <pre><code>yay -S massiveeq</code></pre>
+    <p><code>massiveeq</code> follows releases. <code>massiveeq-git</code> builds every change on <code>main</code>; update it with <code>yay -Syu --devel</code>. Installing one replaces the other.</p>
     <p>Open <strong>MassiveEQ</strong> from the application menu. You can also start the service and tray icon from a terminal.</p>
     <pre><code>systemctl --user enable --now massiveeq.service massiveeq-tray.service</code></pre>
 
     <h3>Install without an AUR helper</h3>
     <p>Install the build tools and clone the package. Review <code>PKGBUILD</code> before running <code>makepkg</code>.</p>
     <pre><code>sudo pacman -S --needed base-devel git
-git clone https://aur.archlinux.org/massiveeq-git.git
-cd massiveeq-git
+git clone https://aur.archlinux.org/massiveeq.git
+cd massiveeq
 makepkg -si</code></pre>
 
     <h3>Update</h3>
-    <p>Run <code>yay -S massiveeq-git</code>, or update through your usual AUR helper. If you built the package with <code>makepkg</code>, run <code>git pull</code> in the package checkout and then <code>makepkg -si</code>. Updates retain your profiles and output assignments.</p>
+    <p>Run <code>yay -Syu</code>, or use <strong>Update</strong> in the editor when it appears. If you built the package with <code>makepkg</code>, run <code>git pull</code> in the package checkout and then <code>makepkg -si</code>. Updates retain your profiles and output assignments.</p>
     <h3 id="linux-compatibility">Linux compatibility and source builds</h3>
     <p>Source builds need Rust 1.92 or later, GTK 4.18, libadwaita 1.7, PipeWire 1.4, and WirePlumber 0.5 or later. Verification covers x86-64 containers. Ubuntu 24.04 and its derivatives ship older versions of the desktop and audio libraries.</p>
 
@@ -78,10 +79,11 @@ cargo test --workspace --release --locked</code></pre>
     <h2 id="android">Install the Android preview</h2>
     <ol>
       <li>On Android 13 or later, install <a href="https://shizuku.rikka.app/">Shizuku</a>.</li>
-      <li><a href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.3/MassiveEQ-0.1.3.apk">Download the signed preview APK</a> and install it. If you use a CI debug build, export your profiles, uninstall it, then install the signed APK.</li>
+      <li><a href="https://github.com/massiveadam/massiveeq/releases/download/android-v0.1.8/MassiveEQ-0.1.8.apk">Download the signed preview APK</a> and install it. If you use a CI debug build, export your profiles, uninstall it, then install the signed APK.</li>
       <li>Start Shizuku, open MassiveEQ, and grant access when prompted.</li>
       <li>Allow notifications to see the EQ status and toggle filters from the notification.</li>
     </ol>
+    <p>Release APKs are signed with one key. Its certificate SHA-256 is <code class="fingerprint">ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7</code>. Obtainium and <code>apksigner verify --print-certs</code> show it.</p>
     <p><a href="https://github.com/massiveadam/massiveeq/blob/main/docs/android.md">Android reference and source builds</a></p>
     <h3 id="android-updates">Update MassiveEQ on Android</h3>
     <p>Install the newer signed APK over your current copy to keep your profiles and settings. If you downloaded the APK and your version includes an <strong>Updates</strong> section in Settings, you can check for updates there. If you installed through an app store, update through that store.</p>

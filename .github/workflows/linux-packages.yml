@@ -1,0 +1,172 @@
+name: Linux packages
+
+# Builds the Fedora, openSUSE, Debian and Ubuntu packages in clean distro
+# containers, installs and checks each one, then publishes the same files to
+# Cloudsmith, which serves signed, auto-updating repositories. The sources
+# also go to the Open Build Service once it has credentials.
+# Publishing follows the AUR: every push to main that passes CI.
+
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - scripts/obs-*.sh
+      - Cargo.lock
+      - .github/workflows/linux-packages.yml
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-packages-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  source:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The version comes from git describe.
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Build OBS sources
+        run: scripts/obs-source.sh obs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: obs-sources
+          path: obs/
+          retention-days: 7
+
+  test-build:
+    name: ${{ matrix.name }}
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: fedora-44, name: Fedora 44, image: 'fedora:44', kind: rpm, cloudsmith: fedora/44 }
+          - { id: fedora-43, name: Fedora 43, image: 'fedora:43', kind: rpm, cloudsmith: fedora/43 }
+          - { id: opensuse-tumbleweed, name: openSUSE Tumbleweed, image: 'opensuse/tumbleweed', kind: rpm, cloudsmith: opensuse/tumbleweed }
+          - { id: opensuse-leap-16.0, name: openSUSE Leap 16.0, image: 'opensuse/leap:16.0', kind: rpm, cloudsmith: opensuse/16.0 }
+          - { id: debian-13, name: Debian 13, image: 'debian:trixie', kind: deb, cloudsmith: debian/trixie }
+          - { id: ubuntu-26.04, name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb, cloudsmith: ubuntu/resolute }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: obs-sources
+          path: obs
+      - name: Build, install and check the package
+        run: |
+          docker run --rm \
+            --mount "type=bind,src=$PWD/obs,dst=/obs" \
+            --mount "type=bind,src=$PWD/scripts/obs-test-build.sh,dst=/test.sh,readonly" \
+            "${{ matrix.image }}" bash /test.sh "${{ matrix.kind }}"
+      - name: Record the Cloudsmith target
+        run: echo "${{ matrix.kind }} ${{ matrix.cloudsmith }}" | sudo tee obs/dist/TARGET
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.id }}
+          path: obs/dist/
+          retention-days: 7
+
+  cloudsmith:
+    needs: test-build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: packages
+    env:
+      CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+      REPO: ${{ vars.CLOUDSMITH_OWNER || 'massiveadam' }}/${{ vars.CLOUDSMITH_REPO || 'massiveeq' }}
+    steps:
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$CLOUDSMITH_API_KEY" ]; then
+            echo "::notice::CLOUDSMITH_API_KEY is not set; skipping publish."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          pattern: package-*
+          path: packages
+      - name: Publish the tested packages
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          pip install --quiet cloudsmith-cli==1.32.2
+          for dir in packages/package-*; do
+            read -r kind target < "$dir/TARGET"
+            for file in "$dir"/*."$kind"; do
+              # Same version again (a rerun) replaces the earlier upload.
+              cloudsmith push "$kind" "$REPO/$target" "$file" --republish
+            done
+          done
+
+  obs:
+    needs: test-build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: packages
+    env:
+      OBS_USERNAME: ${{ secrets.OBS_USERNAME }}
+      OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+      OBS_PROJECT: ${{ vars.OBS_PROJECT }}
+    steps:
+      - name: Check credentials
+        id: creds
+        run: |
+          if [ -z "$OBS_USERNAME" ] || [ -z "$OBS_PASSWORD" ]; then
+            echo "::notice::OBS_USERNAME and OBS_PASSWORD are not set; skipping publish."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.creds.outputs.ready == 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          name: obs-sources
+          path: obs
+      - name: Publish to the Open Build Service
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osc
+          project=${OBS_PROJECT:-home:$OBS_USERNAME:massiveeq}
+          mkdir -p ~/.config/osc
+          umask 077
+          cat > ~/.config/osc/oscrc <<EOF
+          [general]
+          apiurl = https://api.opensuse.org
+          [https://api.opensuse.org]
+          user = $OBS_USERNAME
+          pass = $OBS_PASSWORD
+          credentials_mgr_class = osc.credentials.PlainTextConfig
+          EOF
+          sed "s/@PROJECT@/$project/; s/@USER@/$OBS_USERNAME/" packaging/obs/project.xml | osc meta prj "$project" -F -
+          sed "s/@PROJECT@/$project/" packaging/obs/package.xml | osc meta pkg "$project" massiveeq -F -
+          cd "$RUNNER_TEMP"
+          osc checkout "$project" massiveeq
+          cd "$project/massiveeq"
+          find . -maxdepth 1 -type f ! -name '.*' -delete
+          cp "$GITHUB_WORKSPACE"/obs/massiveeq-*.tar.xz "$GITHUB_WORKSPACE"/obs/massiveeq.spec \
+             "$GITHUB_WORKSPACE"/obs/massiveeq.dsc "$GITHUB_WORKSPACE"/obs/debian.tar.xz .
+          osc addremove
+          osc commit -m "massiveeq $(cat "$GITHUB_WORKSPACE/obs/VERSION")"

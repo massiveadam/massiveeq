@@ -1,32 +1,44 @@
 # AUR publishing
 
-The repository root `PKGBUILD` defines the rolling `massiveeq-git` package.
-MassiveEQ 1.0 is the first stable release. Releases are tagged `vX.Y.Z`; push a
-release tag together with (or before) the `main` commit it points at, so the
-first AUR version for it is computed from the tag rather than the fallback
-commit count: `git push --atomic origin main vX.Y.Z`. Merge release branches
-with a merge commit or a fast-forward, never a squash, so the tagged commit
-is in `main`'s history.
+There are two AUR packages:
+
+- **`massiveeq`** is the stable release. Its PKGBUILD lives in
+  `packaging/aur/massiveeq/` and builds the GitHub tarball of the newest
+  `vX.Y.Z` tag on `main`, with a checksum.
+- **`massiveeq-git`** builds the latest `main`. Its PKGBUILD is the repository
+  root `PKGBUILD`.
+
+Both share the same build, check and package steps, dependencies and
+`massiveeq.install`. `scripts/check-release-metadata.py` (run in CI) fails if
+they drift apart, or if the stable `pkgver` doesn't match `Cargo.toml`.
+
+Releases are tagged `vX.Y.Z`. Merge release branches with a merge commit or a
+fast-forward, never a squash, so the tagged commit is in `main`'s history.
 
 ## Automatic updates
 
 The `Sync AUR` GitHub Actions workflow runs after a successful `CI` push build
-on `main`. It exports the current `PKGBUILD`, calculates its VCS version,
-regenerates `.SRCINFO`, and compares the result with the live
-`massiveeq-git` AUR repository. Every change, including the version of each
-new commit on `main`, is committed and pushed. A `-git` package's AUR version
-is normally left alone, but update checkers that only compare versions
-(cachy-update and arch-update, or `paru`/`yay -Qua` without devel checks)
-would then never offer MassiveEQ updates. The checkout keeps full history so
-`pkgver()` counts commits correctly, and the sync refuses to publish a version
-that sorts below the AUR's.
+on `main`, once per package. It renders each package, regenerates `.SRCINFO`,
+and compares the result with the live AUR repository.
+
+- **`massiveeq`** is published when a new release tag is on `main`. Before the
+  checksum is written, the GitHub tarball is unpacked and compared file by
+  file with `git archive` of the same tag. Releases from before the editor's
+  release update channel (1.2.0 and earlier) are skipped.
+- **`massiveeq-git`** is only published when its packaging changes. The AUR
+  guidelines ask not to commit mere `pkgver` bumps for VCS packages; AUR
+  helpers rebuild it with `--devel` (for example `yay -Syu --devel`).
+
+If a release is tagged after `main`'s CI already ran, run **Actions → Sync
+AUR → Run workflow** on `main` with publishing enabled.
 
 After an upgrade, `massiveeqd` and `massiveeq-tray` notice that their binaries
 were replaced and restart themselves on the new version (the daemon waits until
 no tone is playing; an open editor re-sends its live draft). The editor's header button turns into
-**RESTART**. Its **UPDATE** state, shown when GitHub `main` is ahead of the
-running build, offers **Update now**, which runs the first installed AUR helper
-(`paru`, `yay`, or `pikaur`) in a terminal.
+**RESTART**. Its **UPDATE** state offers **Update now**, which runs the first
+installed AUR helper (`paru`, `yay`, or `pikaur`) in a terminal. `massiveeq`
+builds show it when a newer GitHub release exists; `massiveeq-git` builds show
+it when GitHub `main` is ahead of the running build.
 
 The publisher requires one repository secret:
 
@@ -60,6 +72,7 @@ The same comparison is available locally:
 
 ```sh
 packaging/aur/sync.sh --dry-run
+AUR_PACKAGE=massiveeq packaging/aur/sync.sh --dry-run
 ```
 
 `packaging/aur/sync.sh --publish` performs a real push and therefore requires

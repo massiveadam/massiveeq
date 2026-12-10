@@ -119,7 +119,13 @@ impl OutputLimiter {
         for frame in 0..frames {
             let peak = outputs
                 .iter_mut()
-                .map(|output| output.as_mut()[frame].abs())
+                .map(|output| {
+                    let sample = &mut output.as_mut()[frame];
+                    if !sample.is_finite() {
+                        *sample = 0.0;
+                    }
+                    sample.abs()
+                })
                 .fold(0.0_f32, f32::max);
             self.gain += (1.0 - self.gain) * self.release;
             if peak * self.gain > self.ceiling {
@@ -341,6 +347,25 @@ mod tests {
     use super::*;
     use crate::{CompileOptions, compile_profile};
     use massiveeq_core::parse_text;
+
+    #[test]
+    fn limiter_replaces_non_finite_samples_and_recovers() {
+        let mut limiter = OutputLimiter::new(48_000);
+        let mut outputs = [
+            vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.25],
+            vec![2.0, 0.0, 0.0, 0.25],
+        ];
+        limiter.process(&mut outputs, 4);
+        assert_eq!(&outputs[0][..3], &[0.0; 3]);
+        assert!(
+            outputs
+                .iter()
+                .flatten()
+                .all(|value| value.is_finite() && value.abs() <= limiter.ceiling)
+        );
+        assert!(outputs[0][3] > 0.0);
+        assert!(limiter.gain.is_finite() && limiter.gain > 0.0);
+    }
 
     #[test]
     fn flat_profile_reserves_one_db_of_safety_headroom() {

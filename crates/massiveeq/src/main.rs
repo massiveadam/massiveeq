@@ -34,6 +34,9 @@ use client::Client;
 struct Model {
     tasks: editor_tasks::EditorTasks,
     client: Client,
+    /// The service status from the latest background poll. Reading it here
+    /// keeps D-Bus round trips off the UI thread.
+    service_status: RefCell<serde_json::Value>,
     profiles: RefCell<Vec<ProfileInfo>>,
     devices: RefCell<Vec<DeviceInfo>>,
     comparisons: RefCell<HashMap<String, ComparisonSet>>,
@@ -77,7 +80,7 @@ struct Model {
     /// Engine switch is off, so no output is being filtered.
     engine_off: Cell<bool>,
     /// Debounced profile save; focus changes wait for it so edits land on the right profile.
-    pending_save: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+    pending_checkpoint: Rc<RefCell<Option<gtk::glib::SourceId>>>,
     /// Output (storage key) the editor should jump to once no save is pending.
     pending_focus: RefCell<Option<String>>,
     /// Set while the device list is rebuilt so restoring the selection keeps profile focus.
@@ -92,12 +95,22 @@ struct Model {
     /// Set while the bank is rebuilt in place, so re-selecting the open profile
     /// does not reload it into the editor.
     reordering_profiles: Cell<bool>,
+    /// Save and revert, shown while the open profile has unsaved edits.
+    save_ui: RefCell<Option<SaveUi>>,
+    /// Set once the user chose to save or discard, so closing proceeds.
+    close_confirmed: Cell<bool>,
+}
+
+struct SaveUi {
+    save: gtk::Button,
+    revert: gtk::Button,
+    profile_menu: gtk::MenuButton,
 }
 
 impl Model {
     fn stop_editor(&self) {
         self.tasks.close();
-        if let Some(timer) = self.pending_save.borrow_mut().take() {
+        if let Some(timer) = self.pending_checkpoint.borrow_mut().take() {
             timer.remove();
         }
         if let Some(timer) = self.pending_live.borrow_mut().take() {
@@ -264,9 +277,12 @@ fn build_ui(app: &adw::Application) {
         last_submitted: RefCell::new(None),
         bank_names_dirty: Cell::new(false),
         unsaved: Cell::new(false),
+        save_ui: RefCell::new(None),
+        close_confirmed: Cell::new(false),
         hear_reference: Cell::new(false),
         tone_hold: Cell::new(None),
         live_worker: live_client::LiveClient::new(client.clone()),
+        service_status: RefCell::new(engine_status.clone()),
         live_revision: Cell::new(0),
         pending_live: RefCell::new(None),
         graph_dragging: Cell::new(false),
@@ -277,7 +293,7 @@ fn build_ui(app: &adw::Application) {
         pending_device_bypass: RefCell::new(None),
         syncing_engine: Cell::new(false),
         engine_off: Cell::new(false),
-        pending_save: Rc::new(RefCell::new(None)),
+        pending_checkpoint: Rc::new(RefCell::new(None)),
         pending_focus: RefCell::new(None),
         restoring_device: Cell::new(false),
         live: RefCell::new(None),
@@ -402,11 +418,14 @@ fn build_ui(app: &adw::Application) {
             "Master DSP switch. Turning it off removes EQ and all gain correction.",
         ),
     ]);
+    // The brand's inset on the left, mirrored here, so the power button's
+    // ring and glow clear the window edge when there are no window controls.
+    global_bypass.set_margin_end(10);
     header.pack_end(&global_bypass);
     let global_bypass_label = gtk::Label::new(Some("ENGINE"));
     global_bypass_label.add_css_class("header-data");
     header.pack_end(&account::account_menu(model.client.clone(), &window));
-    update::add_update_button(&header, &window);
+    let update_caption = update::add_update_button(&header, &window);
     toolbar.add_top_bar(&header);
 
     let profile_status = gtk::Label::new(None);
@@ -433,7 +452,7 @@ fn build_ui(app: &adw::Application) {
     let device_drop = gtk::DropDown::new(Some(device_strings.clone()), gtk::Expression::NONE);
     device_drop.set_size_request(1, -1);
     device_drop.add_css_class("output-dropdown");
-    device_drop.set_factory(Some(&ellipsized_string_factory(40)));
+    device_drop.set_factory(Some(&output_picker_factory(24)));
     device_drop.set_list_factory(Some(&ellipsized_string_factory(48)));
     let device_state = gtk::Label::new(Some("Not applied"));
     device_state.set_xalign(0.0);
@@ -554,53 +573,50 @@ fn build_ui(app: &adw::Application) {
     let curves_ui = build_curves_menu();
     *model.curves_ui.borrow_mut() = Some(curves_ui.clone());
 
-    // Preset bar: step through the profile bank, or open it.
-    let previous_profile = gtk::Button::from_icon_name("go-previous-symbolic");
-    previous_profile.set_tooltip_text(Some("Previous profile"));
-    previous_profile.update_property(&[gtk::accessible::Property::Label("Previous profile")]);
-    let next_profile = gtk::Button::from_icon_name("go-next-symbolic");
-    next_profile.set_tooltip_text(Some("Next profile"));
-    next_profile.update_property(&[gtk::accessible::Property::Label("Next profile")]);
+    // Preset bar: the profile bank's menu.
     let preset = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     preset.add_css_class("linked");
     preset.add_css_class("preset");
     preset.set_valign(gtk::Align::Center);
-    preset.append(&previous_profile);
     preset.append(&profile_menu);
-    preset.append(&next_profile);
     header.pack_start(&preset);
-    for (button, step) in [(&previous_profile, -1_i32), (&next_profile, 1)] {
-        let list = profile_list.clone();
-        button.connect_clicked(move |_| {
-            let count = {
-                let mut count = 0;
-                while list.row_at_index(count).is_some() {
-                    count += 1;
-                }
-                count
-            };
-            if count == 0 {
-                return;
-            }
-            let current = list.selected_row().map_or(0, |row| row.index());
-            let next = (current + step).rem_euclid(count);
-            if let Some(row) = list.row_at_index(next) {
-                list.select_row(Some(&row));
-            }
-        });
-    }
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
     header.pack_start(&history_box);
-    comparison_ui.menu.set_valign(gtk::Align::Center);
-    header.pack_start(&comparison_ui.menu);
+    // Shown while the open profile has unsaved edits; wired in wire_actions.
+    let save_button = gtk::Button::with_label("Save");
+    save_button.add_css_class("save-button");
+    save_button.set_valign(gtk::Align::Center);
+    save_button.set_tooltip_text(Some("Save this profile (Ctrl+S)"));
+    save_button.set_visible(false);
+    // Revert lives in the profile menu, so the header only grows by Save.
+    let revert_button = gtk::Button::with_label("Revert to saved");
+    revert_button.add_css_class("popover-action");
+    revert_button.set_tooltip_text(Some("Throw away unsaved edits to this profile"));
+    revert_button.set_visible(false);
+    header.pack_start(&save_button);
+    *model.save_ui.borrow_mut() = Some(SaveUi {
+        save: save_button,
+        revert: revert_button,
+        profile_menu: profile_menu.clone(),
+    });
+    // The output and what the profile does there read as one control: the
+    // output picker, whose dot lights while this profile plays there, and
+    // the action that applies or removes it. A/B lives in the playback dock.
+    let device_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    device_slot.append(&device_drop);
+    let output_group = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    output_group.add_css_class("output-group");
+    output_group.set_valign(gtk::Align::Center);
+    output_group.append(&device_slot);
+    output_group.append(&assign_button);
+    header.pack_start(&output_group);
     header.pack_start(&header_status);
-    header.pack_end(&assign_button);
-    assign_button.set_valign(gtk::Align::Center);
-    header.pack_end(&device_drop);
-    device_drop.set_valign(gtk::Align::Center);
     profile_popover_box.append(&name_entry);
     profile_popover_box.append(&profile_status);
+    if let Some(ui) = model.save_ui.borrow().as_ref() {
+        profile_popover_box.append(&ui.revert);
+    }
     profile_popover_box.append(&profile_scroll);
     profile_buttons.add_css_class("bank-actions");
     profile_popover_box.append(&profile_buttons);
@@ -660,7 +676,7 @@ fn build_ui(app: &adw::Application) {
     readouts_box.set_halign(gtk::Align::End);
     readouts_box.set_valign(gtk::Align::Start);
     readouts_box.set_margin_end(30);
-    readouts_box.set_margin_top(34);
+    readouts_box.set_margin_top(graph::TOP as i32);
     readouts_box.set_can_target(false);
     readouts_box.append(&analysis_label);
     readouts_box.append(&compact_latency_slot);
@@ -677,9 +693,6 @@ fn build_ui(app: &adw::Application) {
     *model.curve_context.borrow_mut() = Some(curve_context.clone());
     let notes = gtk::Box::new(gtk::Orientation::Vertical, 2);
     notes.set_halign(gtk::Align::Start);
-    notes.set_valign(gtk::Align::End);
-    notes.set_margin_start(66);
-    notes.set_margin_bottom(44);
     notes.set_can_target(false);
     // The header already shows the route; status shows only when it has news.
     device_state.set_visible(false);
@@ -691,7 +704,43 @@ fn build_ui(app: &adw::Application) {
     status.set_visible(false);
     notes.append(&status);
     notes.append(&curve_context);
-    graph_overlay.add_overlay(&notes);
+    // An empty notes box would still take the dock's row spacing.
+    let sync_notes = {
+        let notes = notes.clone();
+        move || {
+            let mut child = notes.first_child();
+            let mut any = false;
+            while let Some(widget) = child {
+                any |= widget.is_visible();
+                child = widget.next_sibling();
+            }
+            notes.set_visible(any);
+        }
+    };
+    sync_notes();
+    for note in [
+        device_state.upcast_ref::<gtk::Widget>(),
+        status.upcast_ref(),
+        curve_context.upcast_ref(),
+    ] {
+        let sync_notes = sync_notes.clone();
+        note.connect_visible_notify(move |_| sync_notes());
+    }
+    // The bottom of the plot holds the status notes and, under them, the
+    // playback controls (bypass, tone, volume, output). Both float over the
+    // graph inside its axes, leaving the footer's width to the band chips.
+    let plot_foot = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    plot_foot.set_halign(gtk::Align::Start);
+    plot_foot.set_valign(gtk::Align::End);
+    // Inset from the plot's left and bottom axes by the same gap.
+    const DOCK_INSET: i32 = 16;
+    plot_foot.set_margin_start(graph::LEFT as i32 + DOCK_INSET);
+    plot_foot.set_margin_end(graph::RIGHT as i32 + 8);
+    plot_foot.set_margin_bottom(graph::BOTTOM as i32 + DOCK_INSET);
+    plot_foot.append(&notes);
+    plot_foot.add_css_class(band_panel::PANEL_FLOOR_CLASS);
+    plot_foot.add_css_class("plot-dock");
+    graph_overlay.add_overlay(&plot_foot);
     header_status.set_markup(&header_markup(&engine_status, &model));
     header_status.set_tooltip_text(Some(&engine_tooltip_for(&engine_status, &model)));
     update_compact_output_latency(&compact_latency, &engine_status, &model);
@@ -706,7 +755,7 @@ fn build_ui(app: &adw::Application) {
     ));
     let trim = output.knob.clone();
     let (tone_page, tone_ui) = build_tone_page();
-    let (graph_listen, graph_tone) = build_graph_tone(&tone_ui, &model.tasks);
+    let (graph_listen, graph_tone) = build_graph_tone(&tone_ui);
     let listen_play = graph_tone.play.clone();
     *model.graph_tone.borrow_mut() = Some(graph_tone);
 
@@ -715,7 +764,7 @@ fn build_ui(app: &adw::Application) {
     text_view.set_wrap_mode(gtk::WrapMode::None);
     text_view.buffer().set_enable_undo(true);
     let text_scroll = gtk::ScrolledWindow::builder()
-        .min_content_height(420)
+        .min_content_height(160)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .child(&text_view)
@@ -731,16 +780,17 @@ fn build_ui(app: &adw::Application) {
     text_page.append(&text_scroll);
     main_stack.add_named(&text_page, Some("text"));
 
-    // Band chips select bands; the panel on the graph edits them.
-    // Chips wrap onto a second row when they outgrow the footer; past two
-    // rows the strip scrolls rather than growing the footer, unless the
-    // footer is dragged taller, which shows more rows.
+    // Band chips select bands; the panel on the graph edits them. They have
+    // the footer to themselves apart from the knobs, wrap onto more rows as
+    // bands are added, and scroll only past three rows.
     let filter_list = gtk::FlowBox::new();
     filter_list.set_orientation(gtk::Orientation::Horizontal);
     filter_list.set_min_children_per_line(1);
     filter_list.set_max_children_per_line(64);
     filter_list.set_selection_mode(gtk::SelectionMode::None);
-    filter_list.set_column_spacing(6);
+    // Equal chips line up in columns, row under row.
+    filter_list.set_homogeneous(true);
+    filter_list.set_column_spacing(BAND_CHIP_SPACING as u32);
     filter_list.set_row_spacing(BAND_CHIP_SPACING as u32);
     filter_list.set_valign(gtk::Align::Start);
     filter_list.set_halign(gtk::Align::Start);
@@ -750,11 +800,9 @@ fn build_ui(app: &adw::Application) {
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .propagate_natural_height(true)
         .min_content_height(BAND_CHIP_HEIGHT)
-        .max_content_height(2 * BAND_CHIP_HEIGHT + BAND_CHIP_SPACING)
-        .propagate_natural_width(true)
-        // Not from the chips: the add button follows the last chip.
-        .hexpand(false)
-        .vexpand(true)
+        .max_content_height(3 * BAND_CHIP_HEIGHT + 2 * BAND_CHIP_SPACING)
+        .hexpand(true)
+        .valign(gtk::Align::Center)
         .child(&filter_list)
         .build();
     let add_filter_button = gtk::Button::from_icon_name("list-add-symbolic");
@@ -772,72 +820,107 @@ fn build_ui(app: &adw::Application) {
         &add_filter_button,
     );
 
-    let convolution_page = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    convolution_page.set_size_request(380, -1);
-    let convolution_card = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    convolution_card.add_css_class("convolution-card");
-    let convolution_heading = gtk::Label::new(Some("IMPULSE RESPONSE"));
-    convolution_heading.set_xalign(0.0);
-    convolution_heading.add_css_class("section-label");
-    convolution_card.append(&convolution_heading);
-    let convolution_file_name = gtk::Label::new(Some("No impulse response selected"));
-    convolution_file_name.set_xalign(0.0);
-    convolution_file_name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    convolution_file_name.add_css_class("convolution-name");
-    convolution_card.append(&convolution_file_name);
-    let convolution_file_path = gtk::Label::new(Some("WAV, FLAC, AIFF, or OGG · up to 10 seconds"));
-    convolution_file_path.set_xalign(0.0);
+    // The impulse response menu, in the same kit as Curves: what is loaded,
+    // which ears it feeds, then the file actions.
+    let convolution_page = menu::panel("Impulse response", None);
+    let convolution_file = menu::section(&convolution_page, "FILE");
+    let convolution_file_name = menu::status(&convolution_file);
+    convolution_file_name.set_text("None loaded");
+    // A path can be long; show its ends and keep the help text whole.
+    let convolution_file_path = menu::help(&convolution_file, "");
+    convolution_file_path.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     convolution_file_path.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    convolution_file_path.add_css_class("level-code");
-    convolution_card.append(&convolution_file_path);
-    let convolution_options = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let convolution_channel_label = gtk::Label::new(Some("OUTPUT CHANNELS"));
-    convolution_channel_label.add_css_class("section-label");
-    let convolution_channels = gtk::StringList::new(&["ALL", "L", "R"]);
+    convolution_file_path.set_lines(3);
+    let convolution_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    convolution_actions.set_margin_top(8);
+    let choose_convolution = gtk::Button::with_label("CHOOSE FILE…");
+    choose_convolution.add_css_class("menu-primary");
+    choose_convolution.set_hexpand(true);
+    choose_convolution
+        .update_property(&[gtk::accessible::Property::Label("Choose impulse response")]);
+    let remove_convolution = gtk::Button::with_label("REMOVE");
+    remove_convolution.add_css_class("menu-secondary");
+    remove_convolution.set_sensitive(false);
+    remove_convolution
+        .update_property(&[gtk::accessible::Property::Label("Remove impulse response")]);
+    for button in [&choose_convolution, &remove_convolution] {
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    }
+    convolution_actions.append(&choose_convolution);
+    convolution_actions.append(&remove_convolution);
+    convolution_file.append(&convolution_actions);
+    // Which ears it feeds matters only once one is loaded.
+    let convolution_channel_section = menu::section(&convolution_page, "OUTPUT CHANNELS");
+    let convolution_channels = gtk::StringList::new(&["All", "Left", "Right"]);
     let convolution_channel = gtk::DropDown::new(Some(convolution_channels), gtk::Expression::NONE);
     convolution_channel.set_selected(0);
     convolution_channel.set_hexpand(true);
-    convolution_options.append(&convolution_channel_label);
-    convolution_options.append(&convolution_channel);
-    convolution_card.append(&convolution_options);
-    let convolution_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let choose_convolution = gtk::Button::with_label("CHOOSE IMPULSE RESPONSE");
-    choose_convolution.add_css_class("suggested-action");
-    choose_convolution.set_hexpand(true);
-    let remove_convolution = gtk::Button::with_label("REMOVE");
-    remove_convolution.add_css_class("destructive-action");
-    remove_convolution.set_sensitive(false);
-    convolution_actions.append(&choose_convolution);
-    convolution_actions.append(&remove_convolution);
-    convolution_card.append(&convolution_actions);
-    let convolution_note = gtk::Label::new(Some(
+    convolution_channel.update_property(&[gtk::accessible::Property::Label("Output channels")]);
+    convolution_channel_section.append(&convolution_channel);
+    convolution_channel_section.set_visible(false);
+    remove_convolution
+        .bind_property("sensitive", &convolution_channel_section, "visible")
+        .sync_create()
+        .build();
+    let convolution_actions_section = menu::section(&convolution_page, "WITH THE EQ");
+    menu::help(
+        &convolution_actions_section,
         "Parametric filters and GraphicEQ apply on top of the impulse response, per ear.",
-    ));
-    convolution_note.set_xalign(0.0);
-    convolution_note.set_wrap(true);
-    convolution_note.add_css_class("level-code");
-    convolution_card.append(&convolution_note);
-    convolution_page.append(&convolution_card);
+    );
     let ir_popover = gtk::Popover::new();
+    ir_popover.add_css_class("menu-popover");
     ir_popover.set_child(Some(&convolution_page));
     let ir_menu = gtk::MenuButton::new();
     ir_menu.set_label("IR");
     ir_menu.set_popover(Some(&ir_popover));
-    ir_menu.add_css_class("footer-menu");
-    // Footer menus open upward; their arrows say so, as TONE GEN's does.
-    ir_menu.set_direction(gtk::ArrowType::Up);
+    ir_menu.add_css_class("layer-button");
     ir_menu.set_tooltip_text(Some("Impulse response"));
-    let text_toggle = gtk::ToggleButton::with_label("TEXT");
-    text_toggle.add_css_class("footer-flat");
-    text_toggle.set_tooltip_text(Some("Edit the profile as Equalizer APO text (Ctrl+E)"));
+    ir_menu.update_property(&[gtk::accessible::Property::Label("Impulse response")]);
+    // Graph or text, as a symbol, as on Android.
+    let text_toggle = glyph::view_toggle();
+    text_toggle.add_css_class("view-toggle");
+    text_toggle.set_valign(gtk::Align::Center);
     text_toggle.connect_toggled({
         let stack = main_stack.clone();
+        let text_view = text_view.clone();
+        let graph = graph.clone();
         move |button| {
             stack.set_visible_child_name(if button.is_active() { "text" } else { "graph" });
+            // Land where the typing or arrow keys go next.
+            if button.is_active() {
+                text_view.grab_focus();
+            } else {
+                graph.grab_focus();
+            }
         }
     });
-    curves_ui.menu.add_css_class("footer-menu");
-    curves_ui.menu.set_direction(gtk::ArrowType::Up);
+    curves_ui.menu.add_css_class("layer-button");
+    // What else the graph draws: the target and measurement, and the
+    // impulse response. They sit over the plot's top left and open down.
+    let layers = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    layers.add_css_class("graph-layers");
+    layers.set_halign(gtk::Align::Start);
+    layers.set_valign(gtk::Align::Start);
+    layers.set_margin_start(graph::LEFT as i32);
+    layers.set_margin_top(12);
+    layers.append(&curves_ui.menu);
+    layers.append(&ir_menu);
+    graph_overlay.add_overlay(&layers);
+    // The curve legend continues the row, after the buttons.
+    layers.connect_map({
+        let model = model.clone();
+        let graph = graph.clone();
+        move |layers| {
+            let layers = layers.clone();
+            let model = model.clone();
+            let graph = graph.clone();
+            gtk::glib::idle_add_local_once(move || {
+                model.overlay.borrow_mut().legend_left =
+                    (layers.margin_start() + layers.width()) as f64;
+                graph.queue_draw();
+            });
+        }
+    });
     let reset_filters_button = gtk::Button::with_label("Flatten all bands");
     reset_filters_button.add_css_class("popover-action");
     reset_filters_button.set_tooltip_text(Some(
@@ -898,45 +981,35 @@ fn build_ui(app: &adw::Application) {
     listen_group.append(&listen_menu);
     let volume_ui = build_volume_controls(&model, &device_drop);
 
-    // Footer, as on a plugin: bypass and listening, the bands, the macro
-    // knobs, and the secondary editors.
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    // Playback controls float at the bottom left of the graph.
+    // Wraps onto a second row when the graph is narrower than the dock.
+    let plot_controls = adw::WrapBox::builder()
+        .child_spacing(10)
+        .line_spacing(8)
+        .build();
+    plot_controls.add_css_class("plot-controls");
+    plot_controls.set_halign(gtk::Align::Start);
+    plot_controls.append(&device_bypass);
+    plot_controls.append(&listen_group);
+    plot_controls.append(&volume_ui.menu);
+    plot_controls.append(&comparison_ui.menu);
+    plot_foot.append(&plot_controls);
+    // Footer, as on a plugin: the bands, then the macro knobs and the
+    // secondary editors.
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 24);
     footer.add_css_class("footer");
-    let footer_start = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    footer_start.set_valign(gtk::Align::Start);
-    footer_start.append(&device_bypass);
-    footer_start.append(&listen_group);
-    footer_start.append(&volume_ui.menu);
-    footer.append(&footer_start);
-    let bands_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    bands_row.set_hexpand(true);
-    bands_row.append(&chips_scroll);
-    footer.append(&bands_row);
-    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    footer.append(&chips_scroll);
+    let footer_end = gtk::Box::new(gtk::Orientation::Horizontal, 20);
     footer_end.set_valign(gtk::Align::Start);
     let macro_knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     footer_end.append(&macro_knobs);
-    let editors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    editors.set_valign(gtk::Align::Center);
-    editors.append(&text_toggle);
-    editors.append(&ir_menu);
-    editors.append(&curves_ui.menu);
-    footer_end.append(&editors);
+    footer_end.append(&text_toggle);
     footer.append(&footer_end);
-    // The line above the footer drags: up for more rows of band chips, down
-    // to give the graph the room back. The footer never shrinks below its
-    // own controls.
-    let footer_split = gtk::Paned::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .start_child(&main_stack)
-        .resize_start_child(true)
-        .shrink_start_child(false)
-        .end_child(&footer)
-        .resize_end_child(false)
-        .shrink_end_child(false)
-        .build();
-    footer_split.add_css_class("footer-split");
-    toolbar.set_content(Some(&footer_split));
+    let editor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main_stack.set_vexpand(true);
+    editor_body.append(&main_stack);
+    editor_body.append(&footer);
+    toolbar.set_content(Some(&editor_body));
     let input_view = input_ui::build(&window);
     let workspaces = gtk::Stack::new();
     workspaces.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -958,7 +1031,15 @@ fn build_ui(app: &adw::Application) {
             }
         }
     });
-    window.set_content(Some(&workspaces));
+    // A last resort for small screens and tiles: anything the breakpoints
+    // can't fit scrolls instead of being cut off by the compositor.
+    let fit = gtk::ScrolledWindow::builder()
+        .child(&workspaces)
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .build();
+    window.set_size_request(360, 320);
+    window.set_content(Some(&fit));
 
     // The status strip gives way first; narrow windows stack the footer.
     let crowded = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
@@ -980,52 +1061,111 @@ fn build_ui(app: &adw::Application) {
         820.0,
         adw::LengthUnit::Px,
     ));
-    for breakpoint in [&crowded, &narrow, &compact] {
+    // Below 680 px the header drops undo and redo too (Ctrl+Z and
+    // Ctrl+Shift+Z still work), and the footer always stacks.
+    let tiny = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        680.0,
+        adw::LengthUnit::Px,
+    ));
+    tiny.add_setter(&history_box, "visible", Some(&false.to_value()));
+    for breakpoint in [&crowded, &narrow, &compact, &tiny] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
+        breakpoint.add_setter(&update_caption, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&compact_latency_slot, "visible", Some(&true.to_value()));
     }
-    for breakpoint in [&narrow, &compact] {
+    // The footer stacks the band chips over the knobs on narrow windows,
+    // but only when there's height to spare; short windows keep one row.
+    // Checked each frame, because a tiled resize doesn't always notify the
+    // window's size properties; it only acts when the size changed.
+    let last_size = Cell::new((0, 0));
+    footer.add_tick_callback({
+        let window = window.downgrade();
+        move |footer, _| {
+            let Some(window) = window.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            let size = (window.width(), window.height());
+            if size != last_size.get() && size.0 > 0 {
+                last_size.set(size);
+                let (width, height) = size;
+                let stacked = width <= 1010 && (height >= 700 || width <= 520);
+                footer.set_orientation(if stacked {
+                    gtk::Orientation::Vertical
+                } else {
+                    gtk::Orientation::Horizontal
+                });
+            }
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+    for breakpoint in [&compact, &tiny] {
         breakpoint.add_setter(
-            &footer,
-            "orientation",
-            Some(&gtk::Orientation::Vertical.to_value()),
+            &brand_stack,
+            "visible-child-name",
+            Some(&"monogram".to_value()),
         );
     }
-    compact.add_setter(
-        &brand_stack,
-        "visible-child-name",
-        Some(&"monogram".to_value()),
-    );
-    compact.add_setter(&previous_profile, "visible", Some(&false.to_value()));
-    compact.add_setter(&next_profile, "visible", Some(&false.to_value()));
-    // Move the output picker before either narrow header can crowd navigation.
-    for breakpoint in [&crowded, &narrow, &compact] {
+    // Narrow headers have no room for the output picker, so it joins the
+    // playback dock until the window widens again.
+    for breakpoint in [&narrow, &compact, &tiny] {
         breakpoint.connect_apply({
-            let header = header.clone();
-            let footer_start = footer_start.clone();
+            let device_slot = device_slot.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.is_ancestor(&header) {
-                    header.remove(&device_drop);
-                    footer_start.append(&device_drop);
+                if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
+                    device_slot.remove(&device_drop);
+                    plot_controls.append(&device_drop);
                 }
             }
         });
         breakpoint.connect_unapply({
-            let header = header.clone();
-            let footer_start = footer_start.clone();
+            let device_slot = device_slot.clone();
+            let plot_controls = plot_controls.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.parent().as_ref() == Some(footer_start.upcast_ref()) {
-                    footer_start.remove(&device_drop);
-                    header.pack_end(&device_drop);
+                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&device_drop);
+                    device_slot.append(&device_drop);
                 }
             }
         });
+        // With the picker in the dock, the header keeps just the action, which
+        // leaves room for Save.
+        breakpoint.add_setter(&device_slot, "visible", Some(&false.to_value()));
+    }
+    // The narrowest header also hands the output's action to the dock, so
+    // the picker and Apply/Unassign stay side by side.
+    for breakpoint in [&compact, &tiny] {
+        breakpoint.connect_apply({
+            let output_group = output_group.clone();
+            let plot_controls = plot_controls.clone();
+            let assign_button = assign_button.clone();
+            move |_| {
+                if assign_button.parent().as_ref() == Some(output_group.upcast_ref()) {
+                    output_group.remove(&assign_button);
+                    plot_controls.append(&assign_button);
+                }
+            }
+        });
+        breakpoint.connect_unapply({
+            let output_group = output_group.clone();
+            let plot_controls = plot_controls.clone();
+            let assign_button = assign_button.clone();
+            move |_| {
+                if assign_button.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&assign_button);
+                    output_group.append(&assign_button);
+                }
+            }
+        });
+        breakpoint.add_setter(&output_group, "visible", Some(&false.to_value()));
     }
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
     window.add_breakpoint(compact);
+    window.add_breakpoint(tiny);
     profile_list.connect_row_activated({
         let popover = profile_popover.clone();
         move |_, _| popover.popdown()
@@ -1058,58 +1198,59 @@ fn build_ui(app: &adw::Application) {
     macro_knobs.append(&listening_controls.bass.root);
     macro_knobs.append(&listening_controls.tilt.root);
     macro_knobs.append(&output.root);
-    let completion_timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(20), {
+    // Woken by the worker as each preview or save finishes; idle otherwise.
+    // The loop ends when the worker shuts down with the window.
+    gtk::glib::spawn_future_local({
         let model = model.clone();
         let graph = graph.clone();
         let analysis_label = analysis_label.clone();
         let status = status.clone();
-        move || {
-            for result in model.live_worker.completions() {
-                if result.id.is_empty() {
-                    if let Some(listener) = model.graph_tone.borrow().as_ref() {
-                        listener.tone.play.set_active(false);
+        let ready = model.live_worker.ready();
+        async move {
+            while ready.recv().await.is_ok() {
+                for result in model.live_worker.completions() {
+                    if result.id.is_empty() {
+                        if let Some(listener) = model.graph_tone.borrow().as_ref() {
+                            listener.tone.play.set_active(false);
+                        }
+                        if let Some(error) = result.error {
+                            status.set_text(&error);
+                        }
+                        continue;
                     }
-                    if let Some(error) = result.error {
-                        status.set_text(&error);
-                    }
-                    continue;
-                }
-                let current = model.current_id.borrow().as_deref() == Some(&result.id)
-                    && result.revision == model.live_revision.get();
-                if current {
-                    if result.saved.is_some() {
-                        model.unsaved.set(false);
-                    }
-                    if result.saved.is_some() && model.bank_names_dirty.replace(false) {
-                        resort_profiles(&model);
-                    }
-                    if let Some(error) = result.error {
-                        status.set_text(&error);
-                    } else if result.saved.is_some() {
-                        status.set_text(if model.tone_hold.get().is_some() {
-                            "Saved and applied · level held for the tone"
-                        } else {
-                            "Saved and applied · comparison level matched"
-                        });
-                    }
-                    if let Some(analysis) = result.analysis {
-                        store_service_analysis(&model, analysis, &analysis_label);
-                        graph.queue_draw();
+                    let current = model.current_id.borrow().as_deref() == Some(&result.id)
+                        && result.revision == model.live_revision.get();
+                    if current {
+                        if result.saved.is_some() {
+                            refresh_dirty(&model);
+                        }
+                        if result.saved.is_some() && model.bank_names_dirty.replace(false) {
+                            resort_profiles(&model);
+                        }
+                        if let Some(error) = result.error {
+                            status.set_text(&error);
+                        } else if result.saved.is_some() {
+                            status.set_text(if model.tone_hold.get().is_some() {
+                                "Saved and applied · level held for the tone"
+                            } else {
+                                "Saved and applied · comparison level matched"
+                            });
+                        }
+                        if let Some(analysis) = result.analysis {
+                            store_service_analysis(&model, analysis, &analysis_label);
+                            graph.queue_draw();
+                        }
                     }
                 }
             }
-            gtk::glib::ControlFlow::Continue
         }
     });
-    model.tasks.track(completion_timer);
     let preview_timer = gtk::glib::timeout_add_seconds_local(2, {
         let model = model.clone();
         move || {
+            // Renews the live preview; only Save writes the profile.
             if model.current_id.borrow().is_some() {
-                let save = model.unsaved.get()
-                    && model.pending_save.borrow().is_none()
-                    && !model.graph_dragging.get();
-                submit_live(&model, save);
+                submit_live(&model, false);
             }
             gtk::glib::ControlFlow::Continue
         }
@@ -1117,6 +1258,7 @@ fn build_ui(app: &adw::Application) {
     model.tasks.track(preview_timer);
     window.connect_close_request({
         let model = model.clone();
+        let window = window.clone();
         let status = status.clone();
         let input_view = input_view.clone();
         let workspaces = workspaces.clone();
@@ -1128,34 +1270,39 @@ fn build_ui(app: &adw::Application) {
             if model.tasks.is_closed() {
                 return gtk::glib::Propagation::Proceed;
             }
-            if let Some(timer) = model.pending_save.borrow_mut().take() {
+            // Unsaved edits: ask first, then close again with the answer.
+            if model.unsaved.get() && !model.close_confirmed.get() {
+                let window = window.clone();
+                let callback = model.clone();
+                confirm_unsaved(&model, &window.clone(), move |proceed| {
+                    if proceed {
+                        callback.close_confirmed.set(true);
+                        window.close();
+                    }
+                });
+                return gtk::glib::Propagation::Stop;
+            }
+            if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
                 timer.remove();
             }
             if let Some(timer) = model.pending_live.borrow_mut().take() {
                 timer.remove();
             }
-            submit_live(&model, true);
             model.live_worker.stop_tone();
             if !model.live_worker.flush() {
                 status.set_text("Changes are still waiting to save. Try closing again when the audio service is ready.");
+                model.close_confirmed.set(false);
                 return gtk::glib::Propagation::Stop;
             }
-            let mut save_error = None;
-            for result in model.live_worker.completions() {
-                if model.current_id.borrow().as_deref() == Some(&result.id)
-                    && result.revision == model.live_revision.get()
-                {
-                    if result.saved.is_some() {
-                        model.unsaved.set(false);
-                    }
-                    save_error = result.error;
-                }
-            }
-            if model.unsaved.get() {
-                status.set_text(&format!(
-                    "Changes could not be saved. {}",
-                    save_error.as_deref().unwrap_or("Correct the profile before closing.")
-                ));
+            let save_error = model
+                .live_worker
+                .completions()
+                .into_iter()
+                .filter(|result| model.current_id.borrow().as_deref() == Some(&result.id))
+                .find_map(|result| result.error);
+            if let Some(error) = save_error {
+                status.set_text(&format!("Changes could not be saved. {error}"));
+                model.close_confirmed.set(false);
                 return gtk::glib::Propagation::Stop;
             }
             if let Some(id) = model.current_id.borrow().as_ref() {
@@ -1281,6 +1428,7 @@ fn build_ui(app: &adw::Application) {
         let profile_list = profile_list.clone();
         let volume_ui = volume_ui.clone();
         let sync_generation = Cell::new(None::<u64>);
+        let comparison_inputs = RefCell::new(None);
         move || {
             let Some(poll) = model.live_worker.take_poll() else {
                 return gtk::glib::ControlFlow::Continue;
@@ -1295,6 +1443,7 @@ fn build_ui(app: &adw::Application) {
                     return gtk::glib::ControlFlow::Continue;
                 }
             };
+            *model.service_status.borrow_mut() = poll.status.clone();
             {
                 let devices = poll.devices;
                 if let Some(index) = device_focus_target(&model.devices.borrow(), &devices) {
@@ -1342,8 +1491,24 @@ fn build_ui(app: &adw::Application) {
                 // The candidate rows are an unsaved draft while this popover
                 // is open. Rebuilding them on the health poll loses clicks
                 // and can destroy the widget currently handling input.
-                if !comparison_ui.menu.is_active() {
+                // Most polls change nothing, and rebuilding the rows then
+                // would only burn CPU.
+                let inputs = (
+                    drop.selected(),
+                    model.devices.borrow().clone(),
+                    model.comparisons.borrow().clone(),
+                    model
+                        .profiles
+                        .borrow()
+                        .iter()
+                        .map(|profile| (profile.id.clone(), profile.name.clone()))
+                        .collect::<Vec<_>>(),
+                );
+                if !comparison_ui.menu.is_active()
+                    && comparison_inputs.borrow().as_ref() != Some(&inputs)
+                {
                     refresh_comparison_ui(&model, &drop, &comparison_ui);
+                    *comparison_inputs.borrow_mut() = Some(inputs);
                 }
             }
             let service_status = poll.status;
@@ -1357,7 +1522,7 @@ fn build_ui(app: &adw::Application) {
                 if seen.is_none() {
                     sync_generation.set(Some(generation));
                 } else if seen != Some(generation)
-                    && model.pending_save.borrow().is_none()
+                    && model.pending_checkpoint.borrow().is_none()
                     && !model.unsaved.get()
                     && !user_is_busy(&model)
                 {
@@ -1379,8 +1544,14 @@ fn build_ui(app: &adw::Application) {
                 .and_then(serde_json::Value::as_bool)
             {
                 let engine_changed = model.engine_off.replace(engine_off) != engine_off;
-                engine_readout.set_markup(&header_markup(&service_status, &model));
-                engine_readout.set_tooltip_text(Some(&engine_tooltip_for(&service_status, &model)));
+                let markup = header_markup(&service_status, &model);
+                if engine_readout.label() != markup {
+                    engine_readout.set_markup(&markup);
+                }
+                let tooltip = engine_tooltip_for(&service_status, &model);
+                if engine_readout.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+                    engine_readout.set_tooltip_text(Some(&tooltip));
+                }
                 update_compact_output_latency(&compact_latency, &service_status, &model);
                 engine.set_sensitive(true);
                 model.syncing_engine.set(true);
@@ -1685,15 +1856,86 @@ fn wire_actions(
             update_device_controls(&model, &device_drop, &device_state, &assign, &device_bypass);
         }
     };
+    let reload = Rc::new(reload);
     let reordering = model.clone();
-    profile_list.connect_row_selected(move |_, row| {
-        if reordering.reordering_profiles.get() {
-            return;
-        }
-        if let Some(row) = row {
-            reload(row.index() as usize);
+    profile_list.connect_row_selected({
+        let reload = reload.clone();
+        let window = window.clone();
+        move |list, row| {
+            let model = &reordering;
+            if model.reordering_profiles.get() {
+                return;
+            }
+            let Some(row) = row else {
+                return;
+            };
+            let index = row.index() as usize;
+            // Leaving a profile with unsaved edits asks first; cancelling
+            // puts the selection back without reloading the draft.
+            let current = model.current_id.borrow().clone();
+            let current_index = current.as_ref().and_then(|id| {
+                model
+                    .profiles
+                    .borrow()
+                    .iter()
+                    .position(|profile| &profile.id == id)
+            });
+            if !model.unsaved.get() || current_index == Some(index) {
+                reload(index);
+                return;
+            }
+            let reload = reload.clone();
+            let list = list.clone();
+            let model = model.clone();
+            confirm_unsaved(&model.clone(), &window, move |go| {
+                if go {
+                    reload(index);
+                } else if let Some(row) = current_index.and_then(|i| list.row_at_index(i as i32)) {
+                    model.reordering_profiles.set(true);
+                    list.select_row(Some(&row));
+                    model.reordering_profiles.set(false);
+                }
+            });
         }
     });
+    // Save writes the open profile; Revert goes back to what was saved.
+    if let Some(ui) = model.save_ui.borrow().as_ref() {
+        ui.save.connect_clicked({
+            let model = model.clone();
+            move |_| save_profile(&model)
+        });
+        ui.revert.connect_clicked({
+            let model = model.clone();
+            let reload = reload.clone();
+            let menu = ui.profile_menu.clone();
+            move |_| {
+                menu.popdown();
+                let index = model.current_id.borrow().as_ref().and_then(|id| {
+                    model
+                        .profiles
+                        .borrow()
+                        .iter()
+                        .position(|profile| &profile.id == id)
+                });
+                if let Some(index) = index {
+                    reload(index);
+                }
+            }
+        });
+    }
+    let save_shortcut = gtk::ShortcutController::new();
+    save_shortcut.set_scope(gtk::ShortcutScope::Global);
+    save_shortcut.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("<Control>s"),
+        Some(gtk::CallbackAction::new({
+            let model = model.clone();
+            move |_, _| {
+                save_profile(&model);
+                gtk::glib::Propagation::Stop
+            }
+        })),
+    ));
+    window.add_controller(save_shortcut);
     profile_list.connect_row_activated({
         let profile_popover = profile_popover.clone();
         move |_, _| profile_popover.popdown()
@@ -1727,7 +1969,7 @@ fn wire_actions(
             *model.analysis.borrow_mut() = Some(preview);
             remember_edit(&model);
             schedule_live(&model);
-            schedule_save(&model);
+            schedule_checkpoint(&model);
             rebuild_filter_list(&list, &document, &model, &buffer, &graph);
             update_convolution_ui(&convolution_ui, &document);
             graph.queue_draw();
@@ -1740,7 +1982,6 @@ fn wire_actions(
             if model.loading.get() {
                 return;
             }
-            model.unsaved.set(true);
             model
                 .live_revision
                 .set(model.live_revision.get().wrapping_add(1));
@@ -1748,7 +1989,8 @@ fn wire_actions(
             if let Some(document) = model.document.borrow_mut().as_mut() {
                 document.name = name.text().to_string();
             }
-            schedule_save(&model);
+            refresh_dirty(&model);
+            schedule_checkpoint(&model);
         }
     });
 
@@ -2179,7 +2421,7 @@ fn wire_actions(
                 *model.analysis.borrow_mut() = Some(preview);
             }
             schedule_live(&model);
-            schedule_save(&model);
+            schedule_checkpoint(&model);
             graph.queue_draw();
         }
     });
@@ -2253,7 +2495,7 @@ fn wire_actions(
             if let Some((index, filter)) = closest {
                 let (point_x, point_y) =
                     graph::filter_point_position(filter.frequency, filter.gain_db, width, height);
-                if ((point_x - x).powi(2) + (point_y - y).powi(2)).sqrt() <= 34.0 {
+                if ((point_x - x).powi(2) + (point_y - y).powi(2)).sqrt() <= graph::BAND_REACH {
                     // Double-clicking a band deletes it, as double-clicking
                     // empty space adds one.
                     let again = point_press.take().is_some_and(|(at, last)| {
@@ -2271,6 +2513,7 @@ fn wire_actions(
                         return;
                     }
                     point_press.set(Some((now, index)));
+                    graph.set_cursor_from_name(Some("grabbing"));
                     *state.borrow_mut() = Some((index, filter.frequency, filter.gain_db));
                     model.selected_filter.set(Some(index));
                     sync_band_ui(&model);
@@ -2380,6 +2623,13 @@ fn wire_actions(
         let convolution_ui = convolution_ui.clone();
         move |_, _, _| {
             model.graph_dragging.set(false);
+            graph.set_cursor_from_name(if tone_cursor_active(&model) {
+                Some("col-resize")
+            } else if model.overlay.borrow().hovered.is_some() {
+                Some("grab")
+            } else {
+                None
+            });
             // The band panel held its side during the drag; place it afresh.
             if let Some(overlay) = graph.parent() {
                 overlay.queue_allocate();
@@ -2406,6 +2656,9 @@ fn wire_actions(
         let graph = graph.clone();
         let status = status.clone();
         move |click, _, x, y| {
+            if tone_cursor_active(&model) {
+                return;
+            }
             let hit = model.document.borrow().as_ref().and_then(|document| {
                 band_at(document, x, y, graph.width() as f64, graph.height() as f64)
             });
@@ -2508,10 +2761,50 @@ fn wire_actions(
     // pointer near) to change its Q, as in plugin EQs.
     let pointer = Rc::new(Cell::new((0.0_f64, 0.0_f64)));
     let motion = gtk::EventControllerMotion::new();
+    // Show what a press would do: the band it would pick up, or, with Tone
+    // cursor on, that it moves the tone along the frequency axis.
+    let hover = {
+        let model = model.clone();
+        let graph = graph.clone();
+        move |position: Option<(f64, f64)>| {
+            let tone_cursor = tone_cursor_active(&model);
+            let band = position.filter(|_| !tone_cursor).and_then(|(x, y)| {
+                model.document.borrow().as_ref().and_then(|document| {
+                    graph::band_at(document, x, y, graph.width() as f64, graph.height() as f64)
+                })
+            });
+            if model.overlay.borrow().hovered != band {
+                model.overlay.borrow_mut().hovered = band;
+                graph.queue_draw();
+            }
+            if !model.graph_dragging.get() {
+                graph.set_cursor_from_name(if tone_cursor && position.is_some() {
+                    Some("col-resize")
+                } else if band.is_some() {
+                    Some("grab")
+                } else {
+                    None
+                });
+            }
+        }
+    };
     motion.connect_motion({
         let pointer = pointer.clone();
-        move |_, x, y| pointer.set((x, y))
+        let hover = hover.clone();
+        move |_, x, y| {
+            pointer.set((x, y));
+            hover(Some((x, y)));
+        }
     });
+    motion.connect_enter({
+        let pointer = pointer.clone();
+        let hover = hover.clone();
+        move |_, x, y| {
+            pointer.set((x, y));
+            hover(Some((x, y)));
+        }
+    });
+    motion.connect_leave(move |_| hover(None));
     graph.add_controller(motion);
     let scroll = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
@@ -2521,6 +2814,9 @@ fn wire_actions(
         let buffer = buffer.clone();
         let graph = graph.clone();
         move |_, _, dy| {
+            if tone_cursor_active(&model) {
+                return gtk::glib::Propagation::Proceed;
+            }
             let Some(index) = model.selected_filter.get() else {
                 return gtk::glib::Propagation::Proceed;
             };
@@ -2593,11 +2889,9 @@ fn load_profile(
     let Some(profile) = model.profiles.borrow().get(index).cloned() else {
         return;
     };
-    if model.pending_save.borrow().is_some() {
-        if let Some(timer) = model.pending_save.borrow_mut().take() {
-            timer.remove();
-        }
-        submit_live(model, true);
+    // Switching was confirmed (saved or discarded) by the caller.
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
+        timer.remove();
     }
     if let Some(timer) = model.pending_live.borrow_mut().take() {
         timer.remove();
@@ -2625,6 +2919,7 @@ fn load_profile(
     *model.reference.borrow_mut() = model.history.borrow().baseline().cloned();
     model.hear_reference.set(false);
     *model.document.borrow_mut() = Some(document.clone());
+    update_save_ui(model);
     sync_listening(model);
     rebuild_filter_list(filter_list, &document, model, buffer, graph);
     convolution_ui.layout.set(profile.impulse_layout);
@@ -2899,23 +3194,23 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
     });
     if let Some(ui) = model.curves_ui.borrow().as_ref() {
         let count = curves.placements.len();
-        ui.add_placement.set_sensitive(
-            curves.measurement.is_some()
-                && curves.measurement_set.is_none()
-                && count < massiveeq_core::MAX_PLACEMENTS,
-        );
+        ui.add_placement
+            .set_visible(curves.measurement.is_some() && curves.measurement_set.is_none());
+        ui.add_placement
+            .set_sensitive(count < massiveeq_core::MAX_PLACEMENTS);
         ui.clear_placements.set_visible(count > 0);
         ui.fit_bass
             .set_sensitive(curves.measurement.is_some() && curves.target.is_some());
         ui.clear_placements.set_label(&format!(
-            "Clear {count} placement{}",
-            if count == 1 { "" } else { "s" }
+            "CLEAR {count} PLACEMENT{}",
+            if count == 1 { "" } else { "S" }
         ));
         // A fit result describes the curves it was made from.
         ui.fit_result.set_visible(false);
         let has_measurement = curves.measurement.is_some();
-        ui.measurement_details.set_sensitive(has_measurement);
-        ui.clear_measurement.set_sensitive(has_measurement);
+        // Only what applies shows: details and clear once something is loaded.
+        ui.measurement_details.set_visible(has_measurement);
+        ui.clear_measurement.set_visible(has_measurement);
         let named = |metadata: Option<&massiveeq_core::CurveMetadata>, fallback: &str| {
             metadata
                 .map(|metadata| metadata.source.trim().to_owned())
@@ -2935,8 +3230,14 @@ fn update_curve_context(model: &Model, curves: massiveeq_core::Curves) {
             "None loaded".to_owned()
         });
         let has_target = curves.target.is_some();
-        ui.target_details.set_sensitive(has_target);
-        ui.clear_target.set_sensitive(has_target);
+        if has_measurement || has_target {
+            ui.menu.add_css_class("on");
+        } else {
+            ui.menu.remove_css_class("on");
+        }
+        ui.show_curves.set_sensitive(has_measurement || has_target);
+        ui.target_details.set_visible(has_target);
+        ui.clear_target.set_visible(has_target);
         let adjustment = curves.target_adjustment;
         model.applying_adjustment.set(true);
         for (scale, value, gain) in [
@@ -3010,8 +3311,8 @@ struct CurvesUi {
 
 fn build_curves_menu() -> Rc<CurvesUi> {
     let menu = gtk::MenuButton::new();
-    menu.set_label("CURVES");
-    menu.update_property(&[gtk::accessible::Property::Label("Curves")]);
+    menu.set_label("TARGET");
+    menu.update_property(&[gtk::accessible::Property::Label("Target and measurement")]);
     menu.add_css_class("comparison-menu");
     menu.set_tooltip_text(Some(
         "Show a headphone measurement and a target behind the EQ",
@@ -3027,7 +3328,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     show_label.add_css_class("menu-caption");
     show.append(&show_label);
     show.append(&show_curves);
-    let content = menu::panel("Curves", Some(show.upcast_ref()));
+    let content = menu::panel("Target & measurement", Some(show.upcast_ref()));
     let format_note = "Text or CSV with frequency and dB per line, as AutoEQ, \
                        Squiglink, and REW export. Three columns (Hz, low, high) \
                        make a target range. Curves align at 630 Hz ± 1 octave.";
@@ -3041,7 +3342,7 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         clear_measurement,
     ] = <[gtk::Button; 4]>::try_from(menu::actions(
         &measurement,
-        &["Load…", "Placement +", "Details", "Clear"],
+        &["Load…", "Add placement…", "Details", "Clear"],
     ))
     .expect("four actions");
     load_measurement.set_tooltip_text(Some(format_note));
@@ -3055,12 +3356,16 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
-    add_placement.set_sensitive(false);
+    for button in [&add_placement, &measurement_details, &clear_measurement] {
+        button.set_visible(false);
+    }
     add_placement.set_tooltip_text(Some(
         "Add another measurement of this headphone after putting it on again. \
          The graph shows how much its response moves between placements.",
     ));
-    let clear_placements = gtk::Button::with_label("Clear placements");
+    let clear_placements = gtk::Button::with_label("CLEAR PLACEMENTS");
+    clear_placements.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    clear_placements.update_property(&[gtk::accessible::Property::Label("Clear placements")]);
     clear_placements.add_css_class("menu-action");
     clear_placements.set_halign(gtk::Align::Start);
     clear_placements.set_visible(false);
@@ -3072,6 +3377,8 @@ fn build_curves_menu() -> Rc<CurvesUi> {
         <[gtk::Button; 3]>::try_from(menu::actions(&target, &["Load…", "Details", "Clear"]))
             .expect("three actions");
     load_target.set_tooltip_text(Some(format_note));
+    target_details.set_visible(false);
+    clear_target.set_visible(false);
     for (button, name) in [
         (&load_target, "Load target"),
         (&target_details, "Target details"),
@@ -3134,11 +3441,10 @@ fn build_curves_menu() -> Rc<CurvesUi> {
     let adjust_note = gtk::Label::new(Some(
         "Marks: where 90% of listeners set each, around an average target.",
     ));
-    adjust_note.add_css_class("menu-status");
-    adjust_note.add_css_class("dim-label");
+    adjust_note.add_css_class("menu-help");
     adjust_note.set_xalign(0.0);
     adjust_note.set_wrap(true);
-    adjust_note.set_max_width_chars(34);
+    adjust_note.set_max_width_chars(40);
     target.append(&adjust_note);
 
     let tools = menu::section(&content, "CORRECT");
@@ -4000,7 +4306,7 @@ fn update_convolution_ui(ui: &ConvolutionUi, profile: &ProfileDocument) {
             .set_tooltip_text(matrix.then_some("This impulse response feeds both ears"));
         ui.remove.set_sensitive(true);
     } else {
-        ui.file_name.set_text("No impulse response selected");
+        ui.file_name.set_text("None loaded");
         ui.file_path.set_text(
             "WAV, FLAC, AIFF, or OGG · up to 10 seconds · mono or stereo (true-stereo and 7.1 BRIRs also work)",
         );
@@ -4054,10 +4360,7 @@ fn sweep_position(start: f64, elapsed_seconds: f64, full_seconds: f64) -> f64 {
     (start + elapsed_seconds.max(0.0) / full_seconds.max(1.0)).clamp(0.0, 1.0)
 }
 
-fn build_graph_tone(
-    tone: &Rc<ToneUi>,
-    tasks: &editor_tasks::EditorTasks,
-) -> (adw::WrapBox, GraphToneUi) {
+fn build_graph_tone(tone: &Rc<ToneUi>) -> (adw::WrapBox, GraphToneUi) {
     let row = adw::WrapBox::builder()
         .child_spacing(8)
         .line_spacing(8)
@@ -4109,13 +4412,22 @@ fn build_graph_tone(
         let tone = tone.clone();
         move |button| tone.play.set_active(button.is_active())
     });
+    // A playing tone follows the pointer on the graph unless it sweeps; turn
+    // Tone cursor off to edit bands while it plays. Stopping hands the graph
+    // back to the bands.
     tone.play.connect_toggled({
         let play = play.clone();
         let sweep = sweep.clone();
+        let cursor = cursor.clone();
         move |button| {
             play.set_active(button.is_active());
-            if !button.is_active() {
+            if button.is_active() {
+                if !sweep.is_active() {
+                    cursor.set_active(true);
+                }
+            } else {
                 sweep.set_active(false);
+                cursor.set_active(false);
             }
         }
     });
@@ -4155,12 +4467,18 @@ fn build_graph_tone(
         });
     }
     let clock = Rc::new(RefCell::new(None::<(std::time::Instant, f64)>));
+    // The sweep advances on the frame clock, only while it runs.
+    let ticking = Rc::new(RefCell::new(None::<gtk::TickCallbackId>));
     sweep.connect_toggled({
         let tone = tone.clone();
         let clock = clock.clone();
         let speed = speed.clone();
+        let ticking = ticking.clone();
+        let cursor = cursor.clone();
         move |button| {
             if button.is_active() {
+                // A sweep moves the tone itself; the graph goes back to bands.
+                cursor.set_active(false);
                 tone.signal.buttons[0].set_active(true);
                 if tone.frequency.value() >= 0.999 {
                     tone.frequency.set_value(0.0);
@@ -4169,9 +4487,34 @@ fn build_graph_tone(
                 *clock.borrow_mut() = Some((std::time::Instant::now(), start));
                 start_sweep(&tone, start, speed_seconds(&speed));
                 tone.play.set_active(true);
+                if ticking.borrow().is_none() {
+                    let tick = button.add_tick_callback({
+                        let tone = tone.clone();
+                        let clock = clock.clone();
+                        let speed = speed.clone();
+                        move |sweep, _| {
+                            let Some((start, position)) = *clock.borrow() else {
+                                return gtk::glib::ControlFlow::Break;
+                            };
+                            let seconds = speed_seconds(&speed);
+                            let next =
+                                sweep_position(position, start.elapsed().as_secs_f64(), seconds);
+                            tone.frequency.set_value(next);
+                            if next >= 1.0 {
+                                sweep.set_active(false);
+                                tone.play.set_active(false);
+                            }
+                            gtk::glib::ControlFlow::Continue
+                        }
+                    });
+                    *ticking.borrow_mut() = Some(tick);
+                }
             } else {
                 *clock.borrow_mut() = None;
                 tone.sweep.set(None);
+                if let Some(tick) = ticking.borrow_mut().take() {
+                    tick.remove();
+                }
             }
         }
     });
@@ -4187,25 +4530,6 @@ fn build_graph_tone(
             }
         }
     });
-    let sweep_timer = gtk::glib::timeout_add_local(std::time::Duration::from_millis(25), {
-        let tone = tone.clone();
-        let sweep = sweep.clone();
-        let clock = clock.clone();
-        move || {
-            let running = *clock.borrow();
-            if let Some((start, position)) = running {
-                let seconds = speed_seconds(&speed);
-                let next = sweep_position(position, start.elapsed().as_secs_f64(), seconds);
-                tone.frequency.set_value(next);
-                if next >= 1.0 {
-                    sweep.set_active(false);
-                    tone.play.set_active(false);
-                }
-            }
-            gtk::glib::ControlFlow::Continue
-        }
-    });
-    tasks.track(sweep_timer);
     (
         row,
         GraphToneUi {
@@ -4281,9 +4605,10 @@ fn submit_live(model: &Rc<Model>, save: bool) {
     } else {
         model.live_revision.get()
     };
-    // The local bank keeps the latest draft even if the user switches away
-    // and back before a background save completes.
-    if let Some(profile) = model.profiles.borrow_mut().iter_mut().find(|p| p.id == id) {
+    // The local bank holds what was saved: a save updates it at once, so
+    // switching away and back before the service answers shows it, and an
+    // unsaved draft never reaches it.
+    if save && let Some(profile) = model.profiles.borrow_mut().iter_mut().find(|p| p.id == id) {
         profile.text = text.clone();
         profile.manual_trim_db = model.manual_trim.get();
         if profile.name != document.name {
@@ -4365,23 +4690,128 @@ fn schedule_live(model: &Rc<Model>) {
     ));
 }
 
-fn schedule_save(model: &Rc<Model>) {
+fn schedule_checkpoint(model: &Rc<Model>) {
     if model.tasks.is_closed() {
         return;
     }
-    if let Some(timer) = model.pending_save.borrow_mut().take() {
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
         timer.remove();
     }
     let model = model.clone();
     let callback = model.clone();
-    *model.pending_save.borrow_mut() = Some(gtk::glib::timeout_add_local_once(
+    *model.pending_checkpoint.borrow_mut() = Some(gtk::glib::timeout_add_local_once(
         std::time::Duration::from_millis(300),
         move || {
-            callback.pending_save.borrow_mut().take();
+            callback.pending_checkpoint.borrow_mut().take();
             callback.history.borrow_mut().checkpoint();
-            submit_live(&callback, true);
         },
     ));
+}
+
+/// Whether the open profile differs from its saved version.
+fn is_dirty(model: &Model) -> bool {
+    let Some(id) = model.current_id.borrow().clone() else {
+        return false;
+    };
+    let document = model.document.borrow();
+    let Some(document) = document.as_ref() else {
+        return false;
+    };
+    let profiles = model.profiles.borrow();
+    let Some(saved) = profiles.iter().find(|profile| profile.id == id) else {
+        return false;
+    };
+    document.name != saved.name
+        || (model.manual_trim.get() - saved.manual_trim_db).abs() > 1e-9
+        || serialize_profile(document) != serialize_profile(&parse_text(&saved.name, &saved.text))
+}
+
+fn refresh_dirty(model: &Model) {
+    model.unsaved.set(is_dirty(model));
+    update_save_ui(model);
+}
+
+/// Shows Save and Revert, and a dot after the profile's name, while it has
+/// unsaved edits.
+fn update_save_ui(model: &Model) {
+    let ui = model.save_ui.borrow();
+    let Some(ui) = ui.as_ref() else {
+        return;
+    };
+    let unsaved = model.unsaved.get();
+    ui.save.set_visible(unsaved);
+    ui.revert.set_visible(unsaved);
+    if let Some(document) = model.document.borrow().as_ref() {
+        let text = if unsaved {
+            format!("{} •", document.name)
+        } else {
+            document.name.clone()
+        };
+        set_profile_menu_text(&ui.profile_menu, &text);
+    }
+}
+
+/// Writes the open profile.
+fn save_profile(model: &Rc<Model>) {
+    if !model.unsaved.get() {
+        return;
+    }
+    if let Some(timer) = model.pending_checkpoint.borrow_mut().take() {
+        timer.remove();
+    }
+    model.history.borrow_mut().checkpoint();
+    submit_live(model, true);
+    refresh_dirty(model);
+}
+
+/// With unsaved edits, asks to save or discard them first. `then` hears
+/// whether to go ahead; with nothing unsaved it goes ahead at once.
+fn confirm_unsaved(
+    model: &Rc<Model>,
+    parent: &impl IsA<gtk::Widget>,
+    then: impl FnOnce(bool) + 'static,
+) {
+    if !model.unsaved.get() {
+        then(true);
+        return;
+    }
+    let name = model
+        .document
+        .borrow()
+        .as_ref()
+        .map(|document| document.name.clone())
+        .unwrap_or_default();
+    let dialog = adw::AlertDialog::new(
+        Some(&format!("Save changes to “{name}”?")),
+        Some("You're hearing your edits, but they haven't been saved."),
+    );
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("discard", "Discard");
+    dialog.add_response("save", "Save");
+    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    dialog.set_close_response("cancel");
+    let model = model.clone();
+    let then = std::cell::RefCell::new(Some(then));
+    dialog.connect_response(None, move |_, response| {
+        let Some(then) = then.borrow_mut().take() else {
+            return;
+        };
+        match response {
+            "save" => {
+                save_profile(&model);
+                then(true);
+            }
+            "discard" => {
+                model.unsaved.set(false);
+                update_save_ui(&model);
+                then(true);
+            }
+            _ => then(false),
+        }
+    });
+    dialog.present(Some(parent));
 }
 
 fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
@@ -4405,11 +4835,10 @@ fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
     *model.analysis.borrow_mut() = Some(preview_analysis(model, &document));
     remember_edit(model);
     schedule_live(model);
-    schedule_save(model);
+    schedule_checkpoint(model);
 }
 
 fn remember_edit(model: &Rc<Model>) {
-    model.unsaved.set(true);
     if !model.restoring_history.get()
         && let Some(document) = model.document.borrow().as_ref()
     {
@@ -4418,6 +4847,7 @@ fn remember_edit(model: &Rc<Model>) {
             trim: model.manual_trim.get(),
         });
     }
+    refresh_dirty(model);
     sync_listening(model);
 }
 
@@ -4688,7 +5118,7 @@ const BAND_KINDS: [FilterKind; 3] = [
 ];
 /// Chip height and the gap between chip rows, matching the CSS.
 const BAND_CHIP_HEIGHT: i32 = 30;
-const BAND_CHIP_SPACING: i32 = 6;
+const BAND_CHIP_SPACING: i32 = 8;
 const BAND_KIND_LABELS: [&str; 3] = ["LS", "PK", "HS"];
 const BAND_KIND_NAMES: [&str; 3] = ["Low shelf", "Peak", "High shelf"];
 
@@ -4712,9 +5142,6 @@ enum PanelSide {
     Above,
     Right,
     Left,
-    /// At the top or bottom edge of the graph, clear of lines around the node.
-    Top,
-    Bottom,
 }
 
 /// Gap between the node and the panel, in px.
@@ -4736,9 +5163,6 @@ fn panel_origin(
         PanelSide::Above => (x - panel_width / 2.0, y - PANEL_GAP - panel_height),
         PanelSide::Right => (x + PANEL_GAP, y - panel_height / 2.0),
         PanelSide::Left => (x - PANEL_GAP - panel_width, y - panel_height / 2.0),
-        // Below the legend and the gain readout.
-        PanelSide::Top => (x - panel_width / 2.0, 64.0),
-        PanelSide::Bottom => (x - panel_width / 2.0, area.1),
     };
     (
         left.clamp(
@@ -4752,64 +5176,44 @@ fn panel_origin(
     )
 }
 
-/// The side whose panel hides the least of the graph's lines. Lines near the
-/// node's frequency count most, a panel over the node itself is ruled out,
-/// and `previous` wins unless another side is clearly better.
-fn best_panel_side(
+/// Whether the panel on `side` would sit over the node itself.
+fn panel_covers_node(
+    side: PanelSide,
     node: (f64, f64),
     size: (f64, f64),
     area: (f64, f64),
-    lines: &[(f64, f64)],
+) -> bool {
+    let (left, top) = panel_origin(side, node, size, area);
+    let pad = 12.0;
+    node.0 >= left - pad
+        && node.0 <= left + size.0 + pad
+        && node.1 >= top - pad
+        && node.1 <= top + size.1 + pad
+}
+
+/// A predictable spot next to the node: below it in the upper half of the
+/// graph, above it in the lower half, beside it only when neither fits.
+/// `previous` holds while it still clears the node, so the panel doesn't hop.
+fn steady_panel_side(
+    node: (f64, f64),
+    size: (f64, f64),
+    area: (f64, f64),
     previous: Option<PanelSide>,
 ) -> PanelSide {
-    let cost = |side: PanelSide| {
-        let (left, top) = panel_origin(side, node, size, area);
-        let (right, bottom) = (left + size.0, top + size.1);
-        let inside = |(x, y): (f64, f64), pad: f64| {
-            x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad
-        };
-        if inside(node, 12.0) {
-            return f64::INFINITY;
-        }
-        let hidden = lines
-            .iter()
-            .filter(|point| inside(**point, 0.0))
-            .map(|(x, _)| {
-                // Within about a panel's width of the node, a line is the
-                // band's own region.
-                let distance = (x - node.0) / 180.0;
-                1.0 + 4.0 * (-distance * distance).exp()
-            })
-            .sum::<f64>();
-        // The order breaks ties: next to the node before the edges.
-        hidden
-            + match side {
-                PanelSide::Below => 0.0,
-                PanelSide::Above => 0.5,
-                PanelSide::Right => 1.0,
-                PanelSide::Left => 1.5,
-                PanelSide::Top => 3.0,
-                PanelSide::Bottom => 3.5,
-            }
-    };
-    let sides = [
-        PanelSide::Below,
-        PanelSide::Above,
-        PanelSide::Right,
-        PanelSide::Left,
-        PanelSide::Top,
-        PanelSide::Bottom,
-    ];
-    let best = sides
-        .into_iter()
-        .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))
-        .unwrap_or(PanelSide::Below);
-    match previous {
-        Some(previous) if cost(previous).is_finite() && cost(previous) <= cost(best) + 8.0 => {
-            previous
-        }
-        _ => best,
+    if let Some(previous) = previous
+        && !panel_covers_node(previous, node, size, area)
+    {
+        return previous;
     }
+    let (first, second) = if node.1 < area.1 / 2.0 {
+        (PanelSide::Below, PanelSide::Above)
+    } else {
+        (PanelSide::Above, PanelSide::Below)
+    };
+    [first, second, PanelSide::Right, PanelSide::Left]
+        .into_iter()
+        .find(|side| !panel_covers_node(*side, node, size, area))
+        .unwrap_or(first)
 }
 
 /// Build the selected band's floating panel and place it on `overlay`, which
@@ -4822,14 +5226,20 @@ fn build_band_editor(
     overlay: &gtk::Overlay,
     add: &gtk::Button,
 ) {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    root.add_css_class("band-panel");
-    root.set_halign(gtk::Align::Start);
-    root.set_valign(gtk::Align::Start);
-    let top = adw::WrapBox::builder()
-        .child_spacing(8)
+    // One strip: filter type, the three knobs, then ear, power and delete.
+    // It wraps onto a second line when the graph is too narrow.
+    let strip = adw::WrapBox::builder()
+        .child_spacing(14)
         .line_spacing(8)
         .build();
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.append(&strip);
+    root.add_css_class("band-panel");
+    root.add_css_class("band-strip");
+    root.set_halign(gtk::Align::Start);
+    root.set_valign(gtk::Align::Start);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.set_valign(gtk::Align::Center);
     let kind = Segmented::new(&BAND_KIND_LABELS, 1);
     kind.root.add_css_class("kind-picker");
     for ((button, name), filter_kind) in kind.buttons.iter().zip(BAND_KIND_NAMES).zip(BAND_KINDS) {
@@ -4839,7 +5249,8 @@ fn build_band_editor(
         button.reset_relation(gtk::AccessibleRelation::LabelledBy);
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
-    top.append(&kind.root);
+    kind.root.set_valign(gtk::Align::Center);
+    strip.append(&kind.root);
     let channels = Segmented::new(&["L", "L+R", "R"], 1);
     channels.root.add_css_class("ear-picker");
     for (button, name) in channels
@@ -4863,27 +5274,25 @@ fn build_band_editor(
     remove.set_tooltip_text(Some("Delete band"));
     remove.update_property(&[gtk::accessible::Property::Label("Delete selected band")]);
     top.append(&remove);
-    root.append(&top);
 
-    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    knobs.set_halign(gtk::Align::Center);
-    let frequency = knob::LabeledKnob::new(
+    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    knobs.set_valign(gtk::Align::Center);
+    let frequency = knob::LabeledKnob::inline(
         knob::Knob::new(20.0, 20_000.0, 1_000.0, knob::Taper::Log, false),
         "Freq",
         format_band_frequency,
     );
-    let gain = knob::LabeledKnob::new(
+    let gain = knob::LabeledKnob::inline(
         knob::Knob::new(-24.0, 24.0, 0.0, knob::Taper::Linear, true),
         "Gain",
         |value| format!("{} dB", signed_db(value, 1)),
     );
-    let q = knob::LabeledKnob::new(
+    let q = knob::LabeledKnob::inline(
         knob::Knob::new(0.1, 20.0, 1.0, knob::Taper::Log, false),
         "Q",
         |value| format!("{value:.2}"),
     );
     for (control, label) in [(&frequency, "Frequency"), (&gain, "Gain"), (&q, "Q")] {
-        control.knob.set_size_request(48, 48);
         control
             .knob
             .update_property(&[gtk::accessible::Property::Label(&format!(
@@ -4891,7 +5300,8 @@ fn build_band_editor(
             ))]);
         knobs.append(&control.root);
     }
-    root.append(&knobs);
+    strip.append(&knobs);
+    strip.append(&top);
     root.set_visible(false);
     overlay.add_overlay(&root);
     // Clicks on the panel leave keyboard focus on the graph, so the arrow
@@ -4919,19 +5329,6 @@ fn build_band_editor(
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
                     graph_dragging: model.graph_dragging.get(),
-                })
-            }
-        },
-        {
-            let model = Rc::downgrade(model);
-            move |width, height| {
-                model.upgrade().map_or_else(Vec::new, |model| {
-                    graph::line_points(
-                        model.analysis.borrow().as_ref(),
-                        &model.overlay.borrow(),
-                        width,
-                        height,
-                    )
                 })
             }
         },
@@ -5061,6 +5458,15 @@ fn band_at(document: &ProfileDocument, x: f64, y: f64, width: f64, height: f64) 
 /// Delete one band as its own undo step. The next band (or the last) stays
 /// selected only if this one was, so deleting from the graph or a chip
 /// does not open another band's panel. Returns whether a band was removed.
+/// While Tone cursor is on, the graph moves the tone; band gestures wait.
+fn tone_cursor_active(model: &Model) -> bool {
+    model
+        .graph_tone
+        .borrow()
+        .as_ref()
+        .is_some_and(|ui| ui.cursor.is_active())
+}
+
 fn remove_band(
     model: &Rc<Model>,
     buffer: &gtk::TextBuffer,
@@ -5069,6 +5475,8 @@ fn remove_band(
     index: usize,
 ) -> bool {
     model.history.borrow_mut().checkpoint();
+    // The ring would otherwise land on the band that takes this index.
+    model.overlay.borrow_mut().hovered = None;
     let snapshot = {
         let mut document = model.document.borrow_mut();
         let Some(document) = document.as_mut() else {
@@ -5249,11 +5657,16 @@ fn rebuild_filter_list(
     for (index, filter) in profile.filters.iter().enumerate() {
         let select = gtk::ToggleButton::new();
         select.add_css_class("band-chip");
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         let symbol = glyph::widget(filter.kind, 20, 12);
         let number = gtk::Label::new(None);
         number.add_css_class("band-number");
         let label = gtk::Label::new(None);
+        // Fixed slots, so numbers and frequencies align from chip to chip.
+        number.set_width_chars(2);
+        number.set_xalign(1.0);
+        label.set_width_chars(5);
+        label.set_xalign(1.0);
         content.append(&symbol);
         content.append(&number);
         content.append(&label);
@@ -5391,6 +5804,48 @@ fn can_add_filter(document: &ProfileDocument, channels: ChannelSelection) -> boo
             || right_bands < MAX_FILTERS_PER_CHANNEL)
 }
 
+/// The output picker's face: a dot, lit while the open profile plays on the
+/// output, then the output's name. One button, so hover and focus cover both.
+fn output_picker_factory(max_chars: i32) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, object| {
+        let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let dot = gtk::Label::new(Some("●"));
+        dot.add_css_class("route-dot");
+        let label = gtk::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        label.set_width_chars(8);
+        label.set_max_width_chars(max_chars);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        row.append(&dot);
+        row.append(&label);
+        item.set_child(Some(&row));
+    });
+    factory.connect_bind(|_, object| {
+        let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(label) = item
+            .child()
+            .and_then(|row| row.last_child())
+            .and_downcast::<gtk::Label>()
+        else {
+            return;
+        };
+        let Some(value) = item.item().and_downcast::<gtk::StringObject>() else {
+            return;
+        };
+        label.set_text(&value.string());
+        label.set_tooltip_text(Some(&value.string()));
+    });
+    factory
+}
+
+/// List rows that show whole names up to `max_chars`, then shorten the middle.
 fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(move |_, object| {
@@ -5402,10 +5857,10 @@ fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         label.set_hexpand(true);
         label.set_width_chars(8);
         label.set_max_width_chars(max_chars);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         item.set_child(Some(&label));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let Some(item) = object.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -5415,8 +5870,13 @@ fn ellipsized_string_factory(max_chars: i32) -> gtk::SignalListItemFactory {
         let Some(value) = item.item().and_downcast::<gtk::StringObject>() else {
             return;
         };
-        label.set_text(&value.string());
-        label.set_tooltip_text(Some(&value.string()));
+        let text = value.string();
+        // Ask for the whole name, so the list grows to fit it; only names
+        // longer than `max_chars` are shortened, in the middle.
+        let length = i32::try_from(text.chars().count()).unwrap_or(max_chars);
+        label.set_width_chars(length.clamp(8, max_chars));
+        label.set_text(&text);
+        label.set_tooltip_text(Some(&text));
     });
     factory
 }
@@ -5745,58 +6205,44 @@ fn comparison_slot(key: gtk::gdk::Key, keycode: u32) -> Option<usize> {
 }
 
 fn build_volume_controls(model: &Rc<Model>, device_drop: &gtk::DropDown) -> Rc<VolumeUi> {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    content.set_margin_top(14);
-    content.set_margin_bottom(14);
-    content.set_margin_start(14);
-    content.set_margin_end(14);
-    content.set_size_request(340, -1);
-    let title = gtk::Label::new(Some("VOLUME"));
-    title.set_xalign(0.0);
-    title.add_css_class("panel-title");
-    content.append(&title);
-    let option = |name: &str, help: &str| {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        text.set_hexpand(true);
+    let content = menu::panel("Volume", None);
+    // Each option is a section: its name and switch, what it does, and a
+    // status line under that.
+    let option = |caption: &str, name: &str, help: &str| {
+        let section = menu::section(&content, caption);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
         let label = gtk::Label::new(Some(name));
+        label.add_css_class("menu-option");
         label.set_xalign(0.0);
-        let detail = gtk::Label::new(Some(help));
-        detail.set_xalign(0.0);
-        detail.set_wrap(true);
-        detail.set_max_width_chars(38);
-        detail.add_css_class("level-code");
-        text.append(&label);
-        text.append(&detail);
+        label.set_hexpand(true);
         let switch = gtk::Switch::new();
         switch.set_valign(gtk::Align::Center);
         switch.update_property(&[gtk::accessible::Property::Label(name)]);
-        row.append(&text);
+        row.append(&label);
         row.append(&switch);
-        (row, switch)
+        section.append(&row);
+        menu::help(&section, help);
+        let status = menu::status(&section);
+        status.add_css_class("menu-note");
+        status.set_visible(false);
+        status.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
+        (switch, status)
     };
-    let (dsp_row, in_dsp) = option(
+    let (in_dsp, level) = option(
+        "KEYS",
         "Volume in MassiveEQ",
-        "The volume keys set MassiveEQ's volume, in even steps: each 1% is 0.5 dB, \
+        "The volume keys set MassiveEQ's volume in even steps: each 1% is 0.5 dB, \
          so a 5% key press is 2.5 dB. The device keeps its own volume as the ceiling; \
          set it once in your sound settings.",
     );
-    content.append(&dsp_row);
-    let level = gtk::Label::new(None);
-    level.set_xalign(0.0);
-    level.add_css_class("level-code");
-    content.append(&level);
-    let (jump_row, block_jumps) = option(
+    let (block_jumps, blocked) = option(
+        "JUMPS",
         "Block volume jumps",
         "Undo any raise of more than 10% at once, as when an app or Bluetooth \
          headphones push the volume to 100%. Volume keys still work.",
     );
-    content.append(&jump_row);
-    let blocked = gtk::Label::new(None);
-    blocked.set_xalign(0.0);
-    blocked.add_css_class("level-code");
-    content.append(&blocked);
     let popover = gtk::Popover::new();
+    popover.add_css_class("menu-popover");
     popover.set_child(Some(&content));
     let label = gtk::Label::new(Some("VOLUME"));
     let menu = gtk::MenuButton::new();
@@ -5973,6 +6419,7 @@ fn update_device_controls(
     else {
         state.set_text("No output connected");
         assign.set_sensitive(false);
+        drop.remove_css_class("routed");
         bypass.set_sensitive(false);
         update_live_indicators(model);
         return;
@@ -6002,13 +6449,14 @@ fn update_device_controls(
             .map(|profile| profile.name.clone())
     });
     let selected_matches = device.assigned_profile.as_ref() == model.current_id.borrow().as_ref();
-    let engine_error = model.client.status().ok().and_then(|status| {
+    let engine_error = {
+        let status = model.service_status.borrow();
         status
             .pointer("/engine/errors")
             .and_then(|errors| errors.get(device.key.as_storage_key()))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
-    });
+    };
     let comparison = model
         .comparisons
         .borrow()
@@ -6017,13 +6465,14 @@ fn update_device_controls(
         .cloned();
     let has_ab_source = comparison.is_some() || assigned_name.is_some();
 
+    let action: &str;
     if let Some(error) = engine_error {
         state.set_text(&format!("Last valid audio retained · {error}"));
-        assign.set_label("Retry profile");
+        action = "Retry profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if device.channels > 2 {
         state.set_text("Unsupported surround output · bypassed");
-        assign.set_label("Unavailable");
+        action = "Unavailable";
         assign.set_sensitive(false);
     } else if let Some(comparison) = comparison {
         let active_name = comparison_candidate_name(model, &comparison.active_profile_id);
@@ -6034,18 +6483,18 @@ fn update_device_controls(
         } else {
             format!("Comparing · {active_name} · level matched")
         });
-        assign.set_label("Set selected as normal profile");
+        action = "Set selected as normal profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if displayed_bypassed {
         state.set_text(&match assigned_name {
             Some(name) => format!("Filters off · level matched to {name}"),
             None => "Not applied · filters unavailable".to_owned(),
         });
-        assign.set_label(if selected_matches {
+        action = if selected_matches {
             "Unassign from output"
         } else {
             "Apply selected profile"
-        });
+        };
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else if let Some(name) = assigned_name {
         let surround = device.assigned_profile.as_ref().is_some_and(|id| {
@@ -6058,28 +6507,46 @@ fn update_device_controls(
         } else {
             format!("Active · {name}")
         });
-        assign.set_label(if selected_matches {
+        action = if selected_matches {
             "Unassign from output"
         } else {
             "Replace with selected"
-        });
+        };
         assign.set_sensitive(model.current_id.borrow().is_some());
     } else {
         state.set_text("Not applied · output is unchanged");
-        assign.set_label("Apply selected profile");
+        action = "Apply selected profile";
         assign.set_sensitive(model.current_id.borrow().is_some());
     }
 
     bypass.set_sensitive(
         pending_bypassed.is_none() && has_ab_source && matches!(device.channels, 1 | 2),
     );
+    // Light the picker's dot only while this profile is audible on the
+    // output: not with the engine off, its filters off, or A/B on the other.
+    let routed = device.connected
+        && !model.engine_off.get()
+        && model.current_id.borrow().as_deref().is_some_and(|id| {
+            let comparisons = model.comparisons.borrow();
+            device.effective_profile_id(&comparisons) == Some(id)
+                && device.is_filtering(&comparisons, displayed_bypassed)
+        });
+    if routed != drop.has_css_class("routed") {
+        if routed {
+            drop.add_css_class("routed");
+        } else {
+            drop.remove_css_class("routed");
+        }
+    }
+    if let Some(group) = assign.parent() {
+        let text = state.text();
+        if group.tooltip_text().as_deref() != Some(text.as_str()) {
+            group.set_tooltip_text(Some(&text));
+        }
+    }
     // The accent is for actions that put a profile on the output. The bar
     // shows a short verb; the full action is its name and tooltip.
-    let action = assign
-        .label()
-        .map(|label| label.to_string())
-        .unwrap_or_default();
-    let (short, primary) = match action.as_str() {
+    let (short, primary) = match action {
         "Apply selected profile" => ("Apply", true),
         "Replace with selected" => ("Replace", true),
         "Retry profile" => ("Retry", true),
@@ -6092,10 +6559,12 @@ fn update_device_controls(
     } else {
         assign.remove_css_class("primary");
     }
-    assign.set_tooltip_text(Some(&action));
-    assign.update_property(&[gtk::accessible::Property::Label(&action)]);
-    let short = short.to_owned();
-    assign.set_label(&short);
+    assign.set_tooltip_text(Some(action));
+    assign.update_property(&[gtk::accessible::Property::Label(action)]);
+    // Set only on change: a label that changes text relayouts the window.
+    if assign.label().as_deref() != Some(short) {
+        assign.set_label(short);
+    }
     std::mem::drop(pending_bypass);
     update_live_indicators(model);
 }
@@ -6174,7 +6643,9 @@ fn apply_pending_focus(
     profile_list: &gtk::ListBox,
     wait_for_idle: bool,
 ) {
-    if model.pending_save.borrow().is_some() || (wait_for_idle && user_is_busy(model)) {
+    if model.pending_checkpoint.borrow().is_some()
+        || (wait_for_idle && (user_is_busy(model) || model.unsaved.get()))
+    {
         return;
     }
     let Some(key) = model.pending_focus.borrow_mut().take() else {
@@ -6620,9 +7091,42 @@ fn engine_tooltip_with_latency(
     )
 }
 
+/// Whether the desktop has a custom GTK theme for libadwaita apps. Themes
+/// reach MassiveEQ only through `~/.config/gtk-4.0/gtk.css` or `GTK_THEME`.
+fn custom_gtk_theme() -> bool {
+    std::env::var_os("GTK_THEME").is_some_and(|theme| !theme.is_empty())
+        || gtk::glib::user_config_dir()
+            .join("gtk-4.0/gtk.css")
+            .is_file()
+}
+
+/// With a custom theme, leave the window buttons to it: macOS-style themes
+/// draw them as backgrounds, which the plain button style would erase.
+/// Only the rules that reach window buttons change, and they stay as low in
+/// specificity as possible so classed buttons keep their own styles.
+fn leave_window_buttons_to_theme(css: &str) -> String {
+    css.lines()
+        .filter_map(|line| {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            match line.trim() {
+                "windowcontrols button," | ".paper windowcontrols button," => None,
+                "button {" | "button:hover {" | "button:active {" => {
+                    Some(format!("{indent}:not(windowcontrols) > {}", line.trim()))
+                }
+                ".paper button," | ".paper button:hover {" => Some(format!(
+                    "{indent}.paper :not(windowcontrols) > {}",
+                    line.trim().trim_start_matches(".paper ")
+                )),
+                _ => Some(line.to_owned()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn install_css() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(
+    let css = String::from(
         r#"
         /* MassiveEQ display. Black ground, hairline rules, Inter throughout,
            four signal colours (see theme.rs) and the accent for state. */
@@ -6659,6 +7163,21 @@ fn install_css() {
             background-color: alpha(@ink, 0.06);
         }
 
+        /* Every control eases between states rather than snapping. */
+        button,
+        dropdown > button,
+        menubutton > button,
+        switch,
+        switch > slider,
+        checkbutton check {
+            transition: background-color 140ms ease-out, border-color 140ms ease-out,
+                color 140ms ease-out, box-shadow 180ms ease-out;
+        }
+
+        button:active {
+            background-color: alpha(@ink, 0.12);
+        }
+
         button.flat,
         windowcontrols button,
         menubutton.flat > button,
@@ -6690,7 +7209,7 @@ fn install_css() {
         .console-status,
         .level-code,
         .device-state {
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 500;
         }
 
@@ -6699,7 +7218,9 @@ fn install_css() {
             background-color: @ground;
             border-bottom: 1px solid @rule;
             box-shadow: none;
-            min-height: 52px;
+            min-height: 60px;
+            padding-top: 6px;
+            padding-bottom: 6px;
         }
 
         .workspace-switcher {
@@ -6717,7 +7238,7 @@ fn install_css() {
             font-size: 11px;
             font-weight: 500;
             letter-spacing: 0.4px;
-            min-height: 26px;
+            min-height: 28px;
             min-width: 0;
             padding: 0 12px;
         }
@@ -6728,14 +7249,14 @@ fn install_css() {
         }
 
         .brand {
-            margin: 0 8px 0 4px;
+            margin: 0 12px 0 10px;
         }
 
         .brand-menu > button {
             background: none;
             box-shadow: none;
             min-height: 0;
-            padding: 4px 0;
+            padding: 6px 4px;
         }
 
         .brand-menu > button:hover {
@@ -6767,42 +7288,13 @@ fn install_css() {
             min-height: 30px;
         }
 
-        .preset > button {
-            color: @dim;
-            padding: 0 8px;
-        }
-
-        .preset > button:first-child {
-            border-radius: 4px 0 0 4px;
-            border-right: none;
-        }
-
-        .preset > button:last-child {
-            border-radius: 0 4px 4px 0;
-            border-left: none;
-        }
-
         .preset-menu > button {
-            border-radius: 0;
+            border-radius: 4px;
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 500;
             min-width: 120px;
             padding: 0 12px;
-        }
-
-        /* Without the steppers beside it, the profile button rounds its
-           own corners. */
-        .preset > menubutton.preset-menu:first-child > button {
-            border-radius: 4px 0 0 4px;
-        }
-
-        .preset > menubutton.preset-menu:last-child > button {
-            border-radius: 0 4px 4px 0;
-        }
-
-        .preset > menubutton.preset-menu:only-child > button {
-            border-radius: 4px;
         }
 
         .preset.live .preset-menu > button {
@@ -6831,7 +7323,7 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @ink;
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
             min-height: 30px;
             padding: 0 11px;
@@ -6839,6 +7331,47 @@ fn install_css() {
 
         .bar-menu > button {
             margin-left: 6px;
+        }
+
+        /* The picker (dot and output) and its action read as one joined
+           control; each half lights on its own hover. */
+        dropdown.output-dropdown .route-dot {
+            color: @faint;
+            font-size: 10px;
+        }
+
+        dropdown.output-dropdown.routed .route-dot {
+            color: @signal_green;
+        }
+
+        dropdown.output-dropdown > button:checked {
+            background-color: alpha(@ink, 0.08);
+        }
+
+        .output-group dropdown.output-dropdown > button {
+            border-radius: 4px 0 0 4px;
+        }
+
+        .output-group > button.assign-button {
+            border-left: none;
+            border-radius: 0 4px 4px 0;
+        }
+
+        .output-group > button.assign-button:only-child {
+            border-left: 1px solid @edge;
+            border-radius: 4px;
+        }
+
+        button.save-button {
+            background-color: @accent_bg_color;
+            border: 1px solid @accent_bg_color;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @accent_fg_color;
+            font-size: 12px;
+            font-weight: 600;
+            min-height: 30px;
+            padding: 0 10px;
         }
 
         button.assign-button.primary {
@@ -6897,7 +7430,7 @@ fn install_css() {
 
         .tile-subtitle {
             color: @dim;
-            font-size: 11.5px;
+            font-size: 12px;
         }
 
         list.profile-bank,
@@ -6909,7 +7442,7 @@ fn install_css() {
             border-radius: 0;
             border-bottom: 1px solid @rule;
             margin-bottom: 0;
-            font-size: 12.5px;
+            font-size: 13px;
         }
 
         .graph-stage .response-graph.bypassed {
@@ -6989,7 +7522,7 @@ fn install_css() {
             border-radius: 0;
             box-shadow: none;
             color: @dim;
-            min-height: 26px;
+            min-height: 28px;
             padding: 0 6px;
         }
 
@@ -7023,8 +7556,8 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @dim;
-            min-height: 26px;
-            min-width: 26px;
+            min-height: 28px;
+            min-width: 28px;
             padding: 0;
         }
 
@@ -7041,6 +7574,31 @@ fn install_css() {
         knob {
             min-width: 42px;
             min-height: 42px;
+        }
+
+        .band-strip {
+            padding: 8px 10px;
+        }
+
+        .labeled-knob.inline knob {
+            min-width: 34px;
+            min-height: 34px;
+        }
+
+        .labeled-knob.inline .knob-value {
+            font-size: 14px;
+            font-weight: 500;
+            font-feature-settings: "tnum";
+            letter-spacing: 0;
+        }
+
+        .labeled-knob.inline entry.knob-value {
+            min-width: 0;
+            padding: 0 2px;
+        }
+
+        .labeled-knob.inline .knob-caption {
+            font-size: 9px;
         }
 
         .knob-value {
@@ -7071,23 +7629,31 @@ fn install_css() {
 
         .knob-caption {
             color: @dim;
-            font-size: 9px;
-            letter-spacing: 1.2px;
+            font-size: 10px;
+            letter-spacing: 1px;
         }
 
         /* Footer: bypass and listening, bands, macros, editors */
         .footer {
             background-color: @ground;
-            padding: 10px 14px;
+            border-top: 1px solid @rule;
+            padding: 16px 22px 18px;
         }
 
-        paned.footer-split > separator {
-            background-color: @rule;
-            min-height: 1px;
+        /* The playback dock floats over the plot, framed like the band
+           panel so the curves behind it don't show through. */
+        .plot-dock {
+            background-color: alpha(@surface, 0.97);
+            border: 1px solid @edge;
+            border-radius: 6px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+            padding: 10px;
         }
 
-        paned.footer-split > separator:hover {
-            background-color: @accent_bg_color;
+        .plot-controls button,
+        .plot-controls menubutton > button,
+        .plot-controls dropdown > button {
+            background-color: alpha(@ground, 0.92);
         }
 
         button.footer-toggle,
@@ -7097,9 +7663,9 @@ fn install_css() {
             border: 1px solid @edge;
             box-shadow: none;
             color: @ink;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
-            letter-spacing: 1.1px;
+            letter-spacing: 1px;
             min-height: 32px;
             padding: 0 12px;
         }
@@ -7158,9 +7724,10 @@ fn install_css() {
             box-shadow: none;
             color: @dim;
             font-size: 11px;
+            font-feature-settings: "tnum";
             font-weight: 400;
             min-height: 30px;
-            padding: 0 9px;
+            padding: 0 8px;
         }
 
         button.band-chip:hover {
@@ -7207,9 +7774,9 @@ fn install_css() {
             border-radius: 4px;
             box-shadow: none;
             color: @dim;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
-            letter-spacing: 1.1px;
+            letter-spacing: 1px;
             min-height: 30px;
             padding: 0 10px;
         }
@@ -7222,6 +7789,79 @@ fn install_css() {
         button.footer-flat:checked,
         .footer-menu.on > button {
             color: @accent_color;
+        }
+
+        /* The graph's layers: target and measurement, and the impulse
+           response. Quiet until something is loaded. */
+        .graph-layers menubutton.layer-button > button {
+            background-color: alpha(@ground, 0.85);
+            border: 1px solid @edge;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @dim;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            min-height: 30px;
+            padding: 0 10px 0 12px;
+        }
+
+        .graph-layers menubutton.layer-button > button:hover {
+            background-color: alpha(@ink, 0.06);
+            color: @ink;
+        }
+
+        .graph-layers menubutton.layer-button.on > button {
+            border-color: alpha(@ink, 0.45);
+            color: @ink;
+        }
+
+        .graph-layers menubutton.layer-button > button:checked {
+            background-color: alpha(@ink, 0.1);
+            border-color: @ink;
+            color: @ink;
+        }
+
+        /* Graph or text: a round symbol button, inverted while text shows. */
+        button.view-toggle {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 999px;
+            box-shadow: none;
+            color: @dim;
+            margin-left: 8px;
+            min-height: 36px;
+            min-width: 36px;
+            padding: 0;
+        }
+
+        button.view-toggle:hover {
+            border-color: alpha(@ink, 0.6);
+            color: @ink;
+        }
+
+        button.view-toggle:checked {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        /* Pressed: classed controls set their own fills, so each says how
+           it presses. */
+        .graph-layers menubutton.layer-button > button:active,
+        button.view-toggle:active,
+        button.menu-command:active {
+            background-color: alpha(@ink, 0.14);
+        }
+
+        button.view-toggle:checked:active,
+        popover button.menu-primary:active {
+            background-color: shade(@ink, 0.85);
+            color: @ground;
+        }
+
+        button.menu-action:active {
+            color: alpha(@ink, 0.7);
         }
 
         .text-page {
@@ -7254,8 +7894,8 @@ fn install_css() {
 
         .section-label {
             color: @dim;
-            font-size: 9px;
-            letter-spacing: 1.2px;
+            font-size: 10px;
+            letter-spacing: 1px;
         }
 
         .level-code {
@@ -7290,7 +7930,7 @@ fn install_css() {
 
         .comparison-mark {
             color: @accent_color;
-            font-size: 9px;
+            font-size: 10px;
             font-weight: 600;
         }
 
@@ -7306,7 +7946,7 @@ fn install_css() {
 
         entry:focus,
         spinbutton:focus-within,
-        dropdown > button:focus {
+        dropdown > button:focus-visible {
             border-color: @accent_bg_color;
             box-shadow: none;
         }
@@ -7316,7 +7956,7 @@ fn install_css() {
         }
 
         popover button {
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
         }
 
@@ -7365,7 +8005,7 @@ fn install_css() {
 
         .convolution-name {
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 16px;
+            font-size: 15px;
             font-weight: 500;
         }
 
@@ -7429,37 +8069,109 @@ fn install_css() {
             font-size: 11px;
         }
 
-        /* Menus built with menu.rs: a title, hairline-separated sections,
-           a status line, and small text actions. */
+        /* Sweep and Tone cursor are toggles; lit like the signal pickers. */
+        .graph-listen button:checked {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        /* Menus built with menu.rs, set like the website: a light display
+           title, hairline-separated sections under mono capitals, body text
+           in Inter, and mono capital actions. */
         .menu-panel {
-            min-width: 300px;
+            min-width: 320px;
+            padding: 4px 6px 2px 6px;
         }
 
         .menu-head {
-            padding: 2px 2px 10px 2px;
+            padding: 0 0 12px 0;
         }
 
         .menu-title {
             font-family: "Inter Display", "Inter", sans-serif;
-            font-size: 16px;
-            font-weight: 500;
+            font-size: 20px;
+            font-weight: 300;
         }
 
         .menu-section {
             border-top: 1px solid @rule;
-            padding: 10px 2px 8px 2px;
+            padding: 12px 0 12px 0;
         }
 
         .menu-caption {
             color: @dim;
-            font-size: 9.5px;
-            font-weight: 500;
-            letter-spacing: 1.2px;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 10px;
+            font-weight: 400;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
         }
 
-        .menu-status {
+        .menu-status,
+        .menu-option {
             color: @ink;
-            font-size: 12.5px;
+            font-size: 13px;
+        }
+
+        .menu-help {
+            color: @dim;
+            font-size: 12px;
+            line-height: 1.45;
+        }
+
+        .menu-status.menu-note {
+            color: @dim;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            margin-top: 4px;
+        }
+
+        /* Buttons in a menu: white on black for the main action, a hairline
+           for the rest, both inverting on hover as the site's do. */
+        popover button.menu-primary,
+        popover button.menu-secondary {
+            border-radius: 0;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            font-weight: 400;
+            letter-spacing: 1px;
+            min-height: 34px;
+            padding: 0 14px;
+        }
+
+        popover button.menu-primary {
+            background-color: @ink;
+            border: 1px solid @ink;
+            color: @ground;
+        }
+
+        popover button.menu-primary:hover {
+            background-color: @ground;
+            color: @ink;
+        }
+
+        popover button.menu-secondary {
+            background: none;
+            border: 1px solid @edge;
+            color: @ink;
+        }
+
+        popover button.menu-secondary:hover {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        popover button.menu-primary:disabled,
+        popover button.menu-secondary:disabled {
+            background: none;
+            border-color: @rule;
+            color: @faint;
+        }
+
+        .menu-panel dropdown > button {
+            min-height: 32px;
         }
 
         .menu-actions {
@@ -7472,9 +8184,11 @@ fn install_css() {
             border: none;
             box-shadow: none;
             color: @dim;
-            font-size: 11.5px;
-            font-weight: 500;
-            min-height: 24px;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            font-weight: 400;
+            letter-spacing: 1px;
+            min-height: 26px;
             padding: 0 6px;
         }
 
@@ -7484,7 +8198,6 @@ fn install_css() {
 
         button.menu-action:disabled {
             color: @faint;
-            opacity: 0.6;
         }
 
         button.menu-command,
@@ -7496,21 +8209,21 @@ fn install_css() {
         }
 
         button.menu-command:hover {
-            border-color: @accent_bg_color;
+            border-color: @ink;
         }
 
         button.menu-command:disabled {
-            opacity: 0.4;
+            opacity: 0.5;
         }
 
         .menu-command-title {
-            font-size: 12.5px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 500;
         }
 
         .menu-command .menu-status {
             color: @dim;
-            font-size: 11px;
+            font-size: 12px;
         }
 
         .menu-arrow {
@@ -7527,7 +8240,7 @@ fn install_css() {
 
         .dialog-lede {
             color: @dim;
-            font-size: 12.5px;
+            font-size: 13px;
         }
 
         .dialog-footer {
@@ -7671,8 +8384,75 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper .menu-command .menu-status {
+        .paper .menu-command .menu-status,
+        .paper .menu-help,
+        .paper .menu-status.menu-note {
             color: @paper_dim;
+        }
+
+        .paper .menu-option {
+            color: @paper_ink;
+        }
+
+        .paper .graph-layers menubutton.layer-button > button {
+            background-color: alpha(@paper_ground, 0.85);
+            border-color: @paper_edge;
+            color: @paper_dim;
+        }
+
+        .paper .graph-layers menubutton.layer-button.on > button,
+        .paper .graph-layers menubutton.layer-button > button:hover {
+            color: @paper_ink;
+        }
+
+        .paper button.view-toggle {
+            border-color: @paper_edge;
+            color: @paper_dim;
+        }
+
+        .paper button.view-toggle:checked {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper .graph-listen button:checked {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary:hover {
+            background-color: @paper_ground;
+            color: @paper_ink;
+        }
+
+        .paper popover button.menu-secondary {
+            border-color: @paper_edge;
+            color: @paper_ink;
+        }
+
+        .paper popover button.menu-secondary:hover {
+            background-color: @paper_ink;
+            border-color: @paper_ink;
+            color: @paper_ground;
+        }
+
+        .paper popover button.menu-primary:disabled,
+        .paper popover button.menu-secondary:disabled {
+            background: none;
+            border-color: @paper_rule;
+            color: @paper_dim;
+        }
+
+        .paper button.menu-command:hover {
+            border-color: @paper_ink;
         }
 
         .paper .menu-section {
@@ -7692,7 +8472,8 @@ fn install_css() {
             color: @paper_ink;
         }
 
-        .paper .band-panel {
+        .paper .band-panel,
+        .paper .plot-dock {
             background-color: alpha(@paper_raised, 0.97);
             border-color: @paper_edge;
             box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
@@ -7739,6 +8520,32 @@ fn install_css() {
             color: @paper_ink;
         }
 
+        /* Draw the typed text itself in paper ink: some desktops colour a
+           field's text node for their own dark scheme, which left values
+           light grey on paper. */
+        .paper entry > text,
+        .paper spinbutton > text,
+        .paper spinbutton > button,
+        .paper checkbutton,
+        .paper checkbutton > label {
+            color: @paper_ink;
+            caret-color: @paper_ink;
+        }
+
+        .paper spinbutton > button:disabled {
+            color: alpha(@paper_ink, 0.35);
+        }
+
+        .paper entry > text > selection,
+        .paper spinbutton > text > selection {
+            background-color: alpha(@paper_ink, 0.18);
+            color: @paper_ink;
+        }
+
+        .paper entry.knob-value {
+            background-color: @paper_raised;
+        }
+
         .paper .knob-value.signal-blue {
             color: #1f2fa8;
         }
@@ -7772,8 +8579,12 @@ fn install_css() {
 
         .paper entry:focus,
         .paper spinbutton:focus-within,
-        .paper dropdown > button:focus {
+        .paper dropdown > button:focus-visible {
             border-color: @accent_paper;
+        }
+
+        .paper .output-group > button.assign-button:only-child {
+            border-left-color: @paper_edge;
         }
 
         .paper scrollbar slider {
@@ -7785,6 +8596,11 @@ fn install_css() {
         }
         "#,
     );
+    if custom_gtk_theme() {
+        provider.load_from_string(&leave_window_buttons_to_theme(&css));
+    } else {
+        provider.load_from_string(&css);
+    }
     if let Some(display) = gtk::gdk::Display::default() {
         // Above the user's ~/.config/gtk-4.0/gtk.css: GTK themes installed
         // there restyle every button, and their light text and fills wash
@@ -8072,7 +8888,7 @@ mod tests {
         SourceRate, can_add_filter, device_focus_target, displayed_device_bypass, engine_tooltip,
         preferred_device_index, source_rate, tone_frequency, tone_position,
     };
-    use super::{PanelSide, best_panel_side, panel_origin};
+    use super::{PanelSide, panel_origin, steady_panel_side};
 
     #[test]
     fn comparison_slots_follow_the_digit_keys_on_any_layout() {
@@ -8087,39 +8903,25 @@ mod tests {
     }
 
     #[test]
-    fn band_panel_moves_off_the_lines_near_its_node() {
+    fn band_panel_sits_below_high_nodes_and_above_low_ones() {
         let area = (1200.0, 700.0);
         let size = (440.0, 190.0);
-        let node = (600.0, 300.0);
-        // A flat line just below the node: the default spot would cover it.
-        let below = (0..120)
-            .map(|step| (step as f64 * 10.0, 400.0))
-            .collect::<Vec<_>>();
         assert_eq!(
-            best_panel_side(node, size, area, &below, None),
-            PanelSide::Above
-        );
-        // Lines above and below too: a side placement covers less of them
-        // near the node.
-        let both = below
-            .iter()
-            .map(|(x, _)| (*x, 200.0))
-            .chain(below.iter().copied())
-            .collect::<Vec<_>>();
-        let side = best_panel_side(node, size, area, &both, None);
-        assert!(
-            matches!(side, PanelSide::Left | PanelSide::Right),
-            "{side:?}"
-        );
-        // With nothing in the way the panel stays below, and a previous side
-        // holds when it is no worse.
-        assert_eq!(
-            best_panel_side(node, size, area, &[], None),
+            steady_panel_side((600.0, 200.0), size, area, None),
             PanelSide::Below
         );
         assert_eq!(
-            best_panel_side(node, size, area, &[], Some(PanelSide::Left)),
-            PanelSide::Left
+            steady_panel_side((600.0, 500.0), size, area, None),
+            PanelSide::Above
+        );
+        // A side that still clears the node holds.
+        assert_eq!(
+            steady_panel_side((600.0, 500.0), size, area, Some(PanelSide::Below)),
+            PanelSide::Above
+        );
+        assert_eq!(
+            steady_panel_side((600.0, 340.0), size, area, Some(PanelSide::Below)),
+            PanelSide::Below
         );
     }
 
@@ -8128,7 +8930,7 @@ mod tests {
         let area = (1200.0, 700.0);
         let size = (440.0, 190.0);
         for node in [(70.0, 60.0), (1150.0, 650.0), (600.0, 690.0), (40.0, 350.0)] {
-            let side = best_panel_side(node, size, area, &[], None);
+            let side = steady_panel_side(node, size, area, None);
             let (left, top) = panel_origin(side, node, size, area);
             let covered = node.0 >= left - 12.0
                 && node.0 <= left + size.0 + 12.0

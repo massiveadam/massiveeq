@@ -19,11 +19,12 @@
     href = `${home}#linux`;
     icon = "linux";
   } else if (/Mac/i.test(platform) && !/iPhone|iPad/i.test(ua)) {
-    label = "macOS — planned";
+    label = "Download for Mac";
+    href = `${home}#macos`;
     icon = "apple";
   }
   for (const button of buttons) {
-    button.textContent = icon === "apple" ? label : `${label} ↓`;
+    button.textContent = `${label} ↓`;
     button.href = href;
     if (icon) {
       const img = document.createElement("img");
@@ -32,4 +33,32 @@
       button.prepend(img);
     }
   }
+})();
+
+// The release page remains useful during publishing or if the API is unavailable.
+(() => {
+  const download = document.querySelector("[data-macos-download]");
+  if (!download) return;
+  // The ZIP downloads in place, so explain the first launch while it does.
+  const steps = document.getElementById("mac-first-launch");
+  download.addEventListener("click", () => {
+    if (steps && steps.showModal && download.href.endsWith(".zip")) {
+      setTimeout(() => steps.showModal(), 0);
+    }
+  });
+  fetch("https://api.github.com/repos/massiveadam/massiveeq/releases")
+    .then(response => response.ok ? response.json() : null)
+    .then(releases => {
+      if (!Array.isArray(releases)) return;
+      for (const release of releases) {
+        const version = /^(?:macos-)?v(\d+\.\d+\.\d+)$/.exec(release.tag_name);
+        if (!version || !Array.isArray(release.assets)) continue;
+        const file = `MassiveEQ-macOS-${version[1]}.zip`;
+        if (!release.assets.some(asset => asset.name === file && asset.state === "uploaded")) continue;
+        download.href = `https://github.com/massiveadam/massiveeq/releases/download/${version[0]}/${file}`;
+        download.textContent = "Download ZIP ↓";
+        break;
+      }
+    })
+    .catch(() => {});
 })();

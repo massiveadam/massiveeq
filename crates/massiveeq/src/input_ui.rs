@@ -13,7 +13,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::mpsc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// The last item of the profile list: choosing it adds a profile.
@@ -125,11 +125,10 @@ struct State {
     pending: RefCell<Option<gtk::glib::SourceId>>,
     history: RefCell<editing::History>,
     tasks: EditorTasks,
-    tx: mpsc::Sender<Reply>,
+    tx: ReplySender,
     rx: mpsc::Receiver<Reply>,
     poll_busy: Cell<bool>,
     action_busy: Cell<bool>,
-    last_poll: Cell<Instant>,
     clock_rate: Cell<Option<u32>>,
     clock_quantum: Cell<Option<u32>>,
     service_status: Cell<ServiceStatus>,
@@ -520,7 +519,7 @@ impl State {
                     }
                     serde_json::from_slice::<Vec<Source>>(&o.stdout).map_err(|e| e.to_string())
                 });
-            let _ = tx.send(Reply::Sources(result));
+            tx.send(Reply::Sources(result));
             let doctor = std::process::Command::new(helper())
                 .arg("doctor")
                 .output()
@@ -528,7 +527,7 @@ impl State {
                 .filter(|o| o.status.success())
                 .and_then(|o| serde_json::from_slice(&o.stdout).ok())
                 .unwrap_or(serde_json::Value::Null);
-            let _ = tx.send(Reply::Doctor(doctor));
+            tx.send(Reply::Doctor(doctor));
         });
     }
 
@@ -536,7 +535,6 @@ impl State {
         if self.poll_busy.replace(true) {
             return;
         }
-        self.last_poll.set(Instant::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let output = std::process::Command::new("systemctl")
@@ -566,7 +564,7 @@ impl State {
                 .and_then(|p| std::fs::read(p.join("massiveeq-input-status.json")).ok())
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                 .unwrap_or(serde_json::Value::Null);
-            let _ = tx.send(Reply::Status {
+            tx.send(Reply::Status {
                 active,
                 pid,
                 runtime,
@@ -627,7 +625,7 @@ impl State {
                         Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
                     }
                 });
-            let _ = tx.send(Reply::Action(result));
+            tx.send(Reply::Action(result));
         });
     }
 
@@ -756,8 +754,20 @@ impl State {
                 }
             }
         }
-        if self.last_poll.get().elapsed() >= Duration::from_secs(2) {
-            self.poll();
+    }
+}
+
+/// Hands a helper thread's reply to the main loop and wakes it to read it.
+#[derive(Clone)]
+struct ReplySender {
+    tx: mpsc::Sender<Reply>,
+    wake: async_channel::Sender<()>,
+}
+
+impl ReplySender {
+    fn send(&self, reply: Reply) {
+        if self.tx.send(reply).is_ok() {
+            let _ = self.wake.try_send(());
         }
     }
 }
@@ -978,7 +988,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
             ..Default::default()
         })),
     );
-    graph.set_height_request(240);
+    graph.set_height_request(160);
     graph.set_vexpand(true);
     graph.set_focusable(true);
     graph.update_property(&[gtk::accessible::Property::Label("Microphone EQ graph")]);
@@ -1166,14 +1176,18 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     eq_row.append(&advanced);
     managed.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     managed.append(&eq_row);
-    let selected_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    selected_box.add_css_class("band-panel");
-    selected_box.set_halign(gtk::Align::Start);
-    selected_box.set_valign(gtk::Align::Start);
-    let top = adw::WrapBox::builder()
-        .child_spacing(8)
+    let strip = adw::WrapBox::builder()
+        .child_spacing(14)
         .line_spacing(8)
         .build();
+    let selected_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    selected_box.append(&strip);
+    selected_box.add_css_class("band-panel");
+    selected_box.add_css_class("band-strip");
+    selected_box.set_halign(gtk::Align::Start);
+    selected_box.set_valign(gtk::Align::Start);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.set_valign(gtk::Align::Center);
     let kind = crate::Segmented::new(
         &["Peak", "Low shelf", "High shelf", "High pass", "Low pass"],
         0,
@@ -1194,17 +1208,17 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     band_enabled.set_tooltip_text(Some("Band on or off"));
     band_enabled.update_property(&[gtk::accessible::Property::Label("Input band enabled")]);
     band_enabled.set_focus_on_click(false);
-    let frequency = knob::LabeledKnob::new(
+    let frequency = knob::LabeledKnob::inline(
         knob::Knob::new(20.0, 20_000.0, 1000.0, knob::Taper::Log, false),
         "Freq",
         crate::format_band_frequency,
     );
-    let gain = knob::LabeledKnob::new(
+    let gain = knob::LabeledKnob::inline(
         knob::Knob::new(-24.0, 24.0, 0.0, knob::Taper::Linear, true),
         "Gain",
         |v| format!("{} dB", crate::signed_db(v, 1)),
     );
-    let q = knob::LabeledKnob::new(
+    let q = knob::LabeledKnob::inline(
         knob::Knob::new(0.1, 20.0, 1.0, knob::Taper::Log, false),
         "Q",
         |v| format!("{v:.2}"),
@@ -1219,17 +1233,17 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     remove.add_css_class("band-remove");
     remove.set_tooltip_text(Some("Remove input band"));
     remove.set_focus_on_click(false);
-    top.append(&kind.root);
+    kind.root.set_valign(gtk::Align::Center);
     top.append(&band_enabled);
     top.append(&remove);
-    selected_box.append(&top);
-    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 18);
-    knobs.set_halign(gtk::Align::Center);
+    let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    knobs.set_valign(gtk::Align::Center);
     for control in [&frequency, &gain, &q] {
-        control.knob.set_size_request(48, 48);
         knobs.append(&control.root);
     }
-    selected_box.append(&knobs);
+    strip.append(&kind.root);
+    strip.append(&knobs);
+    strip.append(&top);
     selected_box.set_visible(false);
     graph_overlay.add_overlay(&selected_box);
     let voice_box = crate::menu::panel("Voice processing", None);
@@ -1294,6 +1308,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         .build();
     root.set_content(Some(&scroll));
     let (tx, rx) = mpsc::channel();
+    let (wake, woken) = async_channel::bounded(1);
     let state = Rc::new(State {
         library: RefCell::new(library),
         path: path.ok(),
@@ -1310,11 +1325,10 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         pending: RefCell::new(None),
         history: RefCell::new(editing::History::default()),
         tasks: EditorTasks::default(),
-        tx,
+        tx: ReplySender { tx, wake },
         rx,
         poll_busy: Cell::new(false),
         action_busy: Cell::new(false),
-        last_poll: Cell::new(Instant::now()),
         clock_rate: Cell::new(None),
         clock_quantum: Cell::new(None),
         service_status: Cell::new(ServiceStatus::Off),
@@ -1383,19 +1397,6 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
                 })
             }
         },
-        {
-            let state = Rc::downgrade(&state);
-            move |width, height| {
-                state.upgrade().map_or_else(Vec::new, |state| {
-                    graph::line_points(
-                        state.analysis.borrow().as_ref(),
-                        &graph::Overlay::default(),
-                        width,
-                        height,
-                    )
-                })
-            }
-        },
     );
     state.history.borrow_mut().reset(state.snapshot());
     state.profiles();
@@ -1418,17 +1419,43 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     );
     state.refresh_sources();
     state.poll();
+    // Replies wake the main loop; it sleeps between them.
+    gtk::glib::spawn_future_local({
+        let weak = Rc::downgrade(&state);
+        async move {
+            while woken.recv().await.is_ok() {
+                let Some(state) = weak.upgrade() else {
+                    break;
+                };
+                if state.tasks.is_closed() {
+                    break;
+                }
+                state.replies();
+            }
+        }
+    });
+    // The service status only matters while the page is on screen.
     let weak = Rc::downgrade(&state);
-    state.tasks.track(gtk::glib::timeout_add_local(
-        Duration::from_millis(250),
-        move || {
+    let page = root.clone();
+    state
+        .tasks
+        .track(gtk::glib::timeout_add_seconds_local(2, move || {
             let Some(state) = weak.upgrade() else {
                 return gtk::glib::ControlFlow::Break;
             };
-            state.replies();
+            if page.is_mapped() {
+                state.poll();
+            }
             gtk::glib::ControlFlow::Continue
-        },
-    ));
+        }));
+    root.connect_map({
+        let weak = Rc::downgrade(&state);
+        move |_| {
+            if let Some(state) = weak.upgrade() {
+                state.poll();
+            }
+        }
+    });
     InputView {
         root,
         header,

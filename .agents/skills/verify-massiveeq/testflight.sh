@@ -83,11 +83,11 @@ ui click "Listen" "toggle button"
 sleep 0.5
 meq Status >"$MEQ_TESTFLIGHT_ROOT/evidence/status.json"
 jq -e '.engine.errors == {} and (.engine.active | length) == 1 and (.engine.active[0] | .input_overflows == 0 and .output_underflows == 0 and .invalid_buffers == 0 and .cpu_warning == false)' "$MEQ_TESTFLIGHT_ROOT/evidence/status.json"
-shot benji-editor.png
+shot editor.png
 ui setnamedvalue "Selected band Gain" -4.25
 ui click "Close" button
 sleep 0.8
 meq ListProfiles | jq -e '.[] | select(.name == "HD 650") | .text | contains("Gain -4.25 dB")'
 kill -0 "$editor_pid" 2>/dev/null && { echo 'Editor did not close'; exit 1; }
 if grep -E 'Gtk-CRITICAL|Adwaita-WARNING|panicked' "$log"; then exit 1; fi
-echo 'PASS: benji listening workflow, real-device DSP recording, and close-time save'
+echo 'PASS: listening workflow, real-device DSP recording, and close-time save'

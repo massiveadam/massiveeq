@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+# The source tarball includes vendored crates (scripts/obs-source.sh), so
+# cargo builds offline.
+export DH_VERBOSE = 1
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+
+# Vendored crates are checksummed, including their Cargo.toml.orig files,
+# which dh_clean deletes by default.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	cargo build --release --offline --locked \
+	  -p massiveeq -p massiveeqd -p massiveeq-tray -p massiveeqctl
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	sh packaging/install-files.sh $(CURDIR)/debian/massiveeq /usr/share/doc/massiveeq /usr/share/doc/massiveeq
+
+override_dh_dwz:
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym

@@ -59,6 +59,16 @@ mod imp {
             // the graph's arrow keys keep editing the selected band.
             knob.set_focusable(true);
             knob.set_focus_on_click(false);
+            // Knobs drag up and down; say so, and lift the body on hover.
+            knob.set_cursor_from_name(Some("ns-resize"));
+            knob.connect_state_flags_changed(|knob, previous| {
+                let now = knob.state_flags();
+                if now.contains(gtk::StateFlags::PRELIGHT)
+                    != previous.contains(gtk::StateFlags::PRELIGHT)
+                {
+                    knob.queue_draw();
+                }
+            });
 
             let drag = gtk::GestureDrag::new();
             drag.connect_drag_begin({
@@ -69,6 +79,7 @@ mod imp {
                         imp.drag_start.set(knob.fraction());
                         imp.drag_origin.set(window_y(gesture));
                         knob.notify_dragging(true);
+                        knob.queue_draw();
                     }
                 }
             });
@@ -103,6 +114,7 @@ mod imp {
                     if let Some(knob) = knob.upgrade() {
                         knob.imp().drag_origin.set(None);
                         knob.notify_dragging(false);
+                        knob.queue_draw();
                     }
                 }
             });
@@ -350,16 +362,12 @@ pub fn from_fraction(fraction: f64, lower: f64, upper: f64, taper: Taper) -> f64
 const START: f64 = 0.75 * PI;
 const SWEEP: f64 = 1.5 * PI;
 
-/// An encoder on a display: a fine track, the value as a coloured arc with a
-/// dot at its end, and a thin pointer.
+/// A plain cap with a coloured dot for the value, like a hardware encoder.
 fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
     use crate::theme;
     theme::use_palette_for(knob);
     let imp = knob.imp();
     let size = width.min(height);
-    let (cx, cy) = (width / 2.0, height / 2.0);
-    let radius = size / 2.0 - 3.0;
-    let fraction = knob.fraction();
     let disabled = !knob.is_sensitive();
     let color = if disabled {
         theme::palette().dim
@@ -369,57 +377,52 @@ fn draw(cr: &cairo::Context, knob: &Knob, width: f64, height: f64) {
             (accent.0, accent.1, accent.2)
         })
     };
-    cr.set_line_cap(cairo::LineCap::Round);
-    // Track
-    cr.set_line_width(2.0);
-    theme::source(cr, theme::palette().rule, 1.0);
-    cr.arc(cx, cy, radius, START, START + SWEEP);
+    draw_cap(
+        cr,
+        knob,
+        (width / 2.0, height / 2.0),
+        size / 2.0 - 1.5,
+        color,
+        disabled,
+    );
+}
+
+fn draw_cap(
+    cr: &cairo::Context,
+    knob: &Knob,
+    (cx, cy): (f64, f64),
+    radius: f64,
+    color: crate::theme::Rgb,
+    disabled: bool,
+) {
+    use crate::theme;
+    let angle = START + knob.fraction() * SWEEP;
+    let edge = if knob.is_dragging() {
+        0.75
+    } else if knob.has_focus() {
+        0.6
+    } else if !disabled && knob.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+        0.4
+    } else {
+        0.2
+    };
+    cr.arc(cx, cy, radius, 0.0, 2.0 * PI);
+    theme::source(cr, theme::palette().ink, 0.06);
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.0);
+    theme::source(cr, theme::palette().ink, edge);
     let _ = cr.stroke();
-    // Value arc, from the minimum or from the centre.
-    let origin = if imp.bipolar.get() { 0.5 } else { 0.0 };
-    let angle = START + fraction * SWEEP;
-    if (fraction - origin).abs() > 0.002 {
-        let (from, to) = if fraction > origin {
-            (origin, fraction)
-        } else {
-            (fraction, origin)
-        };
-        cr.set_line_width(2.5);
-        theme::source(cr, color, 1.0);
-        cr.arc(cx, cy, radius, START + from * SWEEP, START + to * SWEEP);
-        let _ = cr.stroke();
-    }
+    let reach = (radius - 6.0).max(2.0);
     cr.new_sub_path();
-    theme::source(cr, color, 1.0);
     cr.arc(
-        cx + radius * angle.cos(),
-        cy + radius * angle.sin(),
+        cx + reach * angle.cos(),
+        cy + reach * angle.sin(),
         3.0,
         0.0,
         2.0 * PI,
     );
+    theme::source(cr, color, if disabled { 0.5 } else { 1.0 });
     let _ = cr.fill();
-    // Body and pointer
-    cr.new_sub_path();
-    cr.set_line_width(1.0);
-    theme::source(
-        cr,
-        theme::palette().ink,
-        if knob.has_focus() { 0.7 } else { 0.22 },
-    );
-    cr.arc(cx, cy, radius - 7.0, 0.0, 2.0 * PI);
-    let _ = cr.stroke();
-    cr.set_line_width(1.6);
-    theme::source(cr, theme::palette().ink, if disabled { 0.4 } else { 0.95 });
-    cr.move_to(
-        cx + (radius - 15.0).max(2.0) * angle.cos(),
-        cy + (radius - 15.0).max(2.0) * angle.sin(),
-    );
-    cr.line_to(
-        cx + (radius - 8.0) * angle.cos(),
-        cy + (radius - 8.0) * angle.sin(),
-    );
-    let _ = cr.stroke();
 }
 
 /// A knob with its value and caption below it. Double-click its value to
@@ -433,8 +436,31 @@ pub struct LabeledKnob {
 
 impl LabeledKnob {
     pub fn new(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        Self::build(knob, caption, format, false)
+    }
+
+    /// A small dot knob with its caption and value beside it, for a strip.
+    pub fn inline(knob: Knob, caption: &str, format: impl Fn(f64) -> String + 'static) -> Self {
+        knob.set_size_request(34, 34);
+        knob.set_valign(gtk::Align::Center);
+        Self::build(knob, caption, format, true)
+    }
+
+    fn build(
+        knob: Knob,
+        caption: &str,
+        format: impl Fn(f64) -> String + 'static,
+        inline: bool,
+    ) -> Self {
+        let root = if inline {
+            gtk::Box::new(gtk::Orientation::Horizontal, 7)
+        } else {
+            gtk::Box::new(gtk::Orientation::Vertical, 2)
+        };
         root.add_css_class("labeled-knob");
+        if inline {
+            root.add_css_class("inline");
+        }
         knob.set_halign(gtk::Align::Center);
         knob.update_property(&[gtk::accessible::Property::Label(caption)]);
         // Each parameter keeps one colour everywhere it appears.
@@ -582,9 +608,27 @@ impl LabeledKnob {
                 }
             }
         });
-        root.append(&knob);
-        root.append(&readout);
-        root.append(&label);
+        if inline {
+            label.set_xalign(0.0);
+            value.set_xalign(0.0);
+            gtk::prelude::EditableExt::set_alignment(&entry, 0.0);
+            // The entry takes exactly the label's width, so typing a value
+            // never widens the strip and pushes its last group onto a new line.
+            value.set_width_chars(8);
+            entry.set_width_chars(3);
+            entry.set_max_width_chars(3);
+            readout.set_hhomogeneous(true);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            column.set_valign(gtk::Align::Center);
+            column.append(&label);
+            column.append(&readout);
+            root.append(&knob);
+            root.append(&column);
+        } else {
+            root.append(&knob);
+            root.append(&readout);
+            root.append(&label);
+        }
         knob.connect_value_changed({
             let readout = readout.downgrade();
             let value = value.clone();
@@ -620,7 +664,8 @@ fn edit_value_text(value: f64) -> String {
 /// Parse user input at the UI boundary, before it reaches GtkAdjustment's
 /// clamping or the DSP model. Values outside the displayed range stay editable.
 fn parse_exact_value(text: &str, lower: f64, upper: f64) -> Option<f64> {
-    let value = text.trim().parse::<f64>().ok()?;
+    // Accept a decimal comma too, as typed in many locales.
+    let value = text.trim().replace(',', ".").parse::<f64>().ok()?;
     (value.is_finite() && value >= lower && value <= upper).then_some(value)
 }
 
@@ -739,6 +784,7 @@ mod tests {
         );
         assert_eq!(parse_exact_value("-7.25", -24.0, 24.0), Some(-7.25));
         assert_eq!(parse_exact_value("0.125", 0.1, 20.0), Some(0.125));
+        assert_eq!(parse_exact_value("1,41", 0.1, 20.0), Some(1.41));
         assert_eq!(parse_exact_value("20", 20.0, 20_000.0), Some(20.0));
         assert_eq!(parse_exact_value("20000", 20.0, 20_000.0), Some(20_000.0));
         for text in [

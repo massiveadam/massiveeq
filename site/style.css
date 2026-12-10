@@ -1,5 +1,5 @@
 /* Colours come from design/tokens.json; scripts/check-brand.py keeps them in step.
-   Black and white only. Inter (light) for text, JetBrains Mono capitals for labels
+   Black and white, plus the brand green for measured data. Inter (light) for text, JetBrains Mono capitals for labels
    and figures; the pixel lettering lives only in the logo. */
 @font-face {
   font-family: "Inter";
@@ -21,6 +21,7 @@
   --rule: #2A2A2F;
   --ink: #F2F2EE;
   --dim: #8A8A90;
+  --green: #35E08F;
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
   --cell: 240px;
@@ -59,6 +60,7 @@ body::before {
 a { color: var(--ink); text-decoration-color: var(--dim); text-underline-offset: 0.25em; }
 a:hover { text-decoration-color: var(--ink); }
 :focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+p, li, dd, figcaption { text-wrap: pretty; }
 p { margin: 0 0 1rem; }
 h1, h2, h3 { margin: 0; font-weight: 300; letter-spacing: -0.005em; line-height: 1.12; text-wrap: balance; }
 h1 { font-size: clamp(1.75rem, 3.4vw, 2.75rem); }
@@ -151,8 +153,9 @@ pre code::before { content: "$ "; color: var(--dim); }
 .lede { max-width: 36rem; margin-top: 1.5rem; color: var(--dim); font-size: 1.05rem; font-weight: 300; }
 
 /* Hero */
-.hero { padding-block: 0; }
+.hero { padding-block: 0 clamp(3rem, 7vw, 6rem); }
 .hero-copy { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
+.lede strong { color: var(--ink); font-weight: 400; }
 .hero-copy .actions { margin-top: 2rem; }
 .hero .actions { margin-top: 2.25rem; }
 
@@ -176,6 +179,7 @@ figure { margin: 0; }
 figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.75rem; }
 .shot { margin-top: 0; }
 .frame img { cursor: zoom-in; }
+.hero-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--ground); }
 .frame img:focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
 
 /* Full-size view of a tapped screenshot. */
@@ -202,6 +206,39 @@ figcaption { display: flex; justify-content: space-between; gap: 1rem; margin-to
 dt { color: var(--dim); }
 dd { margin: 0; }
 
+/* Accuracy: the measured response over the filter math, then the difference.
+   The plots stretch to the frame (non-scaling strokes keep lines even), so the
+   axis labels are HTML placed by percentage and stay readable on phones. */
+.accuracy { margin-top: clamp(2.5rem, 5vw, 4rem); }
+.accuracy + .specs { margin-top: clamp(2rem, 4vw, 3rem); }
+.acc-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0.25rem 0 1rem 2.5rem; }
+.acc-legend .label { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); }
+.acc-key { display: inline-block; width: 1.4rem; border-top: 2px solid var(--green); }
+.acc-key.ref { border-top: 2px dashed var(--ink); }
+.acc-plot { position: relative; margin-left: 2.5rem; }
+.acc-plot.response { height: clamp(14rem, 32vw, 24rem); }
+.acc-plot.difference { height: clamp(4.5rem, 8vw, 6rem); }
+.acc-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.acc-plot path, .acc-plot line { fill: none; vector-effect: non-scaling-stroke; }
+.acc-grid line { stroke: var(--rule); stroke-width: 1; }
+.acc-grid line.zero { stroke: var(--edge); }
+.acc-ref { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 4 5; }
+.acc-meas { stroke: var(--green); stroke-width: 2; }
+.acc-band { fill: var(--green); fill-opacity: 0.1; }
+.acc-db { position: absolute; inset: 0 auto 0 -2.5rem; width: 2rem; }
+.acc-db span, .acc-hz span {
+  position: absolute;
+  font: 400 0.65rem/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  transform: translateY(-50%);
+}
+.acc-db span { right: 0; }
+.acc-sub { margin: 1.5rem 0 0.75rem 2.5rem; }
+.acc-hz { position: relative; height: 1.25rem; margin: 0.5rem 0 0 2.5rem; }
+.acc-hz span { top: 50%; transform: translate(-50%, -50%); }
+.acc-hz span:first-child { transform: translate(0, -50%); }
+
 /* Feature index. Each pair is one feature on both platforms: a desktop shot
    (16:10) beside a full phone screen (1080 x 2270), with one caption under
    both. The phone column is 0.319 of the desktop's, which, with the frames'
@@ -217,7 +254,7 @@ dd { margin: 0; }
 .gallery figcaption p { max-width: 30rem; margin: 0; color: var(--dim); }
 
 /* Platforms */
-.platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid var(--edge); }
+.platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--edge); }
 .platform {
   display: flex;
   flex-direction: column;
@@ -234,12 +271,29 @@ dd { margin: 0; }
 .platform .store .dot { color: var(--ink); }
 .platform .store a { color: var(--dim); }
 .platform .store a:hover { color: var(--ink); }
-.platform-note { margin: 1rem 0 0; }
+.brew-install { margin: 1rem 0 0; font-size: 0.875rem; }
+.notice {
+  width: min(36rem, calc(100vw - 2rem));
+  padding: clamp(1.5rem, 4vw, 2.5rem);
+  border: 1px solid var(--edge);
+  background: var(--ground);
+  color: var(--ink);
+}
+.notice::backdrop { background: #000000D9; }
+.notice h3 { margin: 0.75rem 0 1.25rem; font-size: clamp(1.4rem, 2.4vw, 1.9rem); }
+.notice ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.75rem; }
+.notice li { padding-left: 0.25rem; }
+.notice li::marker { font-family: var(--mono); font-size: 0.8em; color: var(--dim); }
+.notice-note { margin: 1.5rem 0 0; color: var(--dim); font-size: 0.875rem; }
+.notice .actions { margin-top: 1.75rem; }
+.notice button { cursor: pointer; }
+.brew-install summary { cursor: pointer; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.brew-install summary:hover, .brew-install[open] summary { color: var(--ink); }
+.brew-install pre { margin-block: 0.7rem; }
+.brew-install p { margin: 0; }
 
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 2rem 3rem; }
 .split p { color: var(--dim); }
-.support { padding: clamp(1.75rem, 4vw, 3rem); border: 1px solid var(--edge); background: var(--ground); align-items: end; }
-.support .actions { justify-content: flex-end; }
 
 /* Guide and privacy pages */
 .prose { max-width: 46rem; padding-block: clamp(2.75rem, 6vw, 5rem); }
@@ -282,13 +336,12 @@ footer a:hover { color: var(--ink); }
   .frame { padding: 0.35rem; }
   .specs > div:nth-child(2) { border-top: 0; }
   .platform + .platform { border-left: 0; border-top: 1px solid var(--edge); }
-  .support .actions { justify-content: flex-start; }
 }
 
 @media (max-width: 640px) {
-  /* Logo left, Support right; the download CTA sits under the hero. */
+  /* Logo only; the download CTA sits under the hero. */
   .top .wrap { align-items: center; padding-block: 1.75rem 3.25rem; }
-  .header-actions [data-download] { display: none; }
+  .header-actions { display: none; }
   .button { padding: 0.85em 1em; }
   .specs > div { grid-template-columns: 8rem 1fr; }
   /* Footer as a small spec block: name, then the links in two columns. */
@@ -298,3 +351,5 @@ footer a:hover { color: var(--ink); }
   .footer-mark { margin-top: 1.5rem; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
+
+.fingerprint { overflow-wrap: anywhere; }

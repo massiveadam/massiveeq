@@ -4,7 +4,8 @@ Use this guide to publish a release and verify the public downloads.
 
 | Channel | What users get | Triggered by |
 |---|---|---|
-| AUR `massiveeq-git` | Rolling build of `main` | CI passing after a push to `main`, then **Sync AUR** |
+| AUR `massiveeq` | Stable build of the newest `vX.Y.Z` tag | **Sync AUR** after the tag is on `main` |
+| AUR `massiveeq-git` | Rolling build of `main` | **Sync AUR**, only when the packaging changes |
 | Other Linux distros | Source build of a tag or `main` | Users build from source. **Linux compatibility** runs weekly and on each release. |
 | GitHub release `vX.Y.Z` | Desktop release notes | Publish a release from the desktop tag |
 | GitHub release `android-vX.Y.Z` | Signed APK and `SHA256SUMS` | Publish a release from the Android tag |
@@ -39,8 +40,9 @@ publish step and the live package before reporting the update.
 
 ## Desktop release
 
-1. Bump `version` in `Cargo.toml`, run `cargo update -w` to refresh
-   `Cargo.lock`, add a `<release>` to
+1. Bump `version` in `Cargo.toml` and `pkgver` in
+   `packaging/aur/massiveeq/PKGBUILD` (reset `pkgrel=1`), run `cargo update -w`
+   to refresh `Cargo.lock`, add a `<release>` to
    `packaging/org.massiveeq.MassiveEQ.metainfo.xml`, and rename the changelog's
    `Unreleased` heading to `X.Y.Z — YYYY-MM-DD`.
 2. If `PKGBUILD` changed, regenerate `.SRCINFO` in the Arch distrobox:
@@ -49,8 +51,10 @@ publish step and the live package before reporting the update.
    branch), then tag and push together so the AUR version comes from the tag:
    `git push --atomic origin main vX.Y.Z`.
 4. Publish the GitHub release `vX.Y.Z` with the changelog section.
-5. For AUR changes, verify **Sync AUR** used the intended commit and completed
-   publishing. Confirm the public AUR Git revision and its `.SRCINFO`. The
+5. Verify **Sync AUR** published `massiveeq` at the new version. If the tag
+   was pushed after `main`'s CI finished, run **Sync AUR** on `main` with
+   publishing enabled. For packaging changes, also check `massiveeq-git`
+   used the intended commit and completed publishing. Confirm the public AUR Git revision and its `.SRCINFO`. The
    package page can lag behind the Git push. A missing `options = !lto`
    previously blocked publishing.
 

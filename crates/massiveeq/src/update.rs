@@ -4,9 +4,27 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use std::{ffi::OsStr, time::Duration};
 
-const AUR_PACKAGE: &str = "massiveeq-git";
-const AUR_PACKAGE_URL: &str = "https://aur.archlinux.org/packages/massiveeq-git";
 const BUILD_COMMIT: &str = env!("MASSIVEEQ_BUILD_COMMIT");
+/// `release` for the stable AUR package, `git` for `massiveeq-git`.
+const UPDATE_CHANNEL: &str = env!("MASSIVEEQ_UPDATE_CHANNEL");
+
+fn release_channel() -> bool {
+    UPDATE_CHANNEL == "release"
+}
+
+/// The AUR package this build came from.
+fn aur_package() -> &'static str {
+    package_for(release_channel())
+}
+
+fn package_for(release: bool) -> &'static str {
+    if release {
+        "massiveeq"
+    } else {
+        "massiveeq-git"
+    }
+}
+
 /// AUR helpers, in the order MassiveEQ prefers them.
 const AUR_HELPERS: [&str; 3] = ["paru", "yay", "pikaur"];
 /// Terminals and the arguments that come before the command to run.
@@ -39,8 +57,9 @@ read -rp 'Press Enter to close. ' _
 "#;
 
 /// The header button: UPDATE when GitHub has a newer revision, RESTART once
-/// a newer version is installed under the running editor.
-pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindow) {
+/// a newer version is installed under the running editor. Returns its
+/// caption, which narrow windows hide to leave just the icon.
+pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindow) -> gtk::Label {
     let button = gtk::Button::new();
     button.add_css_class("update-button");
     button.set_valign(gtk::Align::Center);
@@ -72,7 +91,7 @@ pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindo
         }
     });
 
-    if valid_build_commit(BUILD_COMMIT) {
+    if release_channel() || valid_build_commit(BUILD_COMMIT) {
         glib::timeout_add_local_once(Duration::from_secs(2), {
             let button = button.clone();
             move || check_upstream(&button)
@@ -91,6 +110,7 @@ pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindo
     }
     // pacman replacing the editor's binary means an update was installed,
     // by this button, cachy-update, or an AUR helper.
+    let shown = caption.clone();
     glib::timeout_add_seconds_local(10, move || {
         if !massiveeq_core::upgrade::executable_replaced() {
             return glib::ControlFlow::Continue;
@@ -106,13 +126,19 @@ pub fn add_update_button(header: &adw::HeaderBar, window: &adw::ApplicationWindo
         button.set_visible(true);
         glib::ControlFlow::Break
     });
+    shown
 }
 
 fn check_upstream(button: &gtk::Button) {
     let button = button.clone();
-    let url = format!(
-        "https://api.github.com/repos/massiveadam/massiveeq/compare/{BUILD_COMMIT}...main?per_page=1"
-    );
+    let release = release_channel();
+    let url = if release {
+        "https://api.github.com/repos/massiveadam/massiveeq/releases/latest".to_owned()
+    } else {
+        format!(
+            "https://api.github.com/repos/massiveadam/massiveeq/compare/{BUILD_COMMIT}...main?per_page=1"
+        )
+    };
     let arguments: [&OsStr; 11] = [
         OsStr::new("curl"),
         OsStr::new("--fail"),
@@ -142,7 +168,12 @@ fn check_upstream(button: &gtk::Button) {
             let Ok((Some(body), _)) = result else {
                 return;
             };
-            if response_indicates_update(&body) {
+            let newer = if release {
+                release_is_newer(&body, env!("CARGO_PKG_VERSION"))
+            } else {
+                response_indicates_update(&body)
+            };
+            if newer {
                 button.set_visible(true);
             }
         });
@@ -176,7 +207,7 @@ fn terminal_command(terminal: &str, helper: &str) -> Vec<String> {
     terminal_script(
         terminal,
         UPDATE_SCRIPT,
-        &["massiveeq-update", helper, AUR_PACKAGE],
+        &["massiveeq-update", helper, aur_package()],
     )
 }
 
@@ -214,16 +245,22 @@ fn run_update(terminal: &str, helper: &str) -> bool {
 fn show_update_dialog(window: &adw::ApplicationWindow) {
     let helper = aur_helper();
     let terminal = terminal();
-    let command = format!("{} -S {AUR_PACKAGE}", helper.unwrap_or("yay"));
+    let package = aur_package();
+    let command = format!("{} -S {package}", helper.unwrap_or("yay"));
+    let what = if release_channel() {
+        "release"
+    } else {
+        "revision"
+    };
     let body = match (&helper, &terminal) {
         (Some(_), Some(_)) => format!(
-            "A newer revision is on the AUR. Update now opens a terminal that runs \
+            "A newer {what} is on the AUR. Update now opens a terminal that runs \
              \u{201c}{command}\u{201d}; enter your password there. The audio service \
              and tray restart on the new version by themselves. Desktop updaters such \
              as cachy-update also list MassiveEQ updates."
         ),
         _ => format!(
-            "A newer revision is on the AUR. Update it with your AUR helper: \
+            "A newer {what} is on the AUR. Update it with your AUR helper: \
              \u{201c}{command}\u{201d}. Desktop updaters such as cachy-update also list \
              MassiveEQ updates."
         ),
@@ -262,8 +299,8 @@ fn show_update_dialog(window: &adw::ApplicationWindow) {
             }
         }
         "aur" => {
-            let _ =
-                gio::AppInfo::launch_default_for_uri(AUR_PACKAGE_URL, gio::AppLaunchContext::NONE);
+            let url = format!("https://aur.archlinux.org/packages/{package}");
+            let _ = gio::AppInfo::launch_default_for_uri(&url, gio::AppLaunchContext::NONE);
         }
         _ => {}
     });
@@ -321,6 +358,34 @@ fn response_indicates_update(body: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// `MAJOR.MINOR.PATCH` with plain numbers; anything else is rejected.
+fn parse_version(text: &str) -> Option<[u64; 3]> {
+    let mut parts = text.split('.');
+    let mut version = [0; 3];
+    for part in &mut version {
+        let field = parts.next()?;
+        if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        *part = field.parse().ok()?;
+    }
+    parts.next().is_none().then_some(version)
+}
+
+/// Whether GitHub's latest release (`vX.Y.Z`) is newer than `running`.
+fn release_is_newer(body: &str, running: &str) -> bool {
+    let latest = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            let tag = value.get("tag_name")?.as_str()?;
+            parse_version(tag.strip_prefix('v')?)
+        });
+    match (latest, parse_version(running)) {
+        (Some(latest), Some(running)) => latest > running,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,7 +411,7 @@ mod tests {
         assert_eq!(kitty[1], "bash");
         assert_eq!(
             tail(&kitty)[4..],
-            ["yay".to_owned(), AUR_PACKAGE.to_owned()]
+            ["yay".to_owned(), aur_package().to_owned()]
         );
         assert_eq!(
             terminal_command("/usr/bin/wezterm", "paru")[1..3],
@@ -361,5 +426,43 @@ mod tests {
     fn malformed_update_responses_fail_closed() {
         assert!(!response_indicates_update("not json"));
         assert!(!response_indicates_update(r#"{"status":"ahead"}"#));
+    }
+
+    #[test]
+    fn release_update_requires_a_newer_plain_version() {
+        let tag = |tag: &str| format!(r#"{{"tag_name":"{tag}"}}"#);
+        assert!(release_is_newer(&tag("v1.3.0"), "1.2.0"));
+        assert!(release_is_newer(&tag("v1.2.10"), "1.2.9"));
+        assert!(release_is_newer(&tag("v2.0.0"), "1.9.9"));
+        assert!(!release_is_newer(&tag("v1.2.0"), "1.2.0"));
+        assert!(!release_is_newer(&tag("v1.1.9"), "1.2.0"));
+    }
+
+    #[test]
+    fn malformed_releases_fail_closed() {
+        let tag = |tag: &str| format!(r#"{{"tag_name":"{tag}"}}"#);
+        for bad in [
+            "1.3.0",
+            "android-v0.2.0",
+            "macos-v9.0.0",
+            "v1.3.0-beta",
+            "v1.3",
+            "v1.3.0.1",
+            "v1..0",
+            "v+1.3.0",
+            "v",
+        ] {
+            assert!(!release_is_newer(&tag(bad), "1.2.0"), "{bad}");
+        }
+        assert!(!release_is_newer("not json", "1.2.0"));
+        assert!(!release_is_newer(r#"{"name":"v9.0.0"}"#, "1.2.0"));
+        assert!(!release_is_newer(r#"{"tag_name":9}"#, "1.2.0"));
+        assert!(!release_is_newer(&tag("v9.0.0"), "unknown"));
+    }
+
+    #[test]
+    fn channel_picks_the_aur_package() {
+        assert_eq!(package_for(true), "massiveeq");
+        assert_eq!(package_for(false), "massiveeq-git");
     }
 }

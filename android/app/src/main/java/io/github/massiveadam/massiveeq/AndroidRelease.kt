@@ -13,8 +13,9 @@ internal data class AndroidRelease(val major: Int, val minor: Int, val patch: In
     override fun compareTo(other: AndroidRelease) =
         compareValuesBy(this, other, AndroidRelease::major, AndroidRelease::minor, AndroidRelease::patch)
 
-    val downloadUrl: String
-        get() = "https://github.com/massiveadam/massiveeq/releases/download/android-v$this/MassiveEQ-$this.apk"
+    /** The release page; the user downloads and installs the APK themselves. */
+    val pageUrl: String
+        get() = "https://github.com/massiveadam/massiveeq/releases/tag/android-v$this"
 
     companion object {
         private val versionPattern = Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)""")

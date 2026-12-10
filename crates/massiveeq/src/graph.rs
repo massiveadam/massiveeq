@@ -9,10 +9,12 @@ use std::{
     rc::Rc,
 };
 
-const LEFT: f64 = 58.0;
-const RIGHT: f64 = 24.0;
-const TOP: f64 = 34.0;
-const BOTTOM: f64 = 42.0;
+pub const LEFT: f64 = 58.0;
+pub const RIGHT: f64 = 24.0;
+pub const TOP: f64 = 52.0;
+/// The middle of the row above the plot, shared with the buttons there.
+const LEGEND_ROW: f64 = 27.0;
+pub const BOTTOM: f64 = 42.0;
 /// Half the vertical range: ±10 dB for EQ alone, wider behind curves.
 const EQ_RANGE_DB: f64 = 10.0;
 const CURVE_RANGE_DB: f64 = 20.0;
@@ -49,6 +51,11 @@ pub struct Overlay {
     pub hidden: bool,
     /// Leave out the STEREO / L R legend, as for a microphone.
     pub no_channel_legend: bool,
+    /// The band under the pointer, which a press would pick up.
+    pub hovered: Option<usize>,
+    /// Where the curve legend starts: after the buttons over the plot's
+    /// top left, on their row.
+    pub legend_left: f64,
 }
 
 impl Overlay {
@@ -72,7 +79,7 @@ pub fn response_graph(
     overlay: Rc<RefCell<Overlay>>,
 ) -> DrawingArea {
     let area = DrawingArea::builder()
-        .height_request(300)
+        .height_request(160)
         .hexpand(true)
         .build();
     area.set_draw_func(move |widget, context, width, height| {
@@ -167,7 +174,14 @@ pub fn response_graph(
         }
 
         if let Some(profile) = document.borrow().as_ref() {
-            draw_filter_points(context, profile, selected_filter.get(), width, height);
+            draw_filter_points(
+                context,
+                profile,
+                selected_filter.get(),
+                overlay_state.hovered,
+                width,
+                height,
+            );
         }
         if let Some(frequency) = overlay_state.tone {
             draw_tone_marker(context, frequency, width, height);
@@ -252,7 +266,7 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     }
 
     theme::source(cr, theme::palette().dim, 0.9);
-    theme::label_font(cr, 9.0);
+    theme::label_font(cr, 10.0);
     let db_width = cr.text_extents("dB").map_or(10.0, |e| e.width());
     cr.move_to(LEFT - db_width - 12.0, TOP - 14.0);
     let _ = cr.show_text("dB");
@@ -315,11 +329,13 @@ fn draw_curve(
 }
 
 /// Band nodes: hollow rings in their ear's colour, numbered. The selected
-/// band is a solid disc with a fine outer ring.
+/// band is a solid disc with a fine outer ring; the one under the pointer
+/// grows a little and gets a faint ring, so it is clear what a press takes.
 fn draw_filter_points(
     cr: &cairo::Context,
     profile: &ProfileDocument,
     selected: Option<usize>,
+    hovered: Option<usize>,
     width: f64,
     height: f64,
 ) {
@@ -334,10 +350,17 @@ fn draw_filter_points(
             ChannelSelection::Right => theme::palette().red,
             ChannelSelection::All => theme::palette().ink,
         };
-        let radius = if is_selected { 9.5 } else { 8.0 };
-        if is_selected {
+        let is_hovered = hovered == Some(index) && !is_selected;
+        let radius = if is_selected {
+            9.5
+        } else if is_hovered {
+            9.0
+        } else {
+            8.0
+        };
+        if is_selected || is_hovered {
             cr.new_sub_path();
-            theme::source(cr, ear, 0.55);
+            theme::source(cr, ear, if is_selected { 0.55 } else { 0.3 });
             cr.set_line_width(1.0);
             cr.arc(x, y, radius + 4.5, 0.0, std::f64::consts::TAU);
             let _ = cr.stroke();
@@ -363,7 +386,7 @@ fn draw_filter_points(
         } else {
             theme::source(cr, ear, 0.98);
         }
-        theme::strong_font(cr, 9.5);
+        theme::strong_font(cr, 10.0);
         let label = (index + 1).to_string();
         let extents = cr.text_extents(&label).ok();
         let (label_width, x_bearing) =
@@ -382,7 +405,7 @@ fn responses_match(left: &[ResponsePoint], right: &[ResponsePoint]) -> bool {
 }
 
 fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
-    theme::label_font(cr, 9.5);
+    theme::label_font(cr, 10.0);
     if stereo {
         theme::source(cr, theme::palette().dim, 0.95);
         cr.move_to(width - RIGHT - 44.0, 18.0);
@@ -397,21 +420,7 @@ fn draw_channel_legend(cr: &cairo::Context, width: f64, stereo: bool) {
     }
 }
 
-/// Mean of a curve over 300 Hz–3 kHz, where curves are aligned for comparison.
-pub(crate) fn eq_at(response: &[ResponsePoint], frequency: f64) -> f64 {
-    let index = response.partition_point(|point| point.frequency < frequency);
-    match (
-        index.checked_sub(1).and_then(|i| response.get(i)),
-        response.get(index),
-    ) {
-        (Some(low), Some(high)) => {
-            let amount = (frequency / low.frequency).ln() / (high.frequency / low.frequency).ln();
-            low.gain_db + amount * (high.gain_db - low.gain_db)
-        }
-        (Some(only), None) | (None, Some(only)) => only.gain_db,
-        (None, None) => 0.0,
-    }
-}
+pub(crate) use massiveeq_core::analysis::response_at as eq_at;
 
 /// Target (range or line), the measurement (a band when placements were
 /// added), and the measurement with the current EQ applied. Each is aligned
@@ -661,8 +670,8 @@ fn draw_curves(
     }
 
     // Legend, above the plot on the left: a short line, then its name.
-    theme::label_font(cr, if width < 330.0 { 8.5 } else { 9.5 });
-    let mut x = if width < 330.0 { LEFT } else { LEFT + 8.0 };
+    theme::label_font(cr, if width < 330.0 { 9.5 } else { 10.0 });
+    let mut x = (if width < 330.0 { LEFT } else { LEFT + 8.0 }).max(overlay.legend_left + 16.0);
     let mut key = |label: &str, rgb: theme::Rgb, dotted: bool| {
         theme::source(cr, rgb, 0.95);
         cr.set_line_width(if dotted { 1.4 } else { 2.0 });
@@ -670,13 +679,13 @@ fn draw_curves(
             cr.set_dash(&[1.0, 3.0], 0.0);
             cr.set_line_cap(cairo::LineCap::Round);
         }
-        cr.move_to(x, 13.5);
-        cr.line_to(x + 14.0, 13.5);
+        cr.move_to(x, LEGEND_ROW);
+        cr.line_to(x + 14.0, LEGEND_ROW);
         let _ = cr.stroke();
         cr.set_dash(&[], 0.0);
         cr.set_line_cap(cairo::LineCap::Butt);
         theme::source(cr, theme::palette().dim, 1.0);
-        cr.move_to(x + 20.0, 17.0);
+        cr.move_to(x + 20.0, LEGEND_ROW + 3.5);
         let _ = cr.show_text(label);
         x += 34.0
             + cr.text_extents(label)
@@ -741,70 +750,31 @@ fn draw_tone_marker(cr: &cairo::Context, frequency: f64, width: f64, height: f64
     let _ = cr.show_text(&label);
 }
 
-/// Screen positions along every line drawn on the graph: the EQ response
-/// for each ear, and with curves loaded the measurement, the corrected
-/// measurement, and the target. Used to keep the band panel off them.
-pub fn line_points(
-    analysis: Option<&ProfileAnalysis>,
-    overlay: &Overlay,
+/// The enabled band a press at `x`, `y` would pick up: the nearest one
+/// within reach.
+pub fn band_at(
+    profile: &ProfileDocument,
+    x: f64,
+    y: f64,
     width: f64,
     height: f64,
-) -> Vec<(f64, f64)> {
-    const POINTS: usize = 120;
-    let frequencies = (0..POINTS)
-        .map(|index| 20.0 * 1000.0_f64.powf(index as f64 / (POINTS - 1) as f64))
-        .collect::<Vec<_>>();
-    let mut points = Vec::new();
-    let mut add = |values: &dyn Fn(f64) -> f64, offset: f64| {
-        points.extend(frequencies.iter().map(|frequency| {
-            (
-                x_for(*frequency, width),
-                y_for(values(*frequency) - offset, height),
-            )
-        }));
-    };
-    let responses = analysis
-        .map(|analysis| {
-            if responses_match(&analysis.left.response, &analysis.right.response) {
-                vec![&analysis.left.response]
-            } else {
-                vec![&analysis.left.response, &analysis.right.response]
-            }
+) -> Option<usize> {
+    profile
+        .filters
+        .iter()
+        .enumerate()
+        .filter(|(_, filter)| filter.enabled)
+        .map(|(index, filter)| {
+            let (px, py) = filter_point_position(filter.frequency, filter.gain_db, width, height);
+            (index, ((px - x).powi(2) + (py - y).powi(2)).sqrt())
         })
-        .unwrap_or_default();
-    for response in &responses {
-        add(&|frequency| eq_at(response, frequency), 0.0);
-    }
-    if let Some(target) = &overlay.target {
-        let center = |frequency| {
-            let (low, high) = curve_at(target, frequency);
-            (low + high) / 2.0
-        };
-        add(&center, alignment_level(&center));
-    }
-    if let Some(measurement) = &overlay.measurement {
-        let raw = |frequency: f64| curve_at(measurement, frequency).0;
-        if let Some(channels) = &overlay.measurement_channels {
-            let offset = alignment_level(&raw);
-            add(&|f| curve_at(&channels.left, f).0, offset);
-            add(&|f| curve_at(&channels.right, f).0, offset);
-            if let Some(analysis) = analysis {
-                let left = |f| curve_at(&channels.left, f).0 + eq_at(&analysis.left.response, f);
-                let right = |f| curve_at(&channels.right, f).0 + eq_at(&analysis.right.response, f);
-                let offset = alignment_level(&|f| (left(f) + right(f)) / 2.0);
-                add(&left, offset);
-                add(&right, offset);
-            }
-        } else {
-            add(&raw, alignment_level(&raw));
-            for response in &responses {
-                let corrected = |frequency| raw(frequency) + eq_at(response, frequency);
-                add(&corrected, alignment_level(&corrected));
-            }
-        }
-    }
-    points
+        .filter(|(_, distance)| *distance <= BAND_REACH)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index)
 }
+
+/// How far from a band's node a press still picks it up.
+pub const BAND_REACH: f64 = 34.0;
 
 pub fn point_position(frequency: f64, gain: f64, width: f64, height: f64) -> (f64, f64) {
     (x_for(frequency, width), y_for(gain, height))
@@ -907,43 +877,6 @@ fn frequency_label(frequency: f64) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn panel_placement_sees_both_measurement_lines_at_their_shared_level() {
-        let flat = |value| {
-            vec![
-                CurvePoint {
-                    frequency: 20.0,
-                    low: value,
-                    high: value,
-                },
-                CurvePoint {
-                    frequency: 20000.0,
-                    low: value,
-                    high: value,
-                },
-            ]
-        };
-        let overlay = Overlay {
-            measurement: Some(flat(0.0)),
-            measurement_channels: Some(massiveeq_core::MeasurementChannels {
-                left: flat(3.0),
-                right: flat(-3.0),
-            }),
-            ..Default::default()
-        };
-        let points = line_points(None, &overlay, 800.0, 400.0);
-        assert_eq!(points.len(), 240);
-        for gain in [3.0, -3.0] {
-            let expected = point_position(20.0, gain, 800.0, 400.0);
-            assert!(
-                points
-                    .iter()
-                    .any(|point| (point.0 - expected.0).abs() < 1e-9
-                        && (point.1 - expected.1).abs() < 1e-9)
-            );
-        }
-    }
 
     #[test]
     fn filter_handle_is_independent_of_output_preamp() {

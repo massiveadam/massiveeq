@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use massiveeq_core::{DeviceInfo, DeviceKey, Library, RememberedDevice};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use tokio::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,9 +166,18 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
     }
     let objects: Vec<Value> =
         serde_json::from_slice(&output.stdout).context("invalid pw-dump JSON")?;
-    let default_sink = default_sink_name(&objects);
-    let graph = graph_info(&objects);
+    Ok(devices_from_dump(&objects, library))
+}
+
+/// Outputs and graph settings from a pw-dump, with the library's
+/// assignments, and remembered outputs that are not connected.
+fn devices_from_dump(objects: &[Value], library: &mut Library) -> (Vec<DeviceInfo>, GraphInfo) {
+    let default_sink = default_sink_name(objects);
+    let graph = graph_info(objects);
+    let cards = card_props(objects);
+    let sinks_per_card = sinks_per_card(objects);
     let mut devices = Vec::new();
+    let mut renamed_keys = Vec::new();
     for object in objects {
         if object.get("type").and_then(Value::as_str) != Some("PipeWire:Interface:Node") {
             continue;
@@ -179,9 +189,14 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
             continue;
         }
         let node_name = string(props, "node.name").unwrap_or_default().to_owned();
-        if node_name.starts_with("massiveeq.") {
+        // PipeWire's placeholder when there is no real output.
+        if node_name.starts_with("massiveeq.") || node_name == "auto_null" {
             continue;
         }
+        let card = string(props, "device.id")
+            .map(str::to_owned)
+            .or_else(|| integer(props, "device.id").map(|id| id.to_string()))
+            .and_then(|id| cards.get(&id));
         let backend = string(props, "device.api").unwrap_or("unknown").to_owned();
         let (stable_id, route) = if backend == "bluez5" {
             (
@@ -195,9 +210,8 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
             )
         } else {
             (
-                string(props, "device.serial")
-                    .or_else(|| string(props, "device.bus-path"))
-                    .or_else(|| string(props, "object.path"))
+                card_stable_id(card)
+                    .or_else(|| legacy_stable_id(props))
                     .unwrap_or(&node_name)
                     .to_owned(),
                 string(props, "device.profile.name")
@@ -212,6 +226,35 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
             route,
         };
         let storage_key = key.as_storage_key();
+        // Earlier versions keyed cards by `object.path`, which holds the ALSA
+        // card number and changes between plug-ins; carry those settings over.
+        if key.backend != "bluez5"
+            && let Some(old_id) = legacy_stable_id(props).or(Some(node_name.as_str()))
+            && old_id != key.stable_id
+        {
+            let old_key = DeviceKey {
+                stable_id: old_id.to_owned(),
+                ..key.clone()
+            }
+            .as_storage_key();
+            renamed_keys.push((old_key, storage_key.clone()));
+            // The same card seen earlier under other card numbers: same name
+            // and route, keyed by an ALSA path.
+            let node_description = string(props, "node.description").unwrap_or_default();
+            renamed_keys.extend(
+                library
+                    .remembered_devices
+                    .iter()
+                    .filter(|(_, remembered)| {
+                        remembered.key.backend == key.backend
+                            && remembered.key.route == key.route
+                            && remembered.key.stable_id.starts_with("alsa:")
+                            && !node_description.is_empty()
+                            && remembered.description == node_description
+                    })
+                    .map(|(old_key, _)| (old_key.clone(), storage_key.clone())),
+            );
+        }
         let channels = integer(props, "audio.channels")
             .unwrap_or_else(|| channel_count(string(props, "audio.position")))
             as u32;
@@ -222,16 +265,30 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
         devices.push(DeviceInfo {
             key,
             node_name,
-            description: string(props, "node.description")
-                .or_else(|| string(props, "media.name"))
-                .unwrap_or("Audio output")
-                .to_owned(),
+            description: output_name(props, card, &sinks_per_card),
             channels: channels.max(1),
             connected: true,
             assigned_profile: library.assignments.get(&storage_key).cloned(),
             bypassed: library.bypassed_devices.contains(&storage_key),
             is_default,
         });
+    }
+    for (old_key, new_key) in renamed_keys {
+        migrate_device_key(library, &old_key, &new_key);
+    }
+    // Remembered entries from the card-number keys that nothing refers to.
+    library
+        .remembered_devices
+        .retain(|storage_key, remembered| {
+            library.assignments.contains_key(storage_key)
+                || library.bypassed_devices.contains(storage_key)
+                || !(remembered.key.stable_id.starts_with("alsa:")
+                    || remembered.key.stable_id == "auto_null")
+        });
+    for device in &mut devices {
+        let storage_key = device.key.as_storage_key();
+        device.assigned_profile = library.assignments.get(&storage_key).cloned();
+        device.bypassed = library.bypassed_devices.contains(&storage_key);
     }
     let connected_keys = devices
         .iter()
@@ -262,7 +319,7 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
             .map(|(storage_key, remembered)| DeviceInfo {
                 key: remembered.key.clone(),
                 node_name: remembered.node_name.clone(),
-                description: remembered.description.clone(),
+                description: remembered_name(remembered),
                 channels: remembered.channels,
                 connected: false,
                 assigned_profile: library.assignments.get(storage_key).cloned(),
@@ -275,7 +332,124 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
             .cmp(&a.connected)
             .then_with(|| a.description.cmp(&b.description))
     });
-    Ok((devices, graph))
+    (devices, graph)
+}
+
+/// Properties of each PipeWire device (sound card), by object id.
+fn card_props(objects: &[Value]) -> HashMap<String, Map<String, Value>> {
+    objects
+        .iter()
+        .filter(|object| {
+            object.get("type").and_then(Value::as_str) == Some("PipeWire:Interface:Device")
+        })
+        .filter_map(|object| {
+            let id = object.get("id")?.as_u64()?.to_string();
+            let props = object.pointer("/info/props")?.as_object()?.clone();
+            Some((id, props))
+        })
+        .collect()
+}
+
+/// How many sinks each card has, so names only carry the profile when a card
+/// has several outputs (HDMI ports, for example).
+fn sinks_per_card(objects: &[Value]) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for props in objects
+        .iter()
+        .filter_map(|object| object.pointer("/info/props").and_then(Value::as_object))
+        .filter(|props| string(props, "media.class") == Some("Audio/Sink"))
+    {
+        if let Some(id) = props
+            .get("device.id")
+            .map(|id| id.to_string().trim_matches('"').to_owned())
+        {
+            *counts.entry(id).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// A card's identity that survives replugging and reboots: the USB serial,
+/// else where it sits on the bus, else PipeWire's device name.
+fn card_stable_id(card: Option<&Map<String, Value>>) -> Option<&str> {
+    let card = card?;
+    string(card, "device.serial")
+        .or_else(|| string(card, "device.bus-path"))
+        .or_else(|| string(card, "device.name"))
+}
+
+/// How MassiveEQ 1.0 identified a card, from the node alone.
+fn legacy_stable_id(props: &Map<String, Value>) -> Option<&str> {
+    string(props, "device.serial")
+        .or_else(|| string(props, "device.bus-path"))
+        .or_else(|| string(props, "object.path"))
+}
+
+/// The card's own name ("USB-C to 3.5mm Headphone Jack Adapter") rather than
+/// the node's, which ends in the profile ("… Analog Stereo"). Cards with
+/// several outputs keep the node name so they stay apart. Bluetooth call mode
+/// is named, since it is a separate output from the music one.
+fn output_name(
+    props: &Map<String, Value>,
+    card: Option<&Map<String, Value>>,
+    sinks_per_card: &HashMap<String, usize>,
+) -> String {
+    let node = string(props, "node.description")
+        .or_else(|| string(props, "media.name"))
+        .unwrap_or("Audio output");
+    let card_id = props
+        .get("device.id")
+        .map(|id| id.to_string().trim_matches('"').to_owned());
+    let single = card_id
+        .and_then(|id| sinks_per_card.get(&id))
+        .is_none_or(|count| *count <= 1);
+    let name = card
+        .and_then(|card| string(card, "device.description"))
+        .filter(|_| single)
+        .unwrap_or(node);
+    let call_mode = string(props, "device.api") == Some("bluez5")
+        && string(props, "api.bluez5.profile").is_some_and(is_call_mode);
+    if call_mode {
+        format!("{name} (call mode)")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn is_call_mode(route: &str) -> bool {
+    route.contains("headset") || route.contains("hfp") || route.contains("hsp")
+}
+
+/// A remembered output's name; Bluetooth call mode saved before it was named
+/// gets the label too.
+fn remembered_name(remembered: &RememberedDevice) -> String {
+    if remembered.key.backend == "bluez5"
+        && is_call_mode(&remembered.key.route)
+        && !remembered.description.ends_with("(call mode)")
+    {
+        format!("{} (call mode)", remembered.description)
+    } else {
+        remembered.description.clone()
+    }
+}
+
+/// Move a card's assignment, bypass and memory from an old key to its new one,
+/// unless the new key already has its own.
+fn migrate_device_key(library: &mut Library, old_key: &str, new_key: &str) {
+    let new_has_settings =
+        library.assignments.contains_key(new_key) || library.bypassed_devices.contains(new_key);
+    let profile = library.assignments.remove(old_key);
+    let bypassed = library.bypassed_devices.remove(old_key);
+    library.remembered_devices.remove(old_key);
+    if new_has_settings {
+        return;
+    }
+    if let Some(profile) = profile {
+        library.assignments.insert(new_key.to_owned(), profile);
+    }
+    if bypassed {
+        library.bypassed_devices.insert(new_key.to_owned());
+    }
 }
 
 /// Node name of `default.audio.sink` from the `default` metadata object in a pw-dump.
@@ -469,11 +643,89 @@ mod tests {
         assert_eq!(default_sink_name(&objects[..1]), None);
     }
 
+    fn card_dump(card_number: u32) -> Vec<Value> {
+        serde_json::json!([
+            {"id": 40, "type": "PipeWire:Interface:Device", "info": {"props": {
+                "device.name": "alsa_card.usb-Example_DAC_1234-00",
+                "device.description": "Example DAC",
+                "device.serial": "Example_DAC_1234",
+                "device.bus-path": "pci-0000:c3:00.4-usb-0:1:2.0"}}},
+            {"id": 41, "type": "PipeWire:Interface:Node", "info": {"props": {
+                "media.class": "Audio/Sink", "device.api": "alsa", "device.id": 40,
+                "node.name": "alsa_output.usb-Example_DAC_1234-00.analog-stereo",
+                "node.description": "Example DAC Analog Stereo",
+                "object.path": format!("alsa:acp:DAC:{card_number}:playback"),
+                "device.profile.name": "analog-stereo", "audio.channels": 2}}},
+            {"id": 50, "type": "PipeWire:Interface:Device", "info": {"props": {
+                "device.name": "bluez_card.6C_12_70_00_00_01", "device.description": "Buds"}}},
+            {"id": 51, "type": "PipeWire:Interface:Node", "info": {"props": {
+                "media.class": "Audio/Sink", "device.api": "bluez5", "device.id": 50,
+                "node.name": "bluez_output.6C_12_70_00_00_01.1", "node.description": "Buds",
+                "api.bluez5.address": "6C:12:70:00:00:01", "api.bluez5.profile": "headset-head-unit",
+                "audio.channels": 1}}},
+            {"id": 60, "type": "PipeWire:Interface:Node", "info": {"props": {
+                "media.class": "Audio/Sink", "node.name": "auto_null",
+                "node.description": "Dummy Output"}}}
+        ])
+        .as_array()
+        .unwrap()
+        .clone()
+    }
+
+    #[test]
+    fn keys_cards_by_serial_and_keeps_settings_from_card_number_keys() {
+        let mut library = Library::default();
+        let old_key = "alsa|alsa:acp:DAC:1:playback|analog-stereo";
+        library.assignments.insert(old_key.into(), "profile".into());
+        library.bypassed_devices.insert(old_key.into());
+        // A stale entry from another card number, with nothing assigned.
+        let stale = "alsa|alsa:acp:DAC:3:playback|analog-stereo";
+        library
+            .remembered_devices
+            .insert(stale.into(), remembered_from_storage_key(stale).unwrap());
+
+        let (devices, _) = devices_from_dump(&card_dump(1), &mut library);
+        let names: Vec<_> = devices.iter().map(|d| d.description.as_str()).collect();
+        assert_eq!(names, ["Buds (call mode)", "Example DAC"]);
+        let dac = devices
+            .iter()
+            .find(|d| d.description == "Example DAC")
+            .unwrap();
+        assert_eq!(dac.key.stable_id, "Example_DAC_1234");
+        assert_eq!(dac.assigned_profile.as_deref(), Some("profile"));
+        assert!(dac.bypassed);
+        assert!(!library.assignments.contains_key(old_key));
+        assert!(!library.remembered_devices.contains_key(stale));
+
+        // Replugged as another card number: same key, same settings.
+        // A second legacy entry for the same card, remembered under card 2
+        // with its own profile, merges in rather than staying a duplicate.
+        let other = "alsa|alsa:acp:DAC:2:playback|analog-stereo";
+        library.assignments.insert(other.into(), "older".into());
+        let mut remembered = remembered_from_storage_key(other).unwrap();
+        remembered.description = "Example DAC Analog Stereo".into();
+        library.remembered_devices.insert(other.into(), remembered);
+        let (devices, _) = devices_from_dump(&card_dump(3), &mut library);
+        let dac = devices
+            .iter()
+            .find(|d| d.description == "Example DAC")
+            .unwrap();
+        assert_eq!(dac.key.stable_id, "Example_DAC_1234");
+        assert_eq!(dac.assigned_profile.as_deref(), Some("profile"));
+        assert_eq!(devices.len(), 2);
+        assert!(!library.assignments.contains_key(other));
+        assert!(!library.remembered_devices.contains_key(other));
+    }
+
     #[test]
     fn preserves_legacy_bluetooth_assignment_as_a_remembered_output() {
         let remembered = remembered_from_storage_key("bluez5|6C:12:70:4B:F7:C9|a2dp-sink").unwrap();
         assert_eq!(remembered.key.backend, "bluez5");
         assert_eq!(remembered.key.route, "a2dp-sink");
         assert!(remembered.description.contains("Bluetooth"));
+        let call =
+            remembered_from_storage_key("bluez5|6C:12:70:4B:F7:C9|headset-head-unit").unwrap();
+        assert!(remembered_name(&call).ends_with("(call mode)"));
+        assert!(!remembered_name(&remembered).ends_with("(call mode)"));
     }
 }

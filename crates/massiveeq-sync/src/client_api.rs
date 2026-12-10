@@ -1,14 +1,14 @@
-//! Account sync requests from the app, as JSON in and JSON out. They run on
-//! the app's library thread, so sync never races the editor's saves.
+//! Account sync requests shared by the Mac and Android app bridges.
+//! Callers serialize these requests with local library writes.
+use crate::{Http, RemoteError, StorageLocal, SyncError, SyncState};
 use massiveeq_core::Storage;
-use massiveeq_sync::{Http, StorageLocal, SyncState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub enum Request {
+enum Request {
     Status,
     SetServer {
         server: String,
@@ -29,10 +29,10 @@ pub enum Request {
     DeleteAccount,
 }
 
-pub fn handle(data_dir: &str, config_dir: &str, request: &str) -> String {
+pub fn handle(data_dir: &str, config_dir: &str, device: &str, request: &str) -> String {
     let result = serde_json::from_str::<Request>(request)
         .map_err(|error| format!("invalid request: {error}"))
-        .and_then(|request| run(Path::new(data_dir), Path::new(config_dir), request));
+        .and_then(|request| run(Path::new(data_dir), Path::new(config_dir), device, request));
     match result {
         Ok(value) => json!({ "ok": value }).to_string(),
         Err(error) => json!({ "error": error }).to_string(),
@@ -55,16 +55,19 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn run(data_dir: &Path, config_dir: &Path, request: Request) -> Result<Value, String> {
-    let mut state = SyncState::load(config_dir, "Android");
+fn run(
+    data_dir: &Path,
+    config_dir: &Path,
+    default_device: &str,
+    request: Request,
+) -> Result<Value, String> {
+    let mut state = SyncState::load(config_dir, default_device);
     let save = |state: &SyncState| state.save(config_dir).map_err(|e| e.to_string());
     match request {
         Request::Status => Ok(status(&state)),
         Request::SetServer { server } => {
             let server = server.trim().trim_end_matches('/').to_owned();
-            if !(server.starts_with("https://") || server.starts_with("http://")) {
-                return Err("the server address must start with https://".into());
-            }
+            crate::validate_server_url(&server).map_err(str::to_owned)?;
             if server != state.server {
                 state.sign_out();
                 state.server = server;
@@ -98,7 +101,7 @@ fn run(data_dir: &Path, config_dir: &Path, request: Request) -> Result<Value, St
             let storage = Storage::new(data_dir.to_owned(), config_dir.to_owned())
                 .map_err(|e| e.to_string())?;
             let mut remote = Http::new(&state.server, state.token.clone());
-            let result = massiveeq_sync::sync(
+            let result = crate::sync(
                 &mut state,
                 &mut StorageLocal { storage: &storage },
                 &mut remote,
@@ -108,9 +111,7 @@ fn run(data_dir: &Path, config_dir: &Path, request: Request) -> Result<Value, St
                     state.last_sync = Some(now_ms());
                     state.last_error = None;
                 }
-                Err(massiveeq_sync::SyncError::Remote(
-                    massiveeq_sync::RemoteError::Unauthorized,
-                )) => {
+                Err(SyncError::Remote(RemoteError::Unauthorized)) => {
                     // The session ended elsewhere: sign out here too.
                     state.sign_out();
                     state.last_error = Some("signed out; sign in again".into());
@@ -146,5 +147,35 @@ fn run(data_dir: &Path, config_dir: &Path, request: Request) -> Result<Value, St
             save(&state)?;
             Ok(status(&state))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn server_setting_uses_the_shared_validation_message() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let config = temp.path().join("config");
+        let request = json!({ "op": "set_server", "server": "http://example.com" });
+        let response: Value = serde_json::from_str(&handle(
+            data.to_str().unwrap(),
+            config.to_str().unwrap(),
+            "test",
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(response["error"], crate::SERVER_URL_ERROR);
+        assert!(!config.exists());
+        let request = json!({ "op": "set_server", "server": "http://localhost:8787" });
+        let response: Value = serde_json::from_str(&handle(
+            data.to_str().unwrap(),
+            config.to_str().unwrap(),
+            "test",
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(response["ok"]["server"], "http://localhost:8787");
     }
 }

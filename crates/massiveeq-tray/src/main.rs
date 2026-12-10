@@ -587,7 +587,7 @@ async fn main() -> Result<()> {
 
         let result = match action {
             Action::Open => {
-                let _ = tokio::process::Command::new("massiveeq").spawn();
+                launch_editor().await;
                 continue;
             }
             Action::ToggleGlobalBypass => {
@@ -642,9 +642,86 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// What the editor needs to reach the desktop. The tray can start before the
+/// compositor exports these to the user manager, so it would otherwise launch
+/// an editor that fails with "Failed to open display".
+const SESSION_VARIABLES: &[&str] = &[
+    "WAYLAND_DISPLAY",
+    "DISPLAY",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+];
+
+async fn launch_editor() {
+    let mut command = tokio::process::Command::new("massiveeq");
+    if SESSION_VARIABLES
+        .iter()
+        .any(|name| std::env::var_os(name).is_none())
+    {
+        for (name, value) in session_variables(&manager_environment().await) {
+            if std::env::var_os(&name).is_none() {
+                command.env(name, value);
+            }
+        }
+    }
+    if let Err(error) = command.spawn() {
+        eprintln!("massiveeq-tray: could not open MassiveEQ: {error}");
+    }
+}
+
+/// The user manager's current environment, which the session updates after
+/// login.
+async fn manager_environment() -> Vec<String> {
+    let Ok(connection) = Connection::session().await else {
+        return Vec::new();
+    };
+    let Ok(manager) = Proxy::new(
+        &connection,
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    manager
+        .get_property::<Vec<String>>("Environment")
+        .await
+        .unwrap_or_default()
+}
+
+fn session_variables(environment: &[String]) -> Vec<(String, String)> {
+    environment
+        .iter()
+        .filter_map(|entry| entry.split_once('='))
+        .filter(|(name, _)| SESSION_VARIABLES.contains(name))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_only_the_display_variables_from_the_manager() {
+        let environment = [
+            "PATH=/usr/bin".to_owned(),
+            "WAYLAND_DISPLAY=wayland-1".to_owned(),
+            "DISPLAY=:0".to_owned(),
+            "XDG_CURRENT_DESKTOP=Hyprland".to_owned(),
+            "MALFORMED".to_owned(),
+        ];
+        assert_eq!(
+            session_variables(&environment),
+            [
+                ("WAYLAND_DISPLAY".to_owned(), "wayland-1".to_owned()),
+                ("DISPLAY".to_owned(), ":0".to_owned()),
+                ("XDG_CURRENT_DESKTOP".to_owned(), "Hyprland".to_owned()),
+            ]
+        );
+    }
 
     #[test]
     fn empty_snapshot_is_unavailable() {

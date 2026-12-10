@@ -1,0 +1,1 @@
+Playback capture mode works without Shizuku (experimental). The editor fits more bands: ear selector in the band header, band dots on the curve with a drag readout, + BAND always visible. Long output names no longer squeeze the layout. Outputs has an all-filters switch. Settings text is larger, and text editing is a Settings option.

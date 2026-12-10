@@ -133,11 +133,11 @@ impl AudioEngine {
             .process(&self.input, &mut self.active_output, frames)
             .is_err()
         {
-            // Fail open: pass the leading channels through untouched.
-            for (frame, samples) in interleaved.chunks_exact(self.inputs).enumerate() {
+            // Preserve the volume already applied to the leading input channels.
+            for frame in 0..frames {
                 for channel in 0..self.outputs {
                     self.interleaved_output[frame * self.outputs + channel] =
-                        samples[channel % self.inputs];
+                        self.input[channel % self.inputs][frame];
                 }
             }
             return &self.interleaved_output[..output_len];
@@ -207,6 +207,34 @@ mod tests {
     use crate::allocation_test_support;
     use crate::{ProfileProcessor, compile_bypass};
     use rtrb::RingBuffer;
+
+    #[test]
+    fn processing_error_preserves_volume_and_mute() {
+        for muted in [false, true] {
+            let stereo = compile_bypass(48_000, 128, 2);
+            let mono = compile_bypass(48_000, 128, 1);
+            let (retired, _consumer) = RingBuffer::new(4);
+            let volume = Arc::new(DspVolume::new(2, 0.5));
+            volume.set_muted(muted);
+            let expected = volume.gain(0);
+            let mut engine = AudioEngine::new(
+                Box::new(ProfileProcessor::new(&stereo).unwrap()),
+                Arc::new(LatestProcessor::default()),
+                retired,
+                Arc::new(AtomicU32::new(48_000)),
+                48_000,
+            )
+            .with_volume(volume);
+            // A mismatched chain produces a channel-count processing error.
+            *engine.active = ProfileProcessor::new(&mono).unwrap();
+            assert!(
+                engine
+                    .process(&[1.0; 256])
+                    .iter()
+                    .all(|sample| (*sample - expected).abs() < 1e-6)
+            );
+        }
+    }
 
     #[test]
     fn resuming_audio_uses_the_newest_edit_after_many_idle_updates() {

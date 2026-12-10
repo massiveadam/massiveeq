@@ -28,11 +28,13 @@ jobs:
         working-directory: ${{ matrix.source }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ${{ matrix.source }}
 
-      - uses: actions/setup-java@v4
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -64,7 +66,7 @@ jobs:
           printf 'CARGO_HOME=%s/%s-cargo\n' "$RUNNER_TEMP" "$SOURCE_DIRECTORY" >> "$GITHUB_ENV"
 
       # libsndfile and libsamplerate, built by android/native/build-deps.sh.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: "!inputs.release"
         with:
           path: ${{ matrix.source }}/android/native/prefix
@@ -73,9 +75,9 @@ jobs:
       - name: Build the debug APK
         if: "!inputs.release"
         working-directory: ${{ matrix.source }}/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!inputs.release"
         with:
           name: massiveeq-debug-apk
@@ -87,7 +89,7 @@ jobs:
         working-directory: ${{ matrix.source }}/android
         run: ./gradlew --no-daemon assembleRelease
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.release
         with:
           name: massiveeq-release-${{ matrix.source }}

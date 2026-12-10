@@ -3,7 +3,7 @@
 MassiveEQ for Android is available as a preview build for Android 13 and later.
 It provides playback EQ. The microphone EQ and voice controls are on Linux.
 
-Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.3).
+Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.8).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
 the notification. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
@@ -11,6 +11,54 @@ for in-app checks and Obtainium. To switch from a
 CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
 signing keys. Signed releases update in place.
+
+Release APKs are signed with one key. Its certificate SHA-256 is:
+
+```
+ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7
+```
+
+Check a download with `apksigner verify --print-certs MassiveEQ-*.apk`. An APK
+signed with any other key isn't from this project.
+
+## Playback mode
+
+Select a mode in **Settings → Playback mode**, then turn EQ on. Changing
+the mode stops EQ so the two audio paths cannot run together.
+
+- **Shizuku** is the default. It redirects supported playback through a
+  Shizuku user service. MassiveEQ can reconnect after Shizuku restarts.
+- **Playback capture** is experimental. It uses Android's playback capture
+  API and the same MassiveEQ DSP. It runs without a Shizuku service after
+  one-time ADB setup. Android asks for capture consent each time you start
+  it. Only apps that allow playback capture can use this mode.
+
+To enable session discovery for Playback capture, connect the phone to a
+computer with ADB and run:
+
+```sh
+adb shell pm grant io.github.massiveadam.massiveeq android.permission.DUMP
+```
+
+Return to MassiveEQ. Turn EQ on, grant the audio permission, then approve
+Android's capture prompt. The prompt describes screen sharing because Android
+uses the same consent screen for audio. MassiveEQ opens a playback recorder
+and processes its samples in memory. It doesn't open a screen capture or
+record from the microphone. If the source audio cannot be captured and
+muted, it plays unprocessed. Other session effects can prevent muting.
+An app's own volume fades and ducking may differ in the copied stream.
+
+`android.permission.DUMP` is a broad Android diagnostic permission: granting it
+allows the app to read diagnostic dumps from Android system services, not only
+audio routing. MassiveEQ only reads `media.audio_policy` to identify the exact
+sessions copied to its recorder. To remove the grant, turn EQ off and run:
+
+```sh
+adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP
+```
+
+[Android playback capture](https://developer.android.com/media/platform/av-capture) ·
+[Rootless JamesDSP source](https://github.com/timschneeb/RootlessJamesDSP/tree/adf8180cbb62b7dc9c84387f425b07c98ec1d3a0)
 
 ## Why this route
 
@@ -23,9 +71,10 @@ one filter: peaking, 1 kHz, −9 dB, Q 8.
 | Poweramp Equalizer (DynamicsProcessing) | −5.5 to −6.5 dB |
 | EQ.Hangout, Global Audio Mix (DynamicsProcessing) | no cut; applied a flat ~−10 dB above 200 Hz for a treble-cut curve |
 
-Apps built on Android's `DynamicsProcessing` effect cannot reproduce narrow
-filters, and their effect can attach to the wrong output. MassiveEQ instead
-runs its own DSP on the samples, the way PrecisEQ does.
+The tested `DynamicsProcessing` configurations missed the intended cut on
+this output. MassiveEQ runs its own DSP on the samples, as PrecisEQ does
+in Shizuku mode. See [the digital results and headphone test procedure](android-eq-verification.md)
+for MassiveEQ's response to the seven-filter preset.
 
 ## Architecture
 

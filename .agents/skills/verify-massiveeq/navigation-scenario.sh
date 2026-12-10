@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Private devbox session; stress navigation with long profile and device names.
+# Private $MEQ_DEVBOX harness session; stress navigation with long profile and device names.
 prepare() {
   local id key
   add_sink meq-navigation-output 'MOONDROP Dawn Pro Analog Stereo USB Audio Headphones'

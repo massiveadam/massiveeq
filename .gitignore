@@ -7,3 +7,6 @@
 /.cache/
 *.swp
 *~
+
+/macos/.build/
+__pycache__/

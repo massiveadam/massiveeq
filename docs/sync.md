@@ -1,7 +1,7 @@
 # Profile sync
 
-Optional. Sign in with an email address on any MassiveEQ (Linux or Android)
-and your profiles follow you. Without an account nothing leaves the device.
+Sign in with the same email address in MassiveEQ on Linux, Android, and Mac
+to share profiles. Without an account, profiles stay on the device.
 
 ## What syncs
 
@@ -16,20 +16,33 @@ PC's.
 - `sync-server/`: the server, a Cloudflare Worker with D1 (accounts,
   profiles) and KV (profile files, stored by SHA-256). MIT, like the rest; anyone
   can deploy their own and point the apps at it.
-- `crates/massiveeq-sync`: the client, shared by the Linux daemon and the
-  Android app. It talks HTTPS (rustls) and works on the desktop storage
+- `crates/massiveeq-sync`: the client shared by Linux, Android, and Mac. It talks HTTPS (rustls) and works on the desktop storage
   layout through `massiveeq-core`.
 - Linux: `massiveeqd` runs sync and exposes it on D-Bus; the editor's account
-  dialog drives it. Android: the controller runs it on its library thread.
+  dialog drives it. Android runs it on the library thread. Mac account settings
+  run network requests on a background queue and reload the editor after a pull.
 
 ## Sign-in
 
 1. `POST /v1/auth/start {email}`: the server emails a six-digit code. It keeps
-   only a hash, for 10 minutes, and allows 5 tries.
+   only an HMAC with a server secret, for 10 minutes, and allows 5 tries.
 2. `POST /v1/auth/verify {email, code, device}` returns a random token. The
    server stores its SHA-256 as one session per device.
 3. Requests carry `Authorization: Bearer <token>`. `POST /v1/auth/logout` ends
    the session; `DELETE /v1/account` erases the account and everything in it.
+
+Sessions expire one year after creation, even when used regularly.
+`GET /v1/sessions` returns `{sessions: [{id, device, created_at, last_seen,
+current}]}`. `DELETE /v1/sessions/{id}` revokes one of the account's sessions;
+`DELETE /v1/sessions/others` signs out all its other sessions. Session management
+UI in the apps is not yet available. The account overview keeps its existing
+`devices` field.
+
+JSON requests require `Content-Type: application/json`. File uploads require
+`Content-Length`. Sign-in starts return the same acknowledgment when an address
+cannot receive a code. Existing accounts have a separate email budget.
+Self-hosters must set `AUTH_SECRET`; `RATE_LIMIT_SECRET` optionally supplies
+a separate salt for rate-limit keys. See [server setup](../sync-server/README.md).
 
 ## Data model
 
@@ -88,14 +101,27 @@ wait doubles from five minutes up to six hours.
 The hosted service is public and free, within fair-use limits set in
 `sync-server/wrangler.jsonc`:
 
-- Per account: 500 profiles, 256 KiB of text per profile, 32 files per
-  profile, 24 MiB per file, 100 MiB of files in total.
-- For the whole service: 80 sign-in emails a day, 40 new addresses a day
-  (existing accounts are never held back by it), and 900 MiB of files.
-- Sign-in codes: 5 per email per hour, 30 per IP per hour.
+- Per account: 500 live profiles, 2,000 tombstones, 256 KiB of UTF-8 text per
+  profile, 32 files per profile, 24 MiB per file, and 2,000 stored files.
+- Account storage defaults to 100 MiB. Profile text counts toward storage and
+  each file is billed at least 64 KiB. Service storage defaults to 900 MiB.
+  Reservations, including uploads in progress, count toward both limits.
+- Uploads: 200 new files per account per day. KV storage also has a service
+  budget of 800 uploads per day. R2 does not use this KV budget.
+- Sign-in codes: 5 per email per hour, 30 per IP per hour, and 60 verification
+  requests per IP per hour. IPv6 addresses share limits within their /64.
+- New accounts: 80 code emails and 40 new addresses per day by default.
+  Existing accounts have their own budget of 20 emails per address per day,
+  independent of new-account limits. Email providers may impose their own cap.
+- Signed-in requests: 3,000 per account per hour. Rate-limit responses include
+  `Retry-After`.
+- Changes pages contain at most 200 profiles and 4 MiB of serialized JSON,
+  including escaped text. Responses stay below the client's 16 MiB limit.
 
-When a limit is reached the apps show the server's message ("sync is full for
-new accounts today", "account storage is full") and keep working locally.
-A daily job removes files no profile uses any more, expired codes, and devices
-unused for a year. What the service stores is listed on the
+When a limit is reached the apps keep working locally and can retry later.
+A daily job removes unreferenced files after a day, expired codes, old rate
+counters, expired sessions, and tombstones older than 90 days. Devices should
+sync within that deletion retention period to receive remote deletions.
+Deleted-account file prefixes are swept for 90 days so delayed storage writes
+are removed too. What the service stores is listed on the
 [privacy page](https://massiveeq.org/privacy).

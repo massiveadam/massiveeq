@@ -30,7 +30,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Assemble the site
         run: |
           mkdir -p _site
@@ -45,9 +45,11 @@ jobs:
           python3 scripts/distro-compat.py render _site
           # Version the stylesheet and scripts so a deploy replaces cached copies.
           sed -i -E "s/(href|src)=\"(style\.css|[a-z]+\.js)\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" _site/*.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          # Screenshots and the hero video too, so a retake shows up right away.
+          sed -i -E "s/(src|poster)=\"((shots\/)?[a-z0-9-]+\.(png|mp4))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/g" _site/*.html
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

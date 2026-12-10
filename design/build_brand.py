@@ -12,6 +12,7 @@ from fontTools.ttLib import TTFont
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools import subset
+from build_android_brand import build_android_brand
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "design" / "brand"
@@ -87,7 +88,7 @@ svg("tile-eq.svg", 400, 400,
     "MassiveEQ meter")
 
 # Web fonts: Latin subsets only.
-# DotGothic16 is only for the marks, which are paths, so only Inter ships.
+# DotGothic16 stays in the marks, which ship as paths.
 for src, out in ((sys.argv[2], "inter.woff2"), (sys.argv[3], "mono.woff2")):
     opts = subset.Options()
     opts.flavor = "woff2"
@@ -97,4 +98,5 @@ for src, out in ((sys.argv[2], "inter.woff2"), (sys.argv[3], "mono.woff2")):
     sub.populate(unicodes=list(range(0x20, 0x7F)) + [0xA0, 0xB7, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2192, 0x2194, 0xD7])
     sub.subset(font)
     subset.save_font(font, ROOT / "site" / "fonts" / out, opts)
+build_android_brand()
 print("built", sorted(p.name for p in OUT.iterdir()))

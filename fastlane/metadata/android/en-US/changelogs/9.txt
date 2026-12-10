@@ -1,0 +1,1 @@
+Numbers show with a decimal point on every phone language, and typed values accept a comma. Editing Q on a phone set to a comma language turned 1,41 into 141.

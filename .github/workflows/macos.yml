@@ -1,0 +1,129 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    paths: ["macos/**", "crates/**", "Cargo.toml", "Cargo.lock", "android/native/build-deps.sh", "packaging/org.massiveeq.MassiveEQ.svg", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["macos/**", "crates/**", "Cargo.toml", "Cargo.lock", "android/native/build-deps.sh", "packaging/org.massiveeq.MassiveEQ.svg", ".github/workflows/macos.yml"]
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Verify release signing without publishing (main only)
+        type: boolean
+        default: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'release' ||
+      (!github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) ||
+      (github.event.release.prerelease && startsWith(github.event.release.tag_name, 'macos-v'))
+    runs-on: macos-latest
+    # Signing secrets live in this environment, which only main and release
+    # tags can use. Ordinary builds run without it.
+    environment: ${{ (github.event_name == 'release' || (inputs.sign && github.ref == 'refs/heads/main')) && 'macos-release' || '' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          brew list cmake >/dev/null 2>&1 || brew install cmake
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build MassiveEQ
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          MEQ_BUILD_NUMBER: ${{ github.run_number }}
+          MEQ_DEV_UPDATE: "0"
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            tag="${RELEASE_TAG#macos-}"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Use a shared release tag like v1.1.0 or a Mac preview tag like macos-v1.1.0." >&2
+              exit 1
+            fi
+            export MEQ_VERSION="${tag#v}"
+          fi
+          macos/build.sh
+      - name: Sign the release
+        if: github.event_name == 'release' || (inputs.sign && github.ref == 'refs/heads/main')
+        timeout-minutes: 2
+        env:
+          SIGNING_P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          MEQ_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          MEQ_REQUIRE_RELEASE_SIGNATURE: "1"
+        run: |
+          if [[ -z "$SIGNING_P12" || -z "$MEQ_SIGNING_PASSWORD" ]]; then
+            echo "::error::Set MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD before publishing a Mac release."
+            exit 1
+          fi
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/massiveeq.XXXXXXXX")
+          trap 'rm -rf "$signing_dir"' EXIT
+          export MEQ_SIGNING_P12="$signing_dir/MassiveEQ.p12"
+          printf '%s' "$SIGNING_P12" | base64 -D > "$MEQ_SIGNING_P12"
+          unset SIGNING_P12
+          macos/sign.sh macos/.build/MassiveEQ.app
+      - name: Package MassiveEQ
+        id: package
+        run: |
+          archive=$(macos/package.sh macos/.build/MassiveEQ.app "$RUNNER_TEMP")
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Test the shared engine on Apple Silicon
+        run: |
+          libs="$PWD/macos/.build/native/prefix/macos-arm64/lib"
+          export RUSTFLAGS="-L native=$libs -C link-arg=-Wl,-rpath,$libs"
+          cargo test --locked -p massiveeq-core -p massiveeq-dsp -p massiveeq-macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MassiveEQ-macOS
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: macos-release
+    permissions:
+      contents: write
+    concurrency:
+      group: macos-release-${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: MassiveEQ-macOS
+      - name: Attach the Mac ZIP to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          tag="${RELEASE_TAG#macos-}"
+          archive="MassiveEQ-macOS-${tag#v}.zip"
+          # A retry after the tap update fails must leave the released ZIP intact.
+          if ! gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx "$archive"; then
+            gh release upload "$RELEASE_TAG" "$archive#Build $BUILD_NUMBER"
+          fi
+          # The tap must use the exact bytes already published, including on retry.
+          mkdir published
+          gh release download "$RELEASE_TAG" --pattern "$archive" --dir published
+      - name: Update the Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag="${RELEASE_TAG#macos-}"
+          macos/update-homebrew-tap.sh "$RELEASE_TAG" "published/MassiveEQ-macOS-${tag#v}.zip"

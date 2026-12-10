@@ -1,5 +1,5 @@
 //! Shared node-anchored panel positioning for playback and microphone EQ.
-use crate::{PanelSide, best_panel_side, graph, knob::Knob, panel_origin};
+use crate::{PanelSide, graph, knob::Knob, panel_origin, steady_panel_side};
 use gtk::prelude::*;
 use gtk4 as gtk;
 use std::{cell::Cell, rc::Rc};
@@ -11,7 +11,7 @@ pub struct Anchor {
     pub graph_dragging: bool,
 }
 
-/// Keep controls beside their node, avoiding response lines and graph edges.
+/// Keep controls just below or above their node, inside the graph.
 /// Hold their position while hovering, dragging a knob, or typing a value.
 pub fn attach(
     overlay: &gtk::Overlay,
@@ -19,7 +19,6 @@ pub fn attach(
     panel: &gtk::Box,
     knobs: &[&Knob],
     anchor: impl Fn() -> Option<Anchor> + 'static,
-    lines: impl Fn(f64, f64) -> Vec<(f64, f64)> + 'static,
 ) {
     // The panel follows its node, but holds still while the pointer is on it
     // or one of its knobs is dragged: a panel moving under the pointer would
@@ -51,18 +50,102 @@ pub fn attach(
             }
         });
     }
-    // Sit beside the node wherever the panel hides the least of the curves,
-    // above all near the band's own frequency, which is what is being tuned.
+    // Dragging the panel's background moves it, and it stays where it was
+    // put until another band is picked. Knobs and buttons claim their own
+    // presses, so only empty parts of the panel start a move.
+    let pinned = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
+    // The band being moved, and where in the panel the pointer took hold.
+    let grab = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
+    let drag = gtk::GestureDrag::new();
+    drag.connect_drag_begin({
+        let placed = placed.clone();
+        let grab = grab.clone();
+        let panel = panel.clone();
+        move |_, x, y| {
+            grab.set(placed.get().map(|(index, _)| (index, (x, y))));
+            panel.set_cursor_from_name(Some("grabbing"));
+        }
+    });
+    drag.connect_drag_update({
+        let grab = grab.clone();
+        let pinned = pinned.clone();
+        let overlay = overlay.clone();
+        let panel = panel.clone();
+        move |gesture, _, _| {
+            // Measured against the overlay, which stays put while the panel
+            // moves under the pointer.
+            let Some((index, (grab_x, grab_y))) = grab.get() else {
+                return;
+            };
+            let Some((x, y)) = gesture.point(None) else {
+                return;
+            };
+            let Some(point) =
+                panel.compute_point(&overlay, &gtk::graphene::Point::new(x as f32, y as f32))
+            else {
+                return;
+            };
+            pinned.set(Some((
+                index,
+                (f64::from(point.x()) - grab_x, f64::from(point.y()) - grab_y),
+            )));
+            overlay.queue_allocate();
+        }
+    });
+    drag.connect_drag_end({
+        let panel = panel.clone();
+        let grab = grab.clone();
+        move |_, _, _| {
+            grab.set(None);
+            panel.set_cursor(None::<&gtk::gdk::Cursor>);
+        }
+    });
+    panel.add_controller(drag);
+    // Otherwise sit just below or above the node, the same way every time.
     let side = Rc::new(Cell::new(PanelSide::Below));
     overlay.connect_get_child_position({
         let graph = graph.clone();
         let panel = panel.clone();
-        move |_, child| {
+        move |overlay, child| {
             if child != panel.upcast_ref::<gtk::Widget>() {
                 return None;
             }
             let anchor = anchor()?;
             let index = anchor.index;
+            let (frequency, gain_db) = (anchor.frequency, anchor.gain_db);
+            let (width, height) = (graph.width() as f64, graph.height() as f64);
+            let node = graph::filter_point_position(frequency, gain_db, width, height);
+            // The panel stays above anything floating at the bottom of the
+            // graph (the band chips), so it never covers another band's chip.
+            let floor = floor_above_overlays(overlay, &graph, height);
+            // Narrow graphs get a narrower panel; its top row wraps to fit.
+            let (minimum, natural, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
+            let panel_width = (natural as f64).min(width - 16.0).max(minimum as f64);
+            let (_, panel_height, _, _) =
+                panel.measure(gtk::Orientation::Vertical, panel_width as i32);
+            let size = (panel_width, panel_height as f64);
+            // A panel moved for one band goes back to automatic placement
+            // once another band is picked.
+            if pinned
+                .get()
+                .is_some_and(|(pinned_index, _)| pinned_index != index)
+            {
+                pinned.set(None);
+            }
+            if let Some((pinned_index, (left, top))) = pinned.get()
+                && pinned_index == index
+            {
+                let left = left.clamp(8.0, (width - panel_width - 8.0).max(8.0));
+                let top = top.clamp(8.0, (floor - size.1 - 8.0).max(8.0));
+                let rectangle = gtk::gdk::Rectangle::new(
+                    left as i32,
+                    top as i32,
+                    panel_width as i32,
+                    panel_height,
+                );
+                placed.set(Some((index, rectangle)));
+                return Some(rectangle);
+            }
             if (hovered.get()
                 || dragging.get()
                 || panel
@@ -74,16 +157,6 @@ pub fn attach(
             {
                 return Some(rectangle);
             }
-            let (frequency, gain_db) = (anchor.frequency, anchor.gain_db);
-            let (width, height) = (graph.width() as f64, graph.height() as f64);
-            let node = graph::filter_point_position(frequency, gain_db, width, height);
-            // Narrow graphs get a narrower panel; its top row wraps to fit.
-            let (minimum, natural, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
-            let panel_width = (natural as f64).min(width - 16.0).max(minimum as f64);
-            let (_, panel_height, _, _) =
-                panel.measure(gtk::Orientation::Vertical, panel_width as i32);
-            let size = (panel_width, panel_height as f64);
-            let lines = lines(width, height);
             let previous = (placed
                 .get()
                 .is_some_and(|(placed_index, _)| placed_index == index))
@@ -92,14 +165,35 @@ pub fn attach(
             // letting it hop around under the pointer.
             let chosen = match previous {
                 Some(previous) if anchor.graph_dragging => previous,
-                _ => best_panel_side(node, size, (width, height), &lines, previous),
+                _ => steady_panel_side(node, size, (width, floor), previous),
             };
             side.set(chosen);
-            let (left, top) = panel_origin(chosen, node, size, (width, height));
+            let (left, top) = panel_origin(chosen, node, size, (width, floor));
             let rectangle =
                 gtk::gdk::Rectangle::new(left as i32, top as i32, panel_width as i32, panel_height);
             placed.set(Some((index, rectangle)));
             Some(rectangle)
         }
     });
+}
+
+/// Overlay children with this CSS class keep the band panel above them.
+pub const PANEL_FLOOR_CLASS: &str = "panel-floor";
+
+/// The y in `graph` above every visible overlay child marked
+/// [`PANEL_FLOOR_CLASS`], or `height` when there is none.
+fn floor_above_overlays(overlay: &gtk::Overlay, graph: &gtk::DrawingArea, height: f64) -> f64 {
+    let mut floor = height;
+    let mut next = overlay.first_child();
+    while let Some(widget) = next {
+        if widget.has_css_class(PANEL_FLOOR_CLASS)
+            && widget.is_visible()
+            && widget.height() > 0
+            && let Some(bounds) = widget.compute_bounds(graph)
+        {
+            floor = floor.min(f64::from(bounds.y()));
+        }
+        next = widget.next_sibling();
+    }
+    floor
 }
