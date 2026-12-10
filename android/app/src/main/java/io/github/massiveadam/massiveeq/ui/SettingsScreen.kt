@@ -140,7 +140,7 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
         SettingsSection("ABOUT")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "MassiveEQ is free and open source. If it's useful to you, a donation helps keep sync running.",
+                "MassiveEQ is free and open source. Donations only pay for the domain and the sync server.",
                 style = SettingsType.note,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
