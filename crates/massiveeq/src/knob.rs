@@ -673,7 +673,12 @@ impl LabeledKnob {
             label.set_xalign(0.0);
             value.set_xalign(0.0);
             gtk::prelude::EditableExt::set_alignment(&entry, 0.0);
-            value.set_width_chars(7);
+            // The entry takes exactly the label's width, so typing a value
+            // never widens the strip and pushes its last group onto a new line.
+            value.set_width_chars(8);
+            entry.set_width_chars(3);
+            entry.set_max_width_chars(3);
+            readout.set_hhomogeneous(true);
             let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
             column.set_valign(gtk::Align::Center);
             column.append(&label);

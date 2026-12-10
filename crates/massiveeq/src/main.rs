@@ -7482,10 +7482,15 @@ fn install_css() {
         }
 
         .labeled-knob.inline .knob-value {
-            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
-            font-size: 12px;
+            font-size: 14px;
             font-weight: 500;
+            font-feature-settings: "tnum";
             letter-spacing: 0;
+        }
+
+        .labeled-knob.inline entry.knob-value {
+            min-width: 0;
+            padding: 0 2px;
         }
 
         .labeled-knob.inline .knob-caption {
