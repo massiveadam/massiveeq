@@ -225,7 +225,7 @@ development updates across builds.
 
 The macOS workflow builds, tests, and packages the app on an Apple Silicon
 GitHub Actions runner. It attaches `MassiveEQ-macOS-X.Y.Z.zip` to published
-stable `vX.Y.Z` releases and `macos-vX.Y.Z` prereleases. Pull requests produce
+stable `vX.Y.Z` releases and `macos-vX.Y.Z` prereleases. The app's update check considers both and offers the highest version. Pull requests produce
 a ZIP as a workflow artifact for testing.
 
 Set the `MACOS_SIGNING_P12` and `MACOS_SIGNING_PASSWORD` repository secrets

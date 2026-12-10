@@ -79,8 +79,11 @@ struct MacRelease: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let entries = try decoder.decode([Entry].self, from: data)
         return entries.compactMap { entry -> MacRelease? in
-            guard !entry.draft, entry.tagName.hasPrefix("macos-v") else { return nil }
-            let name = String(entry.tagName.dropFirst("macos-v".count))
+            // Stable releases (vX.Y.Z) and Mac-only previews (macos-vX.Y.Z) both
+            // carry a Mac ZIP; the highest version wins.
+            guard !entry.draft,
+                  let prefix = ["macos-v", "v"].first(where: { entry.tagName.hasPrefix($0) }) else { return nil }
+            let name = String(entry.tagName.dropFirst(prefix.count))
             guard let version = MacVersion(name) else { return nil }
             let filename = "MassiveEQ-macOS-\(name).zip"
             let address = "\(repository)/download/\(entry.tagName)/\(filename)"
