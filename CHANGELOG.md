@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **macOS:** the menu bar item is the pixel M from the wordmark.
 - **Android:** the editor fits more bands. The L / L+R / R selector sits in
   the band header, undo and redo are small icons, + BAND stays at the right,
   and band dots sit on the response curve.
