@@ -60,6 +60,10 @@ jobs:
       - name: Test microphone configuration and routing
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p test_microphone.py -v
 
+      # Build first, so the 30 s limit below only covers the test itself.
+      - name: Build input profile switching test
+        run: cargo test -p massiveeq --release --locked --no-run
+
       - name: Test input profile switching during autosave
         run: >-
           dbus-run-session -- xvfb-run -a env GSK_RENDERER=cairo GDK_DEBUG=no-portals GIO_USE_VFS=local
