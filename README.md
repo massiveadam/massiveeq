@@ -1,8 +1,21 @@
 # MassiveEQ
 
-MassiveEQ is a free, open-source system-wide equalizer. On Linux, it uses
-PipeWire for playback and microphone EQ. The Android preview uses Shizuku for
-playback EQ and shares the desktop filter engine and profile format. This is created as a passion project so should be treated as such!
+A system-wide EQ for Linux, macOS and Android, with an editor that's nice to use.
+
+## About this project
+
+MassiveEQ is a passion project first. I'm a designer, not an audio engineer. I
+wanted one EQ that ran on all my computers and my phone, with an editor I
+actually enjoyed using, so I built my own. I use it every day across my own
+devices, and I'm sharing it in case it's useful to you too.
+
+It's built with AI coding tools alongside me. I design it, decide what it does
+and test it on my own gear; AI agents write much of the code. Changes go
+through tests and CI, and the EQ filters are checked against reference math,
+but it hasn't had the review a team-maintained project would. Expect rough
+edges, and please [report what you find](https://github.com/massiveadam/massiveeq/issues).
+
+Free and open source (MIT). No account needed, no ads.
 
 [Website](https://massiveeq.org/) ·
 [Setup and listening guide](https://massiveeq.org/guide.html) ·
@@ -57,7 +70,7 @@ or follow the [Android setup guide](docs/android.md).
 ## Thanks
 
 Thanks to sedna.wav for testing MassiveEQ across desktops and reporting the
-bugs they found. More credits are in [MassiveEQ and other projects](docs/credits.md).
+bugs they found.
 
 ## Documentation
 
