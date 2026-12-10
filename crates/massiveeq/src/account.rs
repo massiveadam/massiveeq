@@ -8,7 +8,6 @@ use libadwaita as adw;
 use std::rc::Rc;
 
 const PRIVACY_URL: &str = "https://massiveeq.org/privacy";
-const SUPPORT_URL: &str = "https://liberapay.com/massiveadam";
 
 /// Runs `work` on a thread and `done` back on the main loop.
 fn background<T: Send + 'static>(
@@ -230,14 +229,11 @@ pub fn account_menu(client: Client, window: &adw::ApplicationWindow) -> gtk::Men
     message.set_visible(false);
     content.append(&message);
 
-    // What sync stores, and a way to help pay for it. Neither is required.
-    let links = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    for (label, url) in [("Privacy", PRIVACY_URL), ("Support MassiveEQ", SUPPORT_URL)] {
-        let link = gtk::LinkButton::with_label(url, label);
-        link.add_css_class("flat");
-        links.append(&link);
-    }
-    content.append(&links);
+    // What sync stores.
+    let privacy = gtk::LinkButton::with_label(PRIVACY_URL, "Privacy");
+    privacy.add_css_class("flat");
+    privacy.set_halign(gtk::Align::Start);
+    content.append(&privacy);
 
     let server_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let server = note("");

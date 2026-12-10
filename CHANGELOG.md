@@ -17,6 +17,7 @@
 - **macOS:** the menu bar icon is the pixel M.
 - **Android:** the editor fits more bands; text editing moved to Settings.
 - The Input view uses a mid grey background.
+- Donation links are removed from the apps and the site.
 
 ### Fixed
 
