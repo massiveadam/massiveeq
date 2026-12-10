@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Android:** numbers show with a decimal point on every phone language, and
+  typed values accept a comma. Editing Q on a phone set to a comma language
+  turned 1,41 into 141. Reported by sedna.wav.
+- Typed knob values on desktop accept a decimal comma too.
+
 ## 1.2.0 — 2026-12-10
 
 A security and reliability release. Thanks to everyone who reviewed the code

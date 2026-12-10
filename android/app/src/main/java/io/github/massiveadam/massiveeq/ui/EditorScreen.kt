@@ -1,5 +1,6 @@
 package io.github.massiveadam.massiveeq.ui
 
+import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -111,7 +112,7 @@ fun EditorScreen(
             Knob(
                 value = state.tone.tiltDbPerOctave,
                 label = "TILT",
-                display = String.format("%+.2f", state.tone.tiltDbPerOctave),
+                display = String.format(Locale.ROOT, "%+.2f", state.tone.tiltDbPerOctave),
                 position = { (it + 1.5) / 3 },
                 fromPosition = { Math.round((it * 3 - 1.5) * 20) / 20.0 },
                 onChange = model::setTilt,
@@ -326,7 +327,7 @@ private fun BandRow(model: EditorModel, index: Int, filter: io.github.massiveada
         Text(filter.kind.apo, style = Type.label.copy(color = ink), modifier = Modifier.padding(start = 12.dp).width(36.dp))
         Text("${formatFrequency(filter.frequency)} Hz", style = number, modifier = Modifier.weight(1.2f))
         Text(if (filter.kind.hasGain) "${formatDb(filter.gainDb)} dB" else "—", style = number, modifier = Modifier.weight(1.1f))
-        Text("Q ${String.format("%.2f", filter.q)}", style = number, modifier = Modifier.weight(1f))
+        Text("Q ${String.format(Locale.ROOT, "%.2f", filter.q)}", style = number, modifier = Modifier.weight(1f))
         // On/off without opening the band.
         Box(
             Modifier
@@ -384,13 +385,13 @@ private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis) {
         fun value(t: String, c: Color) = withStyle(androidx.compose.ui.text.SpanStyle(color = c)) { append(t) }
         caption("PREAMP ")
         if (kotlin.math.abs(left - right) < 0.01) {
-            value(String.format("%+.2f", left), Palette.blue)
+            value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
         } else {
-            caption("L "); value(String.format("%+.2f", left), Palette.blue)
-            caption("  R "); value(String.format("%+.2f", right), Palette.red)
+            caption("L "); value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
+            caption("  R "); value(String.format(Locale.ROOT, "%+.2f", right), Palette.red)
         }
-        caption("   MATCH "); value(String.format("%+.2f", a.matchGainDb), Palette.green)
-        caption("   SAFETY "); value(String.format("%+.2f", a.safetyAttenuationDb), Palette.text)
+        caption("   MATCH "); value(String.format(Locale.ROOT, "%+.2f", a.matchGainDb), Palette.green)
+        caption("   SAFETY "); value(String.format(Locale.ROOT, "%+.2f", a.safetyAttenuationDb), Palette.text)
         if (a.headroomLimited) { append("   "); value("HEADROOM LIMITED", Palette.red) }
     }
     Text(
@@ -481,7 +482,7 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 value = filter.q,
                 label = if (filter.bandwidth != null) "Q (BW)" else "Q",
                 color = Palette.red,
-                display = String.format("%.2f", filter.q),
+                display = String.format(Locale.ROOT, "%.2f", filter.q),
                 position = { logPosition(it, 0.1, 20.0) },
                 fromPosition = { Math.round(fromLogPosition(it, 0.1, 20.0) * 100) / 100.0 },
                 onChange = { v -> model.updateBand(index) { it.copy(q = v, bandwidth = null) } },

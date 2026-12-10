@@ -1,5 +1,6 @@
 package io.github.massiveadam.massiveeq.ui
 
+import java.util.Locale
 import android.annotation.SuppressLint
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
@@ -138,7 +139,7 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
             listOf(
                 "STATE" to if (engine.running) "running" else if (engine.connected) "connected" else "off",
                 "RATE" to if (info.sampleRate > 0) "${info.sampleRate / 1000.0} kHz" else "—",
-                "FILTER DELAY" to if (info.sampleRate > 0) String.format("%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
+                "FILTER DELAY" to if (info.sampleRate > 0) String.format(Locale.ROOT, "%.1f ms", info.latencyFrames * 1000.0 / info.sampleRate) else "—",
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
