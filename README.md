@@ -50,8 +50,11 @@ x86-64. See [Linux compatibility](https://massiveeq.org/guide.html#linux-compati
 for source builds on other distributions.
 
 ```sh
-yay -S massiveeq-git
+yay -S massiveeq
 ```
+
+`massiveeq` follows releases. To follow every change on `main`, install
+`massiveeq-git` instead.
 
 Open **MassiveEQ** from your application menu. For manual installation and
 updates, see the [Linux setup guide](https://massiveeq.org/guide.html#linux).

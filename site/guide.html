@@ -49,19 +49,20 @@
     <h2 id="linux">Install on Arch Linux</h2>
     <p>The packaged desktop build targets fully updated Arch Linux on x86-64. It uses PipeWire 1.4 or later and WirePlumber 0.5 or later.</p>
     <p>Install the AUR package with <code>yay</code>.</p>
-    <pre><code>yay -S massiveeq-git</code></pre>
+    <pre><code>yay -S massiveeq</code></pre>
+    <p><code>massiveeq</code> follows releases. <code>massiveeq-git</code> builds every change on <code>main</code>; update it with <code>yay -Syu --devel</code>. Installing one replaces the other.</p>
     <p>Open <strong>MassiveEQ</strong> from the application menu. You can also start the service and tray icon from a terminal.</p>
     <pre><code>systemctl --user enable --now massiveeq.service massiveeq-tray.service</code></pre>
 
     <h3>Install without an AUR helper</h3>
     <p>Install the build tools and clone the package. Review <code>PKGBUILD</code> before running <code>makepkg</code>.</p>
     <pre><code>sudo pacman -S --needed base-devel git
-git clone https://aur.archlinux.org/massiveeq-git.git
-cd massiveeq-git
+git clone https://aur.archlinux.org/massiveeq.git
+cd massiveeq
 makepkg -si</code></pre>
 
     <h3>Update</h3>
-    <p>Run <code>yay -S massiveeq-git</code>, or update through your usual AUR helper. If you built the package with <code>makepkg</code>, run <code>git pull</code> in the package checkout and then <code>makepkg -si</code>. Updates retain your profiles and output assignments.</p>
+    <p>Run <code>yay -Syu</code>, or use <strong>Update</strong> in the editor when it appears. If you built the package with <code>makepkg</code>, run <code>git pull</code> in the package checkout and then <code>makepkg -si</code>. Updates retain your profiles and output assignments.</p>
     <h3 id="linux-compatibility">Linux compatibility and source builds</h3>
     <p>Source builds need Rust 1.92 or later, GTK 4.18, libadwaita 1.7, PipeWire 1.4, and WirePlumber 0.5 or later. Verification covers x86-64 containers. Ubuntu 24.04 and its derivatives ship older versions of the desktop and audio libraries.</p>
 

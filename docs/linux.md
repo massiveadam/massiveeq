@@ -19,8 +19,9 @@ cargo test --workspace --release --locked
 Run `target/release/massiveeqd` first, followed by
 `target/release/massiveeq`, when testing directly from the source tree.
 
-The rolling `massiveeq-git` AUR package follows new upstream commits whenever
-it is rebuilt. Maintainer automation for safely synchronizing packaging changes
+The `massiveeq` AUR package follows releases. The rolling `massiveeq-git`
+package builds the latest `main` whenever it is rebuilt; AUR helpers rebuild it
+with `--devel`. Maintainer automation for safely synchronizing packaging changes
 is documented in [`packaging/aur/README.md`](../packaging/aur/README.md).
 
 ## Supported systems
@@ -60,12 +61,12 @@ these files, migrating them where needed.
 
 ## Update behavior and recovery
 
-For a manual AUR checkout, run `git pull` in the `massiveeq-git` directory and
-then run `makepkg -si` again. Profiles, assignments, comparison banks, and
+For a manual AUR checkout, run `git pull` in the `massiveeq` (or
+`massiveeq-git`) directory and then run `makepkg -si` again. Profiles, assignments, comparison banks, and
 active routing are stored outside the package and are retained across updates.
 
-The editor checks for a newer upstream revision shortly after launch and every
-six hours. When one is available, an **UPDATE** button appears in the header.
+The editor checks for a newer release (`massiveeq`) or upstream revision
+(`massiveeq-git`) shortly after launch and every six hours. When one is available, an **UPDATE** button appears in the header.
 **Update now** opens a terminal that runs your AUR helper (`paru`, `yay`, or
 `pikaur`, whichever is installed first) so you can review the build and enter
 your password there; **Copy command** copies it instead. The app never asks for

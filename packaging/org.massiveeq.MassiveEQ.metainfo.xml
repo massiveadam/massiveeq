@@ -17,6 +17,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.1" date="2026-12-10" type="stable">
+      <description>
+        <p>A stable AUR package that follows releases, typed values that accept a decimal comma, and updated dependencies.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-10" type="stable">
       <description>
         <p>Security and reliability fixes across sync, profile import and export, impulse responses and the background service, and custom GTK themes can style the window buttons again.</p>

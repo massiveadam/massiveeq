@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 2026-12-10
+
+### Added
+
+- **Linux:** a stable `massiveeq` AUR package that follows releases. Its
+  editor checks GitHub releases for updates. `massiveeq-git` still follows
+  `main`, and now only changes on the AUR when its packaging does.
+
+### Changed
+
+- Updated dependencies.
 
 ### Fixed
 
@@ -8,6 +18,8 @@
   typed values accept a comma. Editing Q on a phone set to a comma language
   turned 1,41 into 141. Reported by sedna.wav.
 - Typed knob values on desktop accept a decimal comma too.
+- **Linux:** the package lists every library it links, and setup notes only
+  show on first install.
 
 ## 1.2.0 — 2026-12-10
 
