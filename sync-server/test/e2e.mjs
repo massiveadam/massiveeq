@@ -111,6 +111,26 @@ try {
   const after = await call("GET", `/v1/changes?since=${rev1}`, { token: phone });
   assert.equal(after.body.profiles.at(-1).deleted, true);
 
+  // Parallel guesses share the attempt limit; the real code then fails too.
+  const again = await call("POST", "/v1/auth/start", { body: { email } });
+  assert.equal(again.status, 200);
+  const bad = again.body.code === "000000" ? "111111" : "000000";
+  const guesses = await Promise.all(Array.from({ length: 20 }, () => call("POST", "/v1/auth/verify", { body: { email, code: bad, device: "x" } })));
+  assert.ok(guesses.every((g) => g.status === 401));
+  assert.equal(guesses.filter((g) => /not right/.test(g.body.error)).length, 5);
+  assert.equal((await call("POST", "/v1/auth/verify", { body: { email, code: again.body.code, device: "x" } })).status, 401);
+
+  // The profile limit also covers restoring a deleted profile.
+  for (let i = 0; i < 500; i += 25) {
+    const batch = await Promise.all(Array.from({ length: 25 }, (_, j) => call("PUT", `/v1/profiles/q${i + j}`, { token: pc, body: { base_revision: 0, name: `Q${i + j}`, text: "" } })));
+    assert.ok(batch.every((r) => r.status === 200), JSON.stringify(batch.find((r) => r.status !== 200)?.body));
+  }
+  assert.equal((await call("PUT", "/v1/profiles/over", { token: pc, body: { base_revision: 0, name: "Over", text: "" } })).status, 413);
+  const restore = await call("PUT", "/v1/profiles/p1", { token: pc, body: { ...profile, base_revision: gone.body.revision } });
+  assert.equal(restore.status, 413, JSON.stringify(restore.body));
+  const q0 = (await call("GET", "/v1/changes?since=0", { token: pc })).body.profiles.find((p) => p.id === "q0");
+  assert.equal((await call("PUT", "/v1/profiles/q0", { token: pc, body: { base_revision: q0.revision, name: "Q0 edited", text: "" } })).status, 200);
+
   // Account overview, logout, delete.
   const account = await call("GET", "/v1/account", { token: pc });
   assert.equal(account.body.devices.length, 2);
