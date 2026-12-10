@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **macOS:** sync checks for changes every 45 minutes, like Linux and Android,
+  and backs off after errors. It was checking every minute.
+
 ## 1.2.1 — 2026-12-10
 
 ### Added

@@ -173,6 +173,12 @@ final class AppModel: ObservableObject {
     private let accountQueue = DispatchQueue(label: "org.massiveeq.account", qos: .utility)
     private var syncTask: DispatchWorkItem?
     private var syncDeadline: Date?
+    // Same schedule as Linux and Android: every 45 minutes, backing off from
+    // 5 minutes up to 6 hours after failures. Local edits sync within seconds.
+    private static let syncInterval: TimeInterval = 45 * 60
+    private static let syncFirstBackoff: TimeInterval = 5 * 60
+    private static let syncMaxBackoff: TimeInterval = 6 * 60 * 60
+    private var syncBackoff = AppModel.syncFirstBackoff
     private var quickProfiles = Data("[]".utf8)
     private let library: ProfileLibrary
     private var drivers: [String: AudioDriver] = [:]
@@ -1345,7 +1351,13 @@ final class AppModel: ObservableObject {
                 if sync { self.syncingLibrary = false }
                 if let status, self.syncStatus != status { self.syncStatus = status }
                 if sync {
-                    self.scheduleSync(after: 60)
+                    if case .success = result {
+                        self.syncBackoff = AppModel.syncFirstBackoff
+                        self.scheduleSync(after: AppModel.syncInterval)
+                    } else {
+                        self.scheduleSync(after: self.syncBackoff)
+                        self.syncBackoff = min(self.syncBackoff * 2, AppModel.syncMaxBackoff)
+                    }
                     self.perform {
                         if (try? result.get()) == false {
                             self.updateAnalysis()
