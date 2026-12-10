@@ -982,7 +982,11 @@ fn build_ui(app: &adw::Application) {
     let volume_ui = build_volume_controls(&model, &device_drop);
 
     // Playback controls float at the bottom left of the graph.
-    let plot_controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    // Wraps onto a second row when the graph is narrower than the dock.
+    let plot_controls = adw::WrapBox::builder()
+        .child_spacing(10)
+        .line_spacing(8)
+        .build();
     plot_controls.add_css_class("plot-controls");
     plot_controls.set_halign(gtk::Align::Start);
     plot_controls.append(&device_bypass);
@@ -1057,26 +1061,54 @@ fn build_ui(app: &adw::Application) {
         820.0,
         adw::LengthUnit::Px,
     ));
-    for breakpoint in [&crowded, &narrow, &compact] {
+    // Below 680 px the header drops undo and redo too (Ctrl+Z and
+    // Ctrl+Shift+Z still work), and the footer always stacks.
+    let tiny = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        680.0,
+        adw::LengthUnit::Px,
+    ));
+    tiny.add_setter(&history_box, "visible", Some(&false.to_value()));
+    for breakpoint in [&crowded, &narrow, &compact, &tiny] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&update_caption, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&compact_latency_slot, "visible", Some(&true.to_value()));
     }
-    for breakpoint in [&narrow, &compact] {
+    // The footer stacks the band chips over the knobs on narrow windows,
+    // but only when there's height to spare; short windows keep one row.
+    // Checked each frame, because a tiled resize doesn't always notify the
+    // window's size properties; it only acts when the size changed.
+    let last_size = Cell::new((0, 0));
+    footer.add_tick_callback({
+        let window = window.downgrade();
+        move |footer, _| {
+            let Some(window) = window.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            let size = (window.width(), window.height());
+            if size != last_size.get() && size.0 > 0 {
+                last_size.set(size);
+                let (width, height) = size;
+                let stacked = width <= 1010 && (height >= 700 || width <= 520);
+                footer.set_orientation(if stacked {
+                    gtk::Orientation::Vertical
+                } else {
+                    gtk::Orientation::Horizontal
+                });
+            }
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+    for breakpoint in [&compact, &tiny] {
         breakpoint.add_setter(
-            &footer,
-            "orientation",
-            Some(&gtk::Orientation::Vertical.to_value()),
+            &brand_stack,
+            "visible-child-name",
+            Some(&"monogram".to_value()),
         );
     }
-    compact.add_setter(
-        &brand_stack,
-        "visible-child-name",
-        Some(&"monogram".to_value()),
-    );
     // Narrow headers have no room for the output picker, so it joins the
     // playback dock until the window widens again.
-    for breakpoint in [&narrow, &compact] {
+    for breakpoint in [&narrow, &compact, &tiny] {
         breakpoint.connect_apply({
             let device_slot = device_slot.clone();
             let plot_controls = plot_controls.clone();
@@ -1103,9 +1135,37 @@ fn build_ui(app: &adw::Application) {
         // leaves room for Save.
         breakpoint.add_setter(&device_slot, "visible", Some(&false.to_value()));
     }
+    // The narrowest header also hands the output's action to the dock, so
+    // the picker and Apply/Unassign stay side by side.
+    for breakpoint in [&compact, &tiny] {
+        breakpoint.connect_apply({
+            let output_group = output_group.clone();
+            let plot_controls = plot_controls.clone();
+            let assign_button = assign_button.clone();
+            move |_| {
+                if assign_button.parent().as_ref() == Some(output_group.upcast_ref()) {
+                    output_group.remove(&assign_button);
+                    plot_controls.append(&assign_button);
+                }
+            }
+        });
+        breakpoint.connect_unapply({
+            let output_group = output_group.clone();
+            let plot_controls = plot_controls.clone();
+            let assign_button = assign_button.clone();
+            move |_| {
+                if assign_button.parent().as_ref() == Some(plot_controls.upcast_ref()) {
+                    plot_controls.remove(&assign_button);
+                    output_group.append(&assign_button);
+                }
+            }
+        });
+        breakpoint.add_setter(&output_group, "visible", Some(&false.to_value()));
+    }
     window.add_breakpoint(crowded);
     window.add_breakpoint(narrow);
     window.add_breakpoint(compact);
+    window.add_breakpoint(tiny);
     profile_list.connect_row_activated({
         let popover = profile_popover.clone();
         move |_, _| popover.popdown()

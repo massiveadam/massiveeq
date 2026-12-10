@@ -35,9 +35,12 @@
 
 - **Android:** long output names ("USB-Audio - …") no longer squeeze the
   banner, footer and rows, and rows stack at large system font sizes.
-- Small screens and tiles: the editor fits down to about 800×520. The graph
+- Small screens and tiles: the editor fits down to about 600×420. The graph
   shrinks, the output picker moves into the playback dock below 1010 px, and
-  anything that still can't fit scrolls instead of being cut off.
+  anything that still can't fit scrolls instead of being cut off. Below
+  820 px Apply/Unassign joins the picker in the dock, the dock wraps onto a
+  second row, short windows keep the footer on one row, and below 680 px
+  undo and redo leave the header (Ctrl+Z and Ctrl+Shift+Z still work).
 - Typing an exact knob value no longer widens the band panel.
 - Outputs: a USB DAC or adapter is no longer listed twice after it comes back
   as a different ALSA card number. Cards are recognised by serial or bus
