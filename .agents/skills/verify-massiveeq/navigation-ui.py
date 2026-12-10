@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, '/home/adam/Playground/devbox')
+sys.path.insert(0, os.environ.get('MEQ_DEVBOX', os.path.expanduser('~/Playground/devbox')))
 import ui
 from gi.repository import Atspi
 

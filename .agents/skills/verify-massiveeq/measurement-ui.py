@@ -1,3 +1,4 @@
+import os
 import sys,time,subprocess
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -45,7 +46,7 @@ elif sys.argv[1]=='match':
  rect=window['rect']
  x=rect['x']+bounds.x+60
  y=rect['y']+bounds.y+bounds.height/2
- subprocess.run([sys.executable,str(Path.home()/'Playground/devbox/pointer.py'),f'click {x} {y}'],check=True)
+ subprocess.run([sys.executable,os.path.join(os.environ.get('MEQ_DEVBOX', str(Path.home()/'Playground/devbox')), 'pointer.py'),f'click {x} {y}'],check=True)
  time.sleep(.3)
  assert check.get_state_set().contains(ui.Atspi.StateType.CHECKED)
  print('Level matching enabled by pointer',flush=True)
