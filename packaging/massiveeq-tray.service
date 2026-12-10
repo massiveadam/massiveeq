@@ -5,14 +5,8 @@ After=massiveeq.service graphical-session.target
 Wants=massiveeq.service
 
 [Service]
-NoNewPrivileges=yes
-UMask=0077
-LockPersonality=yes
-SystemCallArchitectures=native
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-SystemCallFilter=@system-service
-MemoryHigh=128M
-MemoryMax=256M
+# No sandboxing here: the editor started from the tray inherits it, and its
+# update and setup actions need sudo.
 ExecStart=/usr/bin/massiveeq-tray
 Restart=on-failure
 RestartSec=2
