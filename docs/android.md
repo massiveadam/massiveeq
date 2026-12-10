@@ -11,6 +11,15 @@ CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
 signing keys. Updates from the signed 0.1.2 release install in place.
 
+Release APKs are signed with one key. Its certificate SHA-256 is:
+
+```
+ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7
+```
+
+Check a download with `apksigner verify --print-certs MassiveEQ-*.apk`. An APK
+signed with any other key isn't from this project.
+
 ## Playback mode
 
 Select a mode in **Settings → Playback mode**, then turn EQ on. Changing
