@@ -10,7 +10,7 @@ description = "JNI bridge from the MassiveEQ Android app to the shared core and 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-jni = "0.21.1"
+jni = "0.22"
 massiveeq-core = { path = "../massiveeq-core" }
 massiveeq-dsp = { path = "../massiveeq-dsp" }
 massiveeq-sync = { path = "../massiveeq-sync" }
