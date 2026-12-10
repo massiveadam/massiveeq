@@ -120,6 +120,7 @@ fun EditorScreen(
                 onGestureEnd = model::checkpoint,
                 parse = { it.trim().toDoubleOrNull()?.takeIf { v -> kotlin.math.abs(v) <= 1.5 } },
                 bipolar = true,
+                color = Palette.green,
                 size = 48.dp,
                 compact = true,
             )
