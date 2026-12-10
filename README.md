@@ -67,6 +67,41 @@ or follow the [Android setup guide](docs/android.md).
   levels. Linux also has microphone EQ and noise controls.
 - Use optional [profile sync](docs/sync.md) to share profiles between devices.
 
+## How it's built and checked
+
+Because MassiveEQ is AI-assisted, I try to make sure nothing gets in on trust.
+In practice:
+
+- **Every change goes through a pull request.** CI builds it on Arch Linux and
+  runs formatting, Clippy with warnings treated as errors, and the full test
+  suite before it can merge. Android changes also build the APK.
+- **The EQ math is tested.** The filter engine has its own unit tests, and
+  presets play the same as in Equalizer APO. Run digitally on Linux, a
+  seven-filter test profile matches the reference math within 0.00001 dB.
+  On Android it was measured through a real phone and earphones, within
+  0.12 dB ([how it was tested](docs/android-eq-verification.md)).
+- **Output is protected.** The preamp is set automatically to leave headroom,
+  a −1 dBFS limiter guards playback, and sudden volume jumps can be blocked.
+- **Releases are built in public.** Release builds run on GitHub Actions from
+  tagged commits. Android APKs are built twice in different folders and
+  compared byte for byte before signing, so F-Droid can reproduce them. The
+  Arch package is built in a clean container and checked with namcap
+  (`scripts/check-pkgbuild.sh`).
+- **It runs on real hardware.** I use it daily on Linux, a Pixel and a Mac, a
+  weekly CI job builds and checks it on other Linux distributions, and
+  sedna.wav tests it across desktops.
+- **Your data stays yours.** No account is needed. [Sync](docs/sync.md) is
+  optional and only stores profiles; sign-in codes and tokens are stored
+  hashed, and the server is open source, so you can host your own.
+
+What it doesn't have yet: an outside security review, Apple notarization for
+the Mac app, or Linux packages beyond Arch.
+
+I'm learning as I go. If you spot something done the wrong way, in the code,
+the packaging or the process, please
+[open an issue](https://github.com/massiveadam/massiveeq/issues). That's the
+most useful feedback I can get.
+
 ## Thanks
 
 Thanks to sedna.wav for testing MassiveEQ across desktops and reporting the
