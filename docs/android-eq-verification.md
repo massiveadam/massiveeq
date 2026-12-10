@@ -31,7 +31,44 @@ PipeWire captures had zero new underruns during the analysis windows. The
 48 and 96 kHz runs logged 2,048 and 6,144 underflow samples respectively
 outside those windows. The Pixel result measures the APK's ARM64 library
 through JNI. The released Android app runs its playback engine at 48 kHz.
-Headphone response and playback routing need a separate capture.
+The acoustic results below cover the playback path.
+
+## Acoustic results
+
+A Pixel 10 Pro played the seven-filter preset through a USB-C headphone
+adapter into an in-ear monitor. The IEM was sealed by a tube to a UMIK-1
+measurement microphone, so placement could not change between takes. The
+stimulus was periodic pink noise at 48 kHz with a one-second period. Each
+take was synchronously averaged over 30 periods, and each mode was recorded
+three times. Each processed take was divided by a baseline played through
+the same low-latency output with the EQ off. The result was compared with the
+RBJ prediction after removing the overall gain.
+
+| Mode | 95% of 20 Hz – 16 kHz within | Median error | 100 Hz Q 8 notch (reference −5.95 dB) |
+| --- | ---: | ---: | ---: |
+| Shizuku | 0.12 dB | 0.01 dB | −5.85 dB |
+| Playback capture | 0.20 dB | 0.05 dB | −5.77 dB |
+
+The errors use 1/24-octave bins and exclude 60 Hz hum harmonics. The
+largest errors were below 30 Hz, where the recordings are noisiest: 0.48 dB
+for Shizuku and 0.58 dB for Playback capture. Above 16 kHz the stimulus has
+too little energy for a reliable comparison. The site's Accuracy section
+shows the Shizuku result.
+
+Two parts of the method matter:
+
+- Use a low-latency baseline. The MassiveEQ engine plays on Android's fast
+  USB output. On the Pixel that path rolls off the treble, by about 0.8 dB at
+  10 kHz and 2–3 dB at 16 kHz. The deep-buffer path that ordinary players use
+  does not. A baseline recorded through an ordinary player shows that
+  roll-off as EQ error. The roll-off is too small and too high in frequency
+  to matter in listening.
+- Power-average across takes. The phone's and microphone's clocks drift
+  about 17 ppm apart, so resample each take to the measured period first.
+  Averaging complex responses across takes cancels phase and produced a
+  false +3.5 dB in testing. Playback capture takes occasionally drop a few
+  milliseconds of samples (3.4 ms and 0.3 ms in this run). Split those
+  takes at the jump and average the parts.
 
 ## Run the digital checks
 
