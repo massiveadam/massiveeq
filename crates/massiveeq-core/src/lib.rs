@@ -5,6 +5,7 @@ pub mod analysis;
 mod apo_golden;
 pub mod curve;
 pub mod editing;
+pub mod file_io;
 pub mod fit;
 pub mod input;
 pub mod layout;

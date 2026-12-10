@@ -67,9 +67,7 @@ fn run(
         Request::Status => Ok(status(&state)),
         Request::SetServer { server } => {
             let server = server.trim().trim_end_matches('/').to_owned();
-            if !(server.starts_with("https://") || server.starts_with("http://")) {
-                return Err("the server address must start with https://".into());
-            }
+            crate::validate_server_url(&server).map_err(str::to_owned)?;
             if server != state.server {
                 state.sign_out();
                 state.server = server;
@@ -149,5 +147,35 @@ fn run(
             save(&state)?;
             Ok(status(&state))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn server_setting_uses_the_shared_validation_message() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let config = temp.path().join("config");
+        let request = json!({ "op": "set_server", "server": "http://example.com" });
+        let response: Value = serde_json::from_str(&handle(
+            data.to_str().unwrap(),
+            config.to_str().unwrap(),
+            "test",
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(response["error"], crate::SERVER_URL_ERROR);
+        assert!(!config.exists());
+        let request = json!({ "op": "set_server", "server": "http://localhost:8787" });
+        let response: Value = serde_json::from_str(&handle(
+            data.to_str().unwrap(),
+            config.to_str().unwrap(),
+            "test",
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(response["ok"]["server"], "http://localhost:8787");
     }
 }

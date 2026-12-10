@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Improve profile import and export validation, sync connections, and audio processing reliability.
+
 ### Fixed
 
 - Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
