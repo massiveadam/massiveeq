@@ -27,10 +27,10 @@
     <div class="wrap">
       <a class="brand" href="./"><img src="logo.svg" alt="MassiveEQ home" width="3174" height="815"></a>
       <nav class="links" aria-label="Main">
-        <a href="#features"><span>01</span> Features</a>
-        <a href="#specs"><span>02</span> Specs</a>
-        <a href="#accuracy"><span>03</span> Accuracy</a>
-        <a href="#get"><span>04</span> Get</a>
+        <a href="#get"><span>01</span> Get</a>
+        <a href="#features"><span>02</span> Features</a>
+        <a href="#specs"><span>03</span> Specs</a>
+        <a href="#accuracy"><span>04</span> Accuracy</a>
         <a href="#sync"><span>05</span> Sync</a>
         <a href="https://github.com/massiveadam/massiveeq">GitHub ↗</a>
       </nav>
@@ -60,118 +60,9 @@
       </div>
     </section>
 
-    <section class="section" id="features" aria-labelledby="features-title">
-      <div class="wrap">
-        <div class="index"><span class="label">01 — Features</span><span class="label">Linux · Android</span></div>
-        <h2 id="features-title">The graph is the editor.</h2>
-        <p class="lede">Double-click to add a band. Drag it for frequency and gain, scroll for Q. Everything else sits one click away from the graph.</p>
-        <div class="gallery">
-          <figure class="pair">
-            <div class="frame wide"><img src="shots/preference-bounds.png" alt="MassiveEQ on Linux: a corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
-            <div class="frame phone"><img src="shots/android-editor.png" alt="MassiveEQ on Android with a selected filter and its frequency, gain and Q dials" width="1080" height="2270" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 01 — One graph <span class="tag">Linux · Android</span></span><p>Load a measurement and a target or range, then drag bands until the predicted result fits. Scroll on desktop, pinch on your phone for Q.</p></figcaption>
-          </figure>
-          <figure class="pair flip">
-            <div class="frame phone"><img src="shots/android-library.png" alt="The Android profile library" width="1080" height="2270" loading="lazy"></div>
-            <div class="frame wide"><img src="shots/preset-bank.png" alt="The Linux profile menu with profiles for each output" width="1600" height="1000" loading="lazy"></div>
-            <figcaption><span class="label">Fig. 02 — Profiles per output <span class="tag">Linux · Android</span></span><p>Each headphone or speaker keeps its own profile and switches with the output. Import presets or paste Equalizer APO text.</p></figcaption>
-          </figure>
-          <div class="trio">
-            <figure class="third">
-              <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 03 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear.</p></figcaption>
-            </figure>
-            <figure class="third">
-              <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 04 — Level-matched A/B</span><p>Compare an edit with the starting sound, or up to nine profiles.</p></figcaption>
-            </figure>
-            <figure class="third">
-              <div class="frame"><img src="shots/measurements-dialog.png" alt="Dialog averaging four measurement takes per ear" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 05 — Averaged takes</span><p>Combine several placements of one headphone into one measurement.</p></figcaption>
-            </figure>
-          </div>
-          <div class="trio">
-            <figure class="third">
-              <div class="frame"><img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 06 — Convolution</span><p>Load an impulse response and EQ on top of it, per ear.</p></figcaption>
-            </figure>
-            <figure class="third">
-              <div class="frame"><img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 07 — Equalizer APO text</span><p>Graph and text edit the same profile.</p></figcaption>
-            </figure>
-            <figure class="third">
-              <div class="frame"><img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy"></div>
-              <figcaption><span class="label">Fig. 08 — Microphone input</span><p>EQ, noise suppression, a gate and a compressor for your mic.</p></figcaption>
-            </figure>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="specs" aria-labelledby="specs-title">
-      <div class="wrap">
-        <div class="index"><span class="label">02 — Specifications</span></div>
-        <h2 id="specs-title">What it does.</h2>
-        <dl class="specs">
-          <div><dt>Platforms</dt><dd>Linux with PipeWire; Android 13 and later with Shizuku</dd></div>
-          <div><dt>Filters</dt><dd>Low shelf, peak and high shelf, per ear or both</dd></div>
-          <div><dt>Imports</dt><dd>Equalizer APO, AutoEQ, Squiglink and REW</dd></div>
-          <div><dt>Filter design</dt><dd>Matches Equalizer APO, so presets sound the same</dd></div>
-          <div><dt>Sample rates</dt><dd>Tested at 44.1, 48, 96 and 192 kHz</dd></div>
-          <div><dt>Convolution</dt><dd>Impulse responses with EQ on Linux and macOS</dd></div>
-          <div><dt>Profiles</dt><dd>One per output, switched as you switch devices</dd></div>
-          <div><dt>Sync</dt><dd>Optional, email sign-in or self-hosted</dd></div>
-          <div><dt>Account</dt><dd>Optional. MassiveEQ works offline.</dd></div>
-          <div><dt>License</dt><dd>MIT, free</dd></div>
-        </dl>
-      </div>
-    </section>
-
-    <section class="section" id="accuracy" aria-labelledby="accuracy-title">
-      <div class="wrap">
-        <div class="index"><span class="label">03 — Accuracy</span><span class="label">Dec 2026</span></div>
-        <div class="split">
-          <h2 id="accuracy-title">Measured, not assumed.</h2>
-          <div>
-            <p>We played a seven-filter test profile through MassiveEQ on a Pixel 10 Pro and recorded the earphone with a measurement microphone. Then we compared the recording with what the filter math says should happen.</p>
-            <p>Across 95% of the range, MassiveEQ landed within 0.12 dB of the math.</p>
-            <div class="actions">
-              <a href="https://insertdeeperaudio.blogspot.com/2026/07/eq-implementation-accuracy-test_01862390493.html">The test, by Insert Deeper Audio ↗</a>
-              <a href="https://www.reddit.com/r/inearfidelity/comments/1vbalfp/eq_implementation_accuracy_test/">Discussion ↗</a>
-            </div>
-          </div>
-        </div>
-        <figure class="accuracy">
-          <div class="frame">
-            <div class="acc-legend"><span class="label"><i class="acc-key ref"></i>Filter math</span><span class="label"><i class="acc-key"></i>Measured</span></div>
-            <div class="acc-plot response">
-              <div class="acc-db"><span style="top:7.14%">+3</span><span style="top:28.57%">0</span><span style="top:50.00%">-3</span><span style="top:71.43%">-6</span><span style="top:92.86%">-9</span></div>
-              <svg preserveAspectRatio="none" viewBox="0 0 1000 1000" aria-hidden="true" focusable="false"><g class="acc-grid"><line x1="0.0" x2="0.0" y1="0" y2="1000"/><line x1="137.1" x2="137.1" y1="0" y2="1000"/><line x1="240.8" x2="240.8" y1="0" y2="1000"/><line x1="344.5" x2="344.5" y1="0" y2="1000"/><line x1="481.5" x2="481.5" y1="0" y2="1000"/><line x1="585.2" x2="585.2" y1="0" y2="1000"/><line x1="688.9" x2="688.9" y1="0" y2="1000"/><line x1="826.0" x2="826.0" y1="0" y2="1000"/><line x1="929.7" x2="929.7" y1="0" y2="1000"/><line x1="0" x2="1000" y1="71.4" y2="71.4"/><line x1="0" x2="1000" y1="285.7" y2="285.7" class="zero"/><line x1="0" x2="1000" y1="500.0" y2="500.0"/><line x1="0" x2="1000" y1="714.3" y2="714.3"/><line x1="0" x2="1000" y1="928.6" y2="928.6"/></g><path class="acc-meas" d="M2.2 553.6 L6.6 528.2 L14.9 514.1 L19.6 521.8 L27.9 508.1 L32.2 541.7 L41.0 539.5 L45.4 539.1 L49.3 544.4 L54.0 545.5 L62.6 521.9 L66.5 557.1 L71.2 571.2 L75.4 575.7 L79.8 582.1 L84.1 569.6 L88.3 576.1 L92.4 572.6 L96.8 563.9 L101.1 600.1 L105.6 590.4 L109.9 555.7 L114.2 541.3 L118.3 515.1 L122.6 482.6 L126.9 454.6 L131.3 409.2 L135.6 369.6 L140.0 313.5 L144.4 281.0 L148.6 244.7 L153.0 215.5 L157.2 186.1 L170.0 152.4 L174.5 149.3 L178.6 154.1 L183.1 160.0 L187.2 166.9 L191.6 176.4 L195.9 188.4 L200.3 203.2 L204.6 215.4 L208.9 229.5 L213.1 253.6 L217.5 280.6 L221.8 317.4 L226.0 365.7 L230.4 439.3 L234.7 564.4 L239.0 683.4 L243.3 670.9 L247.6 569.6 L251.9 486.6 L256.2 443.6 L260.5 422.4 L264.8 413.9 L269.2 410.2 L273.4 412.7 L277.7 419.1 L282.1 424.4 L286.3 433.1 L290.7 443.1 L294.9 452.1 L299.2 463.1 L303.6 471.6 L307.9 480.6 L312.2 488.9 L316.5 499.6 L320.8 508.2 L325.1 515.7 L329.4 522.8 L333.7 528.8 L338.0 535.2 L342.3 538.3 L346.6 541.6 L350.9 544.4 L355.2 546.4 L359.5 548.1 L363.9 548.7 L368.1 547.9 L372.4 544.7 L376.8 542.2 L381.0 540.4 L385.4 535.2 L389.7 529.8 L394.0 524.4 L398.3 520.7 L402.6 514.6 L406.9 508.1 L411.2 498.5 L415.5 490.2 L419.8 482.4 L424.1 474.9 L428.4 462.8 L432.7 456.9 L437.0 447.2 L441.3 439.3 L445.7 429.6 L449.9 418.9 L454.3 408.9 L458.6 397.6 L462.9 387.8 L467.2 378.1 L471.5 367.6 L475.8 357.6 L480.1 348.0 L484.4 338.7 L488.7 329.4 L493.0 320.1 L497.3 311.4 L501.6 302.6 L505.9 294.1 L510.2 285.5 L514.5 278.1 L518.8 270.9 L523.2 264.0 L527.4 257.1 L531.8 251.0 L536.1 245.5 L540.4 240.5 L544.7 235.9 L549.0 231.9 L553.3 228.2 L557.6 225.6 L561.9 223.1 L566.2 221.5 L570.5 220.6 L574.8 220.4 L579.1 221.0 L583.4 221.9 L587.7 223.9 L592.0 226.4 L596.4 229.5 L600.7 233.4 L605.0 238.0 L609.3 243.2 L613.6 249.1 L617.9 255.4 L622.2 262.4 L626.5 270.5 L630.8 278.6 L635.1 287.4 L639.4 296.7 L643.7 306.6 L648.0 316.9 L652.3 327.6 L656.6 338.7 L660.9 350.3 L665.2 361.9 L669.5 373.9 L673.8 386.5 L678.2 399.4 L682.5 412.1 L686.8 425.1 L691.1 438.2 L695.4 451.6 L699.7 465.0 L704.0 478.2 L708.3 491.6 L712.6 504.9 L716.9 517.9 L721.2 530.7 L725.5 543.4 L729.8 556.0 L734.1 568.4 L738.4 580.1 L742.7 590.9 L747.0 601.6 L751.4 612.1 L755.7 622.1 L760.0 631.3 L764.3 639.6 L768.6 647.3 L772.9 654.4 L777.2 660.1 L781.5 665.1 L785.8 669.2 L790.1 672.9 L794.4 676.0 L798.7 678.2 L803.0 678.7 L807.3 678.6 L811.6 677.9 L815.9 675.9 L820.2 673.3 L824.6 670.4 L828.9 666.6 L833.2 662.4 L837.5 657.3 L841.8 651.9 L846.1 646.5 L850.4 640.7 L854.7 635.2 L859.0 630.6 L863.3 626.9 L867.6 624.5 L871.9 626.1 L876.2 633.5 L880.5 652.8 L884.8 694.2 L889.1 776.5 L893.4 895.9 L897.8 916.6 L902.1 784.6 L906.4 662.3 L910.7 589.1 L915.0 545.1 L919.3 515.8 L923.6 495.7 L927.9 480.4 L932.2 467.1 L936.5 453.6 L940.8 439.4 L945.1 424.8 L949.4 412.6 L953.7 402.4 L958.0 394.1 L962.3 386.9 L966.6 378.6 L970.9 370.2 L975.3 363.4 L979.6 357.0 L983.9 346.6 L988.2 335.4 L992.5 328.8 L996.8 322.9"/><path class="acc-ref" d="M2.2 519.0 L6.6 521.5 L14.9 524.2 L19.6 527.2 L27.9 530.4 L32.2 533.8 L41.0 537.4 L45.4 541.2 L49.3 545.2 L54.0 549.4 L62.6 553.7 L66.5 558.1 L71.2 562.4 L75.4 566.4 L79.8 570.2 L84.1 573.4 L88.3 575.9 L92.4 577.1 L96.8 576.9 L101.1 574.8 L105.6 566.6 L109.9 552.2 L114.2 538.0 L118.3 520.1 L122.6 486.2 L126.9 446.3 L131.3 416.8 L135.6 370.8 L140.0 325.3 L144.4 283.5 L148.6 246.4 L153.0 216.4 L157.2 186.1 L170.0 153.7 L174.5 152.6 L178.6 154.5 L183.1 158.4 L187.2 165.5 L191.6 177.0 L195.9 190.5 L200.3 202.7 L204.6 216.3 L208.9 231.4 L213.1 253.7 L217.5 280.6 L221.8 316.5 L226.0 365.1 L230.4 437.4 L234.7 563.6 L239.0 688.4 L243.3 674.5 L247.6 569.0 L251.9 488.6 L256.2 444.2 L260.5 422.1 L264.8 411.6 L269.2 409.8 L273.4 412.6 L277.7 418.1 L282.1 425.1 L286.3 434.1 L290.7 443.4 L294.9 452.9 L299.2 462.3 L303.6 472.4 L307.9 482.1 L312.2 491.1 L316.5 500.4 L320.8 508.7 L325.1 516.3 L329.4 522.9 L333.7 528.8 L338.0 534.2 L342.3 539.1 L346.6 542.6 L350.9 545.1 L355.2 547.2 L359.5 548.4 L363.9 548.5 L368.1 547.9 L372.4 546.3 L376.8 544.0 L381.0 540.8 L385.4 536.9 L389.7 532.4 L394.0 527.1 L398.3 521.4 L402.6 514.9 L406.9 508.0 L411.2 500.9 L415.5 492.6 L419.8 484.3 L424.1 475.8 L428.4 466.8 L432.7 457.4 L437.0 447.9 L441.3 438.6 L445.7 428.6 L449.9 418.7 L454.3 409.0 L458.6 398.7 L462.9 388.7 L467.2 379.1 L471.5 368.9 L475.8 358.8 L480.1 349.1 L484.4 339.5 L488.7 330.0 L493.0 320.9 L497.3 312.1 L501.6 303.2 L505.9 294.6 L510.2 286.6 L514.5 278.9 L518.8 271.5 L523.2 264.6 L527.4 257.9 L531.8 251.7 L536.1 246.1 L540.4 240.9 L544.7 236.4 L549.0 232.4 L553.3 228.9 L557.6 226.1 L561.9 223.9 L566.2 222.3 L570.5 221.4 L574.8 221.1 L579.1 221.6 L583.4 222.7 L587.7 224.5 L592.0 227.0 L596.4 230.1 L600.7 234.0 L605.0 238.6 L609.3 243.8 L613.6 249.6 L617.9 256.1 L622.2 263.1 L626.5 270.8 L630.8 279.1 L635.1 287.9 L639.4 297.2 L643.7 307.1 L648.0 317.3 L652.3 328.0 L656.6 339.2 L660.9 350.7 L665.2 362.4 L669.5 374.6 L673.8 387.1 L678.2 399.8 L682.5 412.6 L686.8 425.7 L691.1 438.9 L695.4 452.0 L699.7 465.3 L704.0 478.6 L708.3 491.9 L712.6 505.1 L716.9 518.2 L721.2 531.1 L725.5 543.7 L729.8 556.2 L734.1 568.3 L738.4 580.0 L742.7 591.4 L747.0 602.1 L751.4 612.4 L755.7 622.1 L760.0 631.1 L764.3 639.6 L768.6 647.1 L772.9 654.0 L777.2 660.1 L781.5 665.3 L785.8 669.6 L790.1 673.0 L794.4 675.5 L798.7 677.1 L803.0 677.9 L807.3 677.6 L811.6 676.6 L815.9 674.9 L820.2 672.2 L824.6 668.9 L828.9 665.0 L833.2 660.4 L837.5 655.4 L841.8 650.1 L846.1 644.5 L850.4 638.9 L854.7 633.5 L859.0 628.6 L863.3 624.8 L867.6 622.9 L871.9 624.3 L876.2 631.7 L880.5 650.6 L884.8 691.9 L889.1 775.6 L893.4 902.0 L897.8 924.6 L902.1 784.8 L906.4 660.9 L910.7 587.7 L915.0 543.6 L919.3 514.0 L923.6 492.1 L927.9 474.8 L932.2 460.1 L936.5 447.1 L940.8 435.3 L945.1 424.4 L949.4 414.3 L953.7 404.7 L958.0 395.6 L962.3 387.0 L966.6 378.8 L970.9 371.0 L975.3 363.5 L979.6 356.4 L983.9 349.6 L988.2 343.1 L992.5 337.0 L996.8 331.1"/></svg>
-            </div>
-            <p class="label acc-sub">Difference · dB · shaded ±0.2</p>
-            <div class="acc-plot difference">
-              <div class="acc-db"><span style="top:0%">+1</span><span style="top:50%">0</span><span style="top:100%">−1</span></div>
-              <svg preserveAspectRatio="none" viewBox="0 0 1000 1000" aria-hidden="true" focusable="false"><g class="acc-grid"><line x1="0.0" x2="0.0" y1="0" y2="1000"/><line x1="137.1" x2="137.1" y1="0" y2="1000"/><line x1="240.8" x2="240.8" y1="0" y2="1000"/><line x1="344.5" x2="344.5" y1="0" y2="1000"/><line x1="481.5" x2="481.5" y1="0" y2="1000"/><line x1="585.2" x2="585.2" y1="0" y2="1000"/><line x1="688.9" x2="688.9" y1="0" y2="1000"/><line x1="826.0" x2="826.0" y1="0" y2="1000"/><line x1="929.7" x2="929.7" y1="0" y2="1000"/><line class="zero" x1="0" x2="1000" y1="500" y2="500"/></g><rect class="acc-band" x="0" width="1000" y="400.0" height="200.0"/><path class="acc-meas" d="M2.2 742.0 L6.6 547.0 L14.9 429.0 L19.6 462.0 L27.9 344.5 L32.2 555.5 L41.0 515.0 L45.4 485.0 L49.3 494.5 L54.0 472.5 L62.6 277.0 L66.5 493.0 L71.2 562.0 L75.4 565.0 L79.8 583.5 L84.1 473.0 L88.3 502.0 L92.4 468.5 L96.8 409.0 L101.1 677.0 L105.6 666.5 L109.9 524.5 L114.2 523.0 L118.3 465.0 L122.6 475.0 L126.9 558.5 L131.3 447.0 L135.6 492.0 L140.0 417.5 L144.4 482.5 L148.6 488.5 L153.0 494.0 L157.2 500.0 L170.0 491.0 L174.5 476.5 L178.6 497.0 L183.1 511.0 L187.2 510.0 L191.6 496.0 L195.9 485.5 L200.3 503.5 L204.6 494.0 L208.9 486.5 L213.1 499.5 L217.5 499.5 L221.8 506.0 L226.0 504.5 L230.4 513.0 L234.7 506.0 L239.0 464.5 L243.3 475.0 L247.6 504.5 L251.9 486.5 L256.2 496.0 L260.5 502.0 L264.8 515.5 L269.2 503.0 L273.4 501.0 L277.7 507.5 L282.1 495.0 L286.3 493.5 L290.7 497.5 L294.9 494.0 L299.2 505.5 L303.6 494.0 L307.9 489.5 L312.2 485.0 L316.5 495.0 L320.8 496.5 L325.1 496.0 L329.4 499.0 L333.7 500.0 L338.0 507.0 L342.3 494.5 L346.6 493.5 L350.9 495.0 L355.2 494.0 L359.5 498.5 L363.9 501.5 L368.1 500.0 L372.4 489.0 L376.8 487.5 L381.0 497.0 L385.4 488.0 L389.7 481.5 L394.0 480.5 L398.3 495.5 L402.6 498.0 L406.9 501.0 L411.2 483.5 L415.5 483.0 L419.8 487.0 L424.1 493.5 L428.4 472.0 L432.7 496.5 L437.0 495.0 L441.3 504.5 L445.7 507.5 L449.9 501.5 L454.3 499.5 L458.6 492.5 L462.9 493.5 L467.2 493.5 L471.5 491.0 L475.8 492.0 L480.1 492.5 L484.4 494.5 L488.7 495.5 L493.0 494.0 L497.3 495.0 L501.6 495.5 L505.9 497.0 L510.2 492.5 L514.5 494.5 L518.8 495.5 L523.2 496.0 L527.4 494.5 L531.8 495.0 L536.1 496.0 L540.4 497.0 L544.7 496.0 L549.0 496.5 L553.3 495.5 L557.6 496.5 L561.9 494.5 L566.2 494.5 L570.5 495.0 L574.8 494.5 L579.1 496.0 L583.4 494.5 L587.7 495.5 L592.0 495.5 L596.4 495.5 L600.7 496.0 L605.0 496.0 L609.3 496.0 L613.6 496.5 L617.9 495.0 L622.2 495.0 L626.5 498.0 L630.8 496.5 L635.1 497.0 L639.4 496.5 L643.7 496.5 L648.0 497.0 L652.3 497.5 L656.6 496.5 L660.9 497.0 L665.2 496.0 L669.5 495.5 L673.8 496.0 L678.2 497.0 L682.5 496.0 L686.8 496.0 L691.1 495.5 L695.4 497.0 L699.7 498.0 L704.0 497.0 L708.3 497.5 L712.6 498.5 L716.9 497.5 L721.2 497.5 L725.5 497.5 L729.8 498.5 L734.1 500.5 L738.4 500.5 L742.7 497.0 L747.0 496.0 L751.4 498.0 L755.7 500.5 L760.0 501.0 L764.3 500.5 L768.6 501.0 L772.9 503.0 L777.2 500.5 L781.5 499.0 L785.8 497.5 L790.1 499.0 L794.4 503.5 L798.7 507.5 L803.0 506.0 L807.3 507.0 L811.6 509.0 L815.9 507.0 L820.2 507.5 L824.6 510.0 L828.9 511.0 L833.2 514.0 L837.5 513.0 L841.8 512.0 L846.1 514.0 L850.4 512.5 L854.7 512.0 L859.0 514.5 L863.3 515.0 L867.6 511.5 L871.9 513.0 L876.2 512.5 L880.5 515.0 L884.8 516.0 L889.1 506.5 L893.4 457.0 L897.8 443.5 L902.1 498.5 L906.4 509.5 L910.7 509.5 L915.0 510.5 L919.3 512.5 L923.6 525.0 L927.9 539.0 L932.2 549.0 L936.5 546.0 L940.8 528.5 L945.1 502.5 L949.4 488.0 L953.7 484.0 L958.0 489.0 L962.3 499.0 L966.6 499.0 L970.9 494.5 L975.3 499.0 L979.6 504.5 L983.9 479.5 L988.2 446.0 L992.5 442.5 L996.8 442.5"/></svg>
-            </div>
-            <div class="acc-hz"><span style="left:0.00%">20</span><span style="left:13.71%">50</span><span style="left:24.08%">100</span><span style="left:34.45%">200</span><span style="left:48.15%">500</span><span style="left:58.52%">1k</span><span style="left:68.89%">2k</span><span style="left:82.60%">5k</span><span style="left:92.97%">10k</span></div>
-          </div>
-          <figcaption><span class="label">Fig. — Android 0.1.3, Shizuku mode, Pixel 10 Pro · 20 Hz – 16 kHz</span></figcaption>
-        </figure>
-        <dl class="specs">
-          <div><dt>95% of range</dt><dd>Within 0.12 dB; median 0.01 dB</dd></div>
-          <div><dt>100 Hz notch</dt><dd>−5.85 dB measured, −5.95 dB by the math (Q 8)</dd></div>
-          <div><dt>Rig</dt><dd>Earphone sealed to a UMIK-1 measurement mic by a tube</dd></div>
-          <div><dt>Signal</dt><dd>Periodic pink noise at 48 kHz, averaged over 90 periods</dd></div>
-          <div><dt>Baseline</dt><dd>The same chain with the EQ off, so the phone, earphone and mic cancel out</dd></div>
-          <div><dt>Reference</dt><dd>RBJ biquads, the filters Equalizer APO uses</dd></div>
-        </dl>
-      </div>
-    </section>
-
-
     <section class="section" id="get" aria-labelledby="get-title">
       <div class="wrap">
-        <div class="index"><span class="label">04 — Get MassiveEQ</span></div>
+        <div class="index"><span class="label">01 — Get MassiveEQ</span></div>
         <h2 id="get-title">Download.</h2>
         <div class="platforms">
           <article class="platform" id="linux">
@@ -235,6 +126,114 @@ brew install --cask massiveadam/massiveeq/massiveeq</code></pre>
             <a href="https://github.com/massiveadam/massiveeq/blob/main/docs/macos.md#install-the-preview">Mac guide →</a>
           </form>
         </dialog>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="index"><span class="label">02 — Features</span><span class="label">Linux · Android</span></div>
+        <h2 id="features-title">The graph is the editor.</h2>
+        <p class="lede">Double-click to add a band. Drag it for frequency and gain, scroll for Q. Everything else sits one click away from the graph.</p>
+        <div class="gallery">
+          <figure class="pair">
+            <div class="frame wide"><img src="shots/preference-bounds.png" alt="MassiveEQ on Linux: a corrected measurement inside a target range" width="1600" height="1000" loading="lazy"></div>
+            <div class="frame phone"><img src="shots/android-editor.png" alt="MassiveEQ on Android with a selected filter and its frequency, gain and Q dials" width="1080" height="2270" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 01 — One graph <span class="tag">Linux · Android</span></span><p>Load a measurement and a target or range, then drag bands until the predicted result fits. Scroll on desktop, pinch on your phone for Q.</p></figcaption>
+          </figure>
+          <figure class="pair flip">
+            <div class="frame phone"><img src="shots/android-library.png" alt="The Android profile library" width="1080" height="2270" loading="lazy"></div>
+            <div class="frame wide"><img src="shots/preset-bank.png" alt="The Linux profile menu with profiles for each output" width="1600" height="1000" loading="lazy"></div>
+            <figcaption><span class="label">Fig. 02 — Profiles per output <span class="tag">Linux · Android</span></span><p>Each headphone or speaker keeps its own profile and switches with the output. Import presets or paste Equalizer APO text.</p></figcaption>
+          </figure>
+          <div class="trio">
+            <figure class="third">
+              <div class="frame"><img src="shots/listen-tone-finder.png" alt="TONE GEN menu with the sweep and signal options" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 03 — Tone finder</span><p>Sweep a sine or pink noise through the current EQ and fix what you hear.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/ab-comparison.png" alt="A/B menu comparing the starting sound with profiles" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 04 — Level-matched A/B</span><p>Compare an edit with the starting sound, or up to nine profiles.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/measurements-dialog.png" alt="Dialog averaging four measurement takes per ear" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 05 — Averaged takes</span><p>Combine several placements of one headphone into one measurement.</p></figcaption>
+            </figure>
+          </div>
+          <div class="trio">
+            <figure class="third">
+              <div class="frame"><img src="shots/convolution-ir.png" alt="IR menu with an impulse response loaded" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 06 — Convolution</span><p>Load an impulse response and EQ on top of it, per ear.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/text-editor.png" alt="The profile as Equalizer APO text" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 07 — Equalizer APO text</span><p>Graph and text edit the same profile.</p></figcaption>
+            </figure>
+            <figure class="third">
+              <div class="frame"><img src="shots/input-workspace.png" alt="Input view with microphone EQ, noise suppression, gate and compressor" width="1600" height="1000" loading="lazy"></div>
+              <figcaption><span class="label">Fig. 08 — Microphone input</span><p>EQ, noise suppression, a gate and a compressor for your mic.</p></figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="specs" aria-labelledby="specs-title">
+      <div class="wrap">
+        <div class="index"><span class="label">03 — Specifications</span></div>
+        <h2 id="specs-title">What it does.</h2>
+        <dl class="specs">
+          <div><dt>Platforms</dt><dd>Linux with PipeWire; Android 13 and later with Shizuku</dd></div>
+          <div><dt>Filters</dt><dd>Low shelf, peak and high shelf, per ear or both</dd></div>
+          <div><dt>Imports</dt><dd>Equalizer APO, AutoEQ, Squiglink and REW</dd></div>
+          <div><dt>Filter design</dt><dd>Matches Equalizer APO, so presets sound the same</dd></div>
+          <div><dt>Sample rates</dt><dd>Tested at 44.1, 48, 96 and 192 kHz</dd></div>
+          <div><dt>Convolution</dt><dd>Impulse responses with EQ on Linux and macOS</dd></div>
+          <div><dt>Profiles</dt><dd>One per output, switched as you switch devices</dd></div>
+          <div><dt>Sync</dt><dd>Optional, email sign-in or self-hosted</dd></div>
+          <div><dt>Account</dt><dd>Optional. MassiveEQ works offline.</dd></div>
+          <div><dt>License</dt><dd>MIT, free</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" id="accuracy" aria-labelledby="accuracy-title">
+      <div class="wrap">
+        <div class="index"><span class="label">04 — Accuracy</span><span class="label">Dec 2026</span></div>
+        <div class="split">
+          <h2 id="accuracy-title">Measured, not assumed.</h2>
+          <div>
+            <p>We played a seven-filter test profile through MassiveEQ on a Pixel 10 Pro and recorded the earphone with a measurement microphone. Then we compared the recording with what the filter math says should happen.</p>
+            <p>Across 95% of the range, MassiveEQ landed within 0.12 dB of the math.</p>
+            <div class="actions">
+              <a href="https://insertdeeperaudio.blogspot.com/2026/07/eq-implementation-accuracy-test_01862390493.html">The test, by Insert Deeper Audio ↗</a>
+              <a href="https://www.reddit.com/r/inearfidelity/comments/1vbalfp/eq_implementation_accuracy_test/">Discussion ↗</a>
+            </div>
+          </div>
+        </div>
+        <figure class="accuracy">
+          <div class="frame">
+            <div class="acc-legend"><span class="label"><i class="acc-key ref"></i>Filter math</span><span class="label"><i class="acc-key"></i>Measured</span></div>
+            <div class="acc-plot response">
+              <div class="acc-db"><span style="top:7.14%">+3</span><span style="top:28.57%">0</span><span style="top:50.00%">-3</span><span style="top:71.43%">-6</span><span style="top:92.86%">-9</span></div>
+              <svg preserveAspectRatio="none" viewBox="0 0 1000 1000" aria-hidden="true" focusable="false"><g class="acc-grid"><line x1="0.0" x2="0.0" y1="0" y2="1000"/><line x1="137.1" x2="137.1" y1="0" y2="1000"/><line x1="240.8" x2="240.8" y1="0" y2="1000"/><line x1="344.5" x2="344.5" y1="0" y2="1000"/><line x1="481.5" x2="481.5" y1="0" y2="1000"/><line x1="585.2" x2="585.2" y1="0" y2="1000"/><line x1="688.9" x2="688.9" y1="0" y2="1000"/><line x1="826.0" x2="826.0" y1="0" y2="1000"/><line x1="929.7" x2="929.7" y1="0" y2="1000"/><line x1="0" x2="1000" y1="71.4" y2="71.4"/><line x1="0" x2="1000" y1="285.7" y2="285.7" class="zero"/><line x1="0" x2="1000" y1="500.0" y2="500.0"/><line x1="0" x2="1000" y1="714.3" y2="714.3"/><line x1="0" x2="1000" y1="928.6" y2="928.6"/></g><path class="acc-meas" d="M2.2 553.6 L6.6 528.2 L14.9 514.1 L19.6 521.8 L27.9 508.1 L32.2 541.7 L41.0 539.5 L45.4 539.1 L49.3 544.4 L54.0 545.5 L62.6 521.9 L66.5 557.1 L71.2 571.2 L75.4 575.7 L79.8 582.1 L84.1 569.6 L88.3 576.1 L92.4 572.6 L96.8 563.9 L101.1 600.1 L105.6 590.4 L109.9 555.7 L114.2 541.3 L118.3 515.1 L122.6 482.6 L126.9 454.6 L131.3 409.2 L135.6 369.6 L140.0 313.5 L144.4 281.0 L148.6 244.7 L153.0 215.5 L157.2 186.1 L170.0 152.4 L174.5 149.3 L178.6 154.1 L183.1 160.0 L187.2 166.9 L191.6 176.4 L195.9 188.4 L200.3 203.2 L204.6 215.4 L208.9 229.5 L213.1 253.6 L217.5 280.6 L221.8 317.4 L226.0 365.7 L230.4 439.3 L234.7 564.4 L239.0 683.4 L243.3 670.9 L247.6 569.6 L251.9 486.6 L256.2 443.6 L260.5 422.4 L264.8 413.9 L269.2 410.2 L273.4 412.7 L277.7 419.1 L282.1 424.4 L286.3 433.1 L290.7 443.1 L294.9 452.1 L299.2 463.1 L303.6 471.6 L307.9 480.6 L312.2 488.9 L316.5 499.6 L320.8 508.2 L325.1 515.7 L329.4 522.8 L333.7 528.8 L338.0 535.2 L342.3 538.3 L346.6 541.6 L350.9 544.4 L355.2 546.4 L359.5 548.1 L363.9 548.7 L368.1 547.9 L372.4 544.7 L376.8 542.2 L381.0 540.4 L385.4 535.2 L389.7 529.8 L394.0 524.4 L398.3 520.7 L402.6 514.6 L406.9 508.1 L411.2 498.5 L415.5 490.2 L419.8 482.4 L424.1 474.9 L428.4 462.8 L432.7 456.9 L437.0 447.2 L441.3 439.3 L445.7 429.6 L449.9 418.9 L454.3 408.9 L458.6 397.6 L462.9 387.8 L467.2 378.1 L471.5 367.6 L475.8 357.6 L480.1 348.0 L484.4 338.7 L488.7 329.4 L493.0 320.1 L497.3 311.4 L501.6 302.6 L505.9 294.1 L510.2 285.5 L514.5 278.1 L518.8 270.9 L523.2 264.0 L527.4 257.1 L531.8 251.0 L536.1 245.5 L540.4 240.5 L544.7 235.9 L549.0 231.9 L553.3 228.2 L557.6 225.6 L561.9 223.1 L566.2 221.5 L570.5 220.6 L574.8 220.4 L579.1 221.0 L583.4 221.9 L587.7 223.9 L592.0 226.4 L596.4 229.5 L600.7 233.4 L605.0 238.0 L609.3 243.2 L613.6 249.1 L617.9 255.4 L622.2 262.4 L626.5 270.5 L630.8 278.6 L635.1 287.4 L639.4 296.7 L643.7 306.6 L648.0 316.9 L652.3 327.6 L656.6 338.7 L660.9 350.3 L665.2 361.9 L669.5 373.9 L673.8 386.5 L678.2 399.4 L682.5 412.1 L686.8 425.1 L691.1 438.2 L695.4 451.6 L699.7 465.0 L704.0 478.2 L708.3 491.6 L712.6 504.9 L716.9 517.9 L721.2 530.7 L725.5 543.4 L729.8 556.0 L734.1 568.4 L738.4 580.1 L742.7 590.9 L747.0 601.6 L751.4 612.1 L755.7 622.1 L760.0 631.3 L764.3 639.6 L768.6 647.3 L772.9 654.4 L777.2 660.1 L781.5 665.1 L785.8 669.2 L790.1 672.9 L794.4 676.0 L798.7 678.2 L803.0 678.7 L807.3 678.6 L811.6 677.9 L815.9 675.9 L820.2 673.3 L824.6 670.4 L828.9 666.6 L833.2 662.4 L837.5 657.3 L841.8 651.9 L846.1 646.5 L850.4 640.7 L854.7 635.2 L859.0 630.6 L863.3 626.9 L867.6 624.5 L871.9 626.1 L876.2 633.5 L880.5 652.8 L884.8 694.2 L889.1 776.5 L893.4 895.9 L897.8 916.6 L902.1 784.6 L906.4 662.3 L910.7 589.1 L915.0 545.1 L919.3 515.8 L923.6 495.7 L927.9 480.4 L932.2 467.1 L936.5 453.6 L940.8 439.4 L945.1 424.8 L949.4 412.6 L953.7 402.4 L958.0 394.1 L962.3 386.9 L966.6 378.6 L970.9 370.2 L975.3 363.4 L979.6 357.0 L983.9 346.6 L988.2 335.4 L992.5 328.8 L996.8 322.9"/><path class="acc-ref" d="M2.2 519.0 L6.6 521.5 L14.9 524.2 L19.6 527.2 L27.9 530.4 L32.2 533.8 L41.0 537.4 L45.4 541.2 L49.3 545.2 L54.0 549.4 L62.6 553.7 L66.5 558.1 L71.2 562.4 L75.4 566.4 L79.8 570.2 L84.1 573.4 L88.3 575.9 L92.4 577.1 L96.8 576.9 L101.1 574.8 L105.6 566.6 L109.9 552.2 L114.2 538.0 L118.3 520.1 L122.6 486.2 L126.9 446.3 L131.3 416.8 L135.6 370.8 L140.0 325.3 L144.4 283.5 L148.6 246.4 L153.0 216.4 L157.2 186.1 L170.0 153.7 L174.5 152.6 L178.6 154.5 L183.1 158.4 L187.2 165.5 L191.6 177.0 L195.9 190.5 L200.3 202.7 L204.6 216.3 L208.9 231.4 L213.1 253.7 L217.5 280.6 L221.8 316.5 L226.0 365.1 L230.4 437.4 L234.7 563.6 L239.0 688.4 L243.3 674.5 L247.6 569.0 L251.9 488.6 L256.2 444.2 L260.5 422.1 L264.8 411.6 L269.2 409.8 L273.4 412.6 L277.7 418.1 L282.1 425.1 L286.3 434.1 L290.7 443.4 L294.9 452.9 L299.2 462.3 L303.6 472.4 L307.9 482.1 L312.2 491.1 L316.5 500.4 L320.8 508.7 L325.1 516.3 L329.4 522.9 L333.7 528.8 L338.0 534.2 L342.3 539.1 L346.6 542.6 L350.9 545.1 L355.2 547.2 L359.5 548.4 L363.9 548.5 L368.1 547.9 L372.4 546.3 L376.8 544.0 L381.0 540.8 L385.4 536.9 L389.7 532.4 L394.0 527.1 L398.3 521.4 L402.6 514.9 L406.9 508.0 L411.2 500.9 L415.5 492.6 L419.8 484.3 L424.1 475.8 L428.4 466.8 L432.7 457.4 L437.0 447.9 L441.3 438.6 L445.7 428.6 L449.9 418.7 L454.3 409.0 L458.6 398.7 L462.9 388.7 L467.2 379.1 L471.5 368.9 L475.8 358.8 L480.1 349.1 L484.4 339.5 L488.7 330.0 L493.0 320.9 L497.3 312.1 L501.6 303.2 L505.9 294.6 L510.2 286.6 L514.5 278.9 L518.8 271.5 L523.2 264.6 L527.4 257.9 L531.8 251.7 L536.1 246.1 L540.4 240.9 L544.7 236.4 L549.0 232.4 L553.3 228.9 L557.6 226.1 L561.9 223.9 L566.2 222.3 L570.5 221.4 L574.8 221.1 L579.1 221.6 L583.4 222.7 L587.7 224.5 L592.0 227.0 L596.4 230.1 L600.7 234.0 L605.0 238.6 L609.3 243.8 L613.6 249.6 L617.9 256.1 L622.2 263.1 L626.5 270.8 L630.8 279.1 L635.1 287.9 L639.4 297.2 L643.7 307.1 L648.0 317.3 L652.3 328.0 L656.6 339.2 L660.9 350.7 L665.2 362.4 L669.5 374.6 L673.8 387.1 L678.2 399.8 L682.5 412.6 L686.8 425.7 L691.1 438.9 L695.4 452.0 L699.7 465.3 L704.0 478.6 L708.3 491.9 L712.6 505.1 L716.9 518.2 L721.2 531.1 L725.5 543.7 L729.8 556.2 L734.1 568.3 L738.4 580.0 L742.7 591.4 L747.0 602.1 L751.4 612.4 L755.7 622.1 L760.0 631.1 L764.3 639.6 L768.6 647.1 L772.9 654.0 L777.2 660.1 L781.5 665.3 L785.8 669.6 L790.1 673.0 L794.4 675.5 L798.7 677.1 L803.0 677.9 L807.3 677.6 L811.6 676.6 L815.9 674.9 L820.2 672.2 L824.6 668.9 L828.9 665.0 L833.2 660.4 L837.5 655.4 L841.8 650.1 L846.1 644.5 L850.4 638.9 L854.7 633.5 L859.0 628.6 L863.3 624.8 L867.6 622.9 L871.9 624.3 L876.2 631.7 L880.5 650.6 L884.8 691.9 L889.1 775.6 L893.4 902.0 L897.8 924.6 L902.1 784.8 L906.4 660.9 L910.7 587.7 L915.0 543.6 L919.3 514.0 L923.6 492.1 L927.9 474.8 L932.2 460.1 L936.5 447.1 L940.8 435.3 L945.1 424.4 L949.4 414.3 L953.7 404.7 L958.0 395.6 L962.3 387.0 L966.6 378.8 L970.9 371.0 L975.3 363.5 L979.6 356.4 L983.9 349.6 L988.2 343.1 L992.5 337.0 L996.8 331.1"/></svg>
+            </div>
+            <p class="label acc-sub">Difference · dB · shaded ±0.2</p>
+            <div class="acc-plot difference">
+              <div class="acc-db"><span style="top:0%">+1</span><span style="top:50%">0</span><span style="top:100%">−1</span></div>
+              <svg preserveAspectRatio="none" viewBox="0 0 1000 1000" aria-hidden="true" focusable="false"><g class="acc-grid"><line x1="0.0" x2="0.0" y1="0" y2="1000"/><line x1="137.1" x2="137.1" y1="0" y2="1000"/><line x1="240.8" x2="240.8" y1="0" y2="1000"/><line x1="344.5" x2="344.5" y1="0" y2="1000"/><line x1="481.5" x2="481.5" y1="0" y2="1000"/><line x1="585.2" x2="585.2" y1="0" y2="1000"/><line x1="688.9" x2="688.9" y1="0" y2="1000"/><line x1="826.0" x2="826.0" y1="0" y2="1000"/><line x1="929.7" x2="929.7" y1="0" y2="1000"/><line class="zero" x1="0" x2="1000" y1="500" y2="500"/></g><rect class="acc-band" x="0" width="1000" y="400.0" height="200.0"/><path class="acc-meas" d="M2.2 742.0 L6.6 547.0 L14.9 429.0 L19.6 462.0 L27.9 344.5 L32.2 555.5 L41.0 515.0 L45.4 485.0 L49.3 494.5 L54.0 472.5 L62.6 277.0 L66.5 493.0 L71.2 562.0 L75.4 565.0 L79.8 583.5 L84.1 473.0 L88.3 502.0 L92.4 468.5 L96.8 409.0 L101.1 677.0 L105.6 666.5 L109.9 524.5 L114.2 523.0 L118.3 465.0 L122.6 475.0 L126.9 558.5 L131.3 447.0 L135.6 492.0 L140.0 417.5 L144.4 482.5 L148.6 488.5 L153.0 494.0 L157.2 500.0 L170.0 491.0 L174.5 476.5 L178.6 497.0 L183.1 511.0 L187.2 510.0 L191.6 496.0 L195.9 485.5 L200.3 503.5 L204.6 494.0 L208.9 486.5 L213.1 499.5 L217.5 499.5 L221.8 506.0 L226.0 504.5 L230.4 513.0 L234.7 506.0 L239.0 464.5 L243.3 475.0 L247.6 504.5 L251.9 486.5 L256.2 496.0 L260.5 502.0 L264.8 515.5 L269.2 503.0 L273.4 501.0 L277.7 507.5 L282.1 495.0 L286.3 493.5 L290.7 497.5 L294.9 494.0 L299.2 505.5 L303.6 494.0 L307.9 489.5 L312.2 485.0 L316.5 495.0 L320.8 496.5 L325.1 496.0 L329.4 499.0 L333.7 500.0 L338.0 507.0 L342.3 494.5 L346.6 493.5 L350.9 495.0 L355.2 494.0 L359.5 498.5 L363.9 501.5 L368.1 500.0 L372.4 489.0 L376.8 487.5 L381.0 497.0 L385.4 488.0 L389.7 481.5 L394.0 480.5 L398.3 495.5 L402.6 498.0 L406.9 501.0 L411.2 483.5 L415.5 483.0 L419.8 487.0 L424.1 493.5 L428.4 472.0 L432.7 496.5 L437.0 495.0 L441.3 504.5 L445.7 507.5 L449.9 501.5 L454.3 499.5 L458.6 492.5 L462.9 493.5 L467.2 493.5 L471.5 491.0 L475.8 492.0 L480.1 492.5 L484.4 494.5 L488.7 495.5 L493.0 494.0 L497.3 495.0 L501.6 495.5 L505.9 497.0 L510.2 492.5 L514.5 494.5 L518.8 495.5 L523.2 496.0 L527.4 494.5 L531.8 495.0 L536.1 496.0 L540.4 497.0 L544.7 496.0 L549.0 496.5 L553.3 495.5 L557.6 496.5 L561.9 494.5 L566.2 494.5 L570.5 495.0 L574.8 494.5 L579.1 496.0 L583.4 494.5 L587.7 495.5 L592.0 495.5 L596.4 495.5 L600.7 496.0 L605.0 496.0 L609.3 496.0 L613.6 496.5 L617.9 495.0 L622.2 495.0 L626.5 498.0 L630.8 496.5 L635.1 497.0 L639.4 496.5 L643.7 496.5 L648.0 497.0 L652.3 497.5 L656.6 496.5 L660.9 497.0 L665.2 496.0 L669.5 495.5 L673.8 496.0 L678.2 497.0 L682.5 496.0 L686.8 496.0 L691.1 495.5 L695.4 497.0 L699.7 498.0 L704.0 497.0 L708.3 497.5 L712.6 498.5 L716.9 497.5 L721.2 497.5 L725.5 497.5 L729.8 498.5 L734.1 500.5 L738.4 500.5 L742.7 497.0 L747.0 496.0 L751.4 498.0 L755.7 500.5 L760.0 501.0 L764.3 500.5 L768.6 501.0 L772.9 503.0 L777.2 500.5 L781.5 499.0 L785.8 497.5 L790.1 499.0 L794.4 503.5 L798.7 507.5 L803.0 506.0 L807.3 507.0 L811.6 509.0 L815.9 507.0 L820.2 507.5 L824.6 510.0 L828.9 511.0 L833.2 514.0 L837.5 513.0 L841.8 512.0 L846.1 514.0 L850.4 512.5 L854.7 512.0 L859.0 514.5 L863.3 515.0 L867.6 511.5 L871.9 513.0 L876.2 512.5 L880.5 515.0 L884.8 516.0 L889.1 506.5 L893.4 457.0 L897.8 443.5 L902.1 498.5 L906.4 509.5 L910.7 509.5 L915.0 510.5 L919.3 512.5 L923.6 525.0 L927.9 539.0 L932.2 549.0 L936.5 546.0 L940.8 528.5 L945.1 502.5 L949.4 488.0 L953.7 484.0 L958.0 489.0 L962.3 499.0 L966.6 499.0 L970.9 494.5 L975.3 499.0 L979.6 504.5 L983.9 479.5 L988.2 446.0 L992.5 442.5 L996.8 442.5"/></svg>
+            </div>
+            <div class="acc-hz"><span style="left:0.00%">20</span><span style="left:13.71%">50</span><span style="left:24.08%">100</span><span style="left:34.45%">200</span><span style="left:48.15%">500</span><span style="left:58.52%">1k</span><span style="left:68.89%">2k</span><span style="left:82.60%">5k</span><span style="left:92.97%">10k</span></div>
+          </div>
+          <figcaption><span class="label">Fig. — Android 0.1.3, Shizuku mode, Pixel 10 Pro · 20 Hz – 16 kHz</span></figcaption>
+        </figure>
+        <dl class="specs">
+          <div><dt>95% of range</dt><dd>Within 0.12 dB; median 0.01 dB</dd></div>
+          <div><dt>100 Hz notch</dt><dd>−5.85 dB measured, −5.95 dB by the math (Q 8)</dd></div>
+          <div><dt>Rig</dt><dd>Earphone sealed to a UMIK-1 measurement mic by a tube</dd></div>
+          <div><dt>Signal</dt><dd>Periodic pink noise at 48 kHz, averaged over 90 periods</dd></div>
+          <div><dt>Baseline</dt><dd>The same chain with the EQ off, so the phone, earphone and mic cancel out</dd></div>
+          <div><dt>Reference</dt><dd>RBJ biquads, the filters Equalizer APO uses</dd></div>
+        </dl>
       </div>
     </section>
 
