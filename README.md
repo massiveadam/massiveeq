@@ -5,8 +5,9 @@ A system-wide EQ for Linux, macOS and Android, with an editor that's nice to use
 ## About this project
 
 MassiveEQ is a passion project first. I'm a designer by trade and an audio
-tinkerer by hobby, always measuring and tuning my gear. I wanted one EQ that ran on all my computers and my phone, with an editor I
-actually enjoyed using, so I built my own.
+tinkerer by hobby, always measuring and tuning my gear. I wanted one EQ that
+ran on all my computers and my phone, with an editor I actually enjoyed using,
+so I built my own.
 
 The main thing I wanted was to EQ live against my own measurements. I measure
 my in-ears with a DIY rig and tune them toward my own DIY target, hearing each
