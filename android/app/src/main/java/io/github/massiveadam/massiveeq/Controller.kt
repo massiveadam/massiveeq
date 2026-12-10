@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.projection.MediaProjection
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -22,6 +23,8 @@ import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.concurrent.Executors
+
+enum class PlaybackMode { Shizuku, PlaybackCapture }
 
 enum class ShizukuState { NotRunning, NeedsPermission, Ready }
 
@@ -47,6 +50,7 @@ data class EngineInfo(
 data class EngineState(
     /** The user wants systemwide EQ on. */
     val enabled: Boolean = false,
+    val mode: PlaybackMode = PlaybackMode.Shizuku,
     val shizuku: ShizukuState = ShizukuState.NotRunning,
     val connected: Boolean = false,
     val running: Boolean = false,
@@ -57,10 +61,12 @@ data class EngineState(
     val globalBypass: Boolean = false,
     val error: String? = null,
     val info: EngineInfo = EngineInfo(),
+    val captureStatus: String? = null,
+    val captureActive: Boolean = false,
 )
 
 /**
- * Owns the connection to the Shizuku engine and decides what it plays: the
+ * Owns the connection to the selected playback engine and decides what it plays: the
  * profile assigned to the current output, a live editor draft, or nothing.
  * One per process ([App.controller]); all library and engine calls run on a
  * single background thread, in order.
@@ -73,7 +79,10 @@ class Controller(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val prefs = context.getSharedPreferences("controller", Context.MODE_PRIVATE)
 
-    private val _state = MutableStateFlow(EngineState(enabled = prefs.getBoolean(ENABLED, false)))
+    private val initialMode = if (prefs.getBoolean(PLAYBACK_CAPTURE, false)) PlaybackMode.PlaybackCapture else PlaybackMode.Shizuku
+    private val _state = MutableStateFlow(
+        EngineState(mode = initialMode, enabled = initialMode == PlaybackMode.Shizuku && prefs.getBoolean(ENABLED, false)),
+    )
     val state: StateFlow<EngineState> = _state.asStateFlow()
     private val _settings = MutableStateFlow(
         Settings(
@@ -92,7 +101,7 @@ class Controller(private val context: Context) {
     val libraryState: StateFlow<LibraryState> = _library.asStateFlow()
 
     @Volatile private var engine: IEngine? = null
-    private var bound = false
+    private var shizukuConnection: ServiceConnection? = null
     /** An unsaved editor draft for a profile, played instead of its saved text. */
     private var draft: Draft? = null
 
@@ -104,11 +113,12 @@ class Controller(private val context: Context) {
         .debuggable(BuildConfig.DEBUG)
         .version(ENGINE_VERSION)
 
-    private val listener = object : IEngineListener.Stub() {
+    // Ignore callbacks queued by an engine the user has already stopped or replaced.
+    private fun engineListener(owner: IEngine) = object : IEngineListener.Stub() {
         override fun onRoute(type: Int, productName: String, address: String) {
             val output = Outputs.from(type, productName, address)
             scope.launch {
-                if (output.key == _state.value.output?.key) return@launch
+                if (engine !== owner || output.key == _state.value.output?.key) return@launch
                 Outputs.remember(context, output)
                 _state.update { it.copy(output = output) }
                 applyNow()
@@ -116,25 +126,8 @@ class Controller(private val context: Context) {
         }
 
         override fun onStopped(error: String) {
-            scope.launch { _state.update { it.copy(running = false, error = error) } }
-        }
-    }
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            val connected = IEngine.Stub.asInterface(binder)
             scope.launch {
-                engine = connected
-                _state.update { it.copy(connected = true) }
-                startEngine()
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            scope.launch {
-                engine = null
-                bound = false
-                _state.update { it.copy(connected = false, running = false) }
+                if (engine === owner) _state.update { it.copy(running = false, error = error) }
             }
         }
     }
@@ -143,9 +136,13 @@ class Controller(private val context: Context) {
         Shizuku.addBinderReceivedListenerSticky { scope.launch { refreshShizuku() } }
         Shizuku.addBinderDeadListener {
             scope.launch {
-                engine = null
-                bound = false
-                _state.update { it.copy(shizuku = ShizukuState.NotRunning, connected = false, running = false) }
+                if (_state.value.mode == PlaybackMode.Shizuku) {
+                    engine = null
+                    shizukuConnection = null
+                    _state.update { it.copy(shizuku = ShizukuState.NotRunning, connected = false, running = false) }
+                } else {
+                    _state.update { it.copy(shizuku = ShizukuState.NotRunning) }
+                }
             }
         }
         Shizuku.addRequestPermissionResultListener { _, _ -> scope.launch { refreshShizuku() } }
@@ -176,23 +173,105 @@ class Controller(private val context: Context) {
     // --- user actions -----------------------------------------------------
 
     fun enable() {
+        if (_state.value.mode != PlaybackMode.Shizuku) return
         prefs.edit().putBoolean(ENABLED, true).apply()
         _state.update { it.copy(enabled = true, error = null) }
         context.startForegroundService(Intent(context, ControllerService::class.java))
         scope.launch { refreshShizuku() }
     }
 
-    fun disable() {
-        prefs.edit().putBoolean(ENABLED, false).apply()
-        _state.update { it.copy(enabled = false) }
-        scope.launch {
-            runCatching { engine?.stop() }
-            if (bound) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
-            engine = null
-            bound = false
-            _state.update { it.copy(connected = false, running = false) }
+    fun selectMode(mode: PlaybackMode) = scope.launch {
+        if (_state.value.mode == mode) return@launch
+        stopEngine()
+        prefs.edit().putBoolean(PLAYBACK_CAPTURE, mode == PlaybackMode.PlaybackCapture)
+            .putBoolean(ENABLED, false).apply()
+        _state.update {
+            it.copy(mode = mode, enabled = false, connected = false, running = false, error = null,
+                info = EngineInfo(), captureStatus = null, captureActive = false)
         }
+        stopController()
+    }
+
+    fun disable() = scope.launch {
+        stopEngine()
+        prefs.edit().putBoolean(ENABLED, false).apply()
+        _state.update {
+            it.copy(enabled = false, connected = false, running = false, error = null,
+                info = EngineInfo(), captureStatus = null, captureActive = false)
+        }
+        stopController()
+    }
+
+    private fun stopController() {
         context.stopService(Intent(context, ControllerService::class.java))
+    }
+
+    private fun stopEngine() {
+        val active = engine
+        engine = null
+        activeProjection = null
+        val connection = shizukuConnection
+        shizukuConnection = null
+        runCatching { active?.stop() }
+        connection?.let { runCatching { Shizuku.unbindUserService(userServiceArgs, it, true) } }
+    }
+
+    fun startPlaybackCapture(consent: Intent) {
+        if (_state.value.mode != PlaybackMode.PlaybackCapture || _state.value.enabled) return
+        runCatching {
+            context.startForegroundService(ControllerService.playbackCaptureIntent(context, consent))
+        }.onFailure { _state.update { state -> state.copy(error = it.message) } }
+    }
+
+    fun onPlaybackCaptureGranted(projection: MediaProjection) = scope.launch {
+        if (_state.value.mode != PlaybackMode.PlaybackCapture || engine != null) {
+            projection.stop()
+            return@launch
+        }
+        val backend = runCatching {
+            ProjectionEngine(context, projection, { message -> captureEnded(projection, message) }) { status, active ->
+                scope.launch {
+                    if (activeProjection === projection) {
+                        _state.update { it.copy(captureStatus = status, captureActive = active) }
+                    }
+                }
+            }
+        }.getOrElse {
+            projection.stop()
+            _state.update { state -> state.copy(error = it.message ?: "Could not create the DSP engine.") }
+            stopController()
+            return@launch
+        }
+        engine = backend
+        activeProjection = projection
+        _state.update { it.copy(enabled = true, connected = true, error = null) }
+        startEngine()
+        if (!_state.value.running) {
+            val error = _state.value.error
+            stopCapture(error)
+        }
+    }
+
+    private var activeProjection: MediaProjection? = null
+
+    fun captureEnded(projection: MediaProjection, message: String?) = scope.launch {
+        if (activeProjection === projection && _state.value.mode == PlaybackMode.PlaybackCapture) {
+            stopCapture(message)
+        }
+    }
+
+    private fun stopCapture(message: String?) {
+        activeProjection = null
+        stopEngine()
+        _state.update {
+            it.copy(enabled = false, connected = false, running = false, error = message,
+                info = EngineInfo(), captureStatus = null, captureActive = false)
+        }
+        stopController()
+    }
+
+    fun capturePermissionDenied(message: String) {
+        _state.update { if (it.mode == PlaybackMode.PlaybackCapture && !it.enabled) it.copy(error = message) else it }
     }
 
     fun requestShizukuPermission() {
@@ -309,6 +388,8 @@ class Controller(private val context: Context) {
         _state.update {
             it.copy(
                 running = json.optBoolean("running"),
+                captureStatus = json.optString("capture_status").ifEmpty { null },
+                captureActive = json.optBoolean("capture_active"),
                 info = EngineInfo(
                     sampleRate = json.optInt("sample_rate"),
                     latencyFrames = json.optInt("latency_frames"),
@@ -355,20 +436,42 @@ class Controller(private val context: Context) {
             else -> ShizukuState.Ready
         }
         _state.update { it.copy(shizuku = shizuku) }
-        if (shizuku == ShizukuState.Ready && _state.value.enabled && !bound) {
-            bound = true
-            runCatching { Shizuku.bindUserService(userServiceArgs, connection) }
-                .onFailure {
-                    bound = false
-                    _state.update { s -> s.copy(error = "Could not start the engine: ${it.message}") }
+        if (shizuku != ShizukuState.Ready || _state.value.mode != PlaybackMode.Shizuku ||
+            !_state.value.enabled || shizukuConnection != null
+        ) return
+
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                val owner = this
+                scope.launch {
+                    if (shizukuConnection !== owner) return@launch
+                    engine = IEngine.Stub.asInterface(binder)
+                    _state.update { it.copy(connected = engine != null) }
+                    startEngine()
                 }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                val owner = this
+                scope.launch {
+                    if (shizukuConnection !== owner) return@launch
+                    engine = null
+                    shizukuConnection = null
+                    _state.update { it.copy(connected = false, running = false) }
+                }
+            }
+        }
+        shizukuConnection = connection
+        runCatching { Shizuku.bindUserService(userServiceArgs, connection) }.onFailure {
+            shizukuConnection = null
+            _state.update { state -> state.copy(error = "Could not start the engine: ${it.message}") }
         }
     }
 
     private fun startEngine() {
         val engine = engine ?: return
         runCatching {
-            engine.setListener(listener)
+            engine.setListener(engineListener(engine))
             pushSettings()
             applyNow()
             val error = engine.start()
@@ -445,6 +548,7 @@ class Controller(private val context: Context) {
     companion object {
         private const val TAG = "MassiveEQ"
         private const val ENABLED = "enabled"
+        private const val PLAYBACK_CAPTURE = "playback_capture"
         private const val SYNC_DEBOUNCE_MS = 5_000L
         private const val SYNC_INTERVAL_MS = 45 * 60_000L
         private const val SYNC_FIRST_BACKOFF_MS = 5 * 60_000L

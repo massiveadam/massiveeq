@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.massiveadam.massiveeq.EngineState
+import io.github.massiveadam.massiveeq.PlaybackMode
+import io.github.massiveadam.massiveeq.ProjectionEngine
 import io.github.massiveadam.massiveeq.ShizukuState
 
 /** Something the systemwide EQ needs that the phone isn't allowing yet. */
@@ -43,11 +45,17 @@ fun rememberSetup(engine: EngineState, requestShizuku: () -> Unit): List<SetupIt
         resumes++
         onPauseOrDispose { }
     }
-    return remember(resumes, engine.shizuku) { setup(context, engine, requestShizuku) }
+    return remember(resumes, engine.mode, engine.shizuku) { setup(context, engine, requestShizuku) }
 }
 
 private fun setup(context: Context, engine: EngineState, requestShizuku: () -> Unit): List<SetupItem> {
-    val shizuku = when (engine.shizuku) {
+    val audioSetup = if (engine.mode == PlaybackMode.PlaybackCapture) {
+        if (ProjectionEngine.canReadRoutes(context)) {
+            SetupItem("ADB setup", true, "Session discovery is allowed. Android asks for capture permission when you turn EQ on.", null)
+        } else {
+            SetupItem("ADB setup", false, "Allow session discovery with the one-time command in Settings.", null)
+        }
+    } else when (engine.shizuku) {
         ShizukuState.Ready -> SetupItem("Shizuku", true, "Connected.", null)
         ShizukuState.NotRunning -> SetupItem(
             "Shizuku", false, "Not running. Systemwide EQ runs through Shizuku; start it, then come back.", "OPEN",
@@ -84,7 +92,7 @@ private fun setup(context: Context, engine: EngineState, requestShizuku: () -> U
             "ALLOW",
         ) { requestUnrestricted(it) }
     }
-    return listOf(shizuku, notifications, battery)
+    return listOf(audioSetup, notifications, battery)
 }
 
 private fun openAppNotifications(context: Context) {
