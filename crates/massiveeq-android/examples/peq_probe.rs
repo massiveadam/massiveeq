@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The Android engine crossfades from bypass on load. Let that finish before
     // starting the impulse response, with both filter states still at zero.
     for _ in 0..(rate as usize / 20).div_ceil(block) {
-        assert_eq!(unsafe { android.process(&pcm, &mut float) }, block * 2);
+        assert_eq!(android.process(&pcm, &mut float)?, block * 2);
     }
 
     let mut shared_file = BufWriter::new(fs::File::create(output.join("shared.f32"))?);
@@ -52,10 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for start in (0..frames).step_by(block) {
         let count = block.min(frames - start);
         shared.process(&[&left, &right], &mut shared_output, count)?;
-        assert_eq!(
-            unsafe { android.process(&pcm[..count * 2], &mut float) },
-            count * 2
-        );
+        assert_eq!(android.process(&pcm[..count * 2], &mut float)?, count * 2);
         for i in 0..count {
             for (channel, plane) in shared_output.iter().enumerate() {
                 shared_file.write_all(&plane[i].to_le_bytes())?;

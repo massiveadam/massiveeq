@@ -1,4 +1,5 @@
 mod playback;
+mod sync;
 
 use massiveeq_dsp::{
     AudioEngine, LatestProcessor, ProfileProcessor,
@@ -53,16 +54,48 @@ pub unsafe extern "C" fn meq_library(path: *const c_char, request: *const c_char
 }
 
 /// # Safety
-/// All arguments must point to live, NUL-terminated strings. Call off the
-/// main thread and serialize with other sync requests and library writes.
+/// Strings must remain live for this call; token may be null. The callback and
+/// its context must remain live and must not unwind. Call off the main thread
+/// and serialize with other sync requests and library writes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn meq_sync(path: *const c_char, request: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn meq_sync(
+    path: *const c_char,
+    request: *const c_char,
+    token: *const c_char,
+    context: *mut std::ffi::c_void,
+    store_token: unsafe extern "C" fn(*mut std::ffi::c_void, *const c_char) -> bool,
+) -> *mut c_char {
     let response = catch_unwind(|| {
-        // SAFETY: The caller supplies C strings for this call.
-        match unsafe { (string(path), string(request)) } {
-            (Ok(path), Ok(request)) => {
-                massiveeq_sync::client_api::handle(path, path, "Mac", request)
-            }
+        // SAFETY: The caller supplies live C strings for this call.
+        let parsed = unsafe {
+            (
+                string(path),
+                string(request),
+                if token.is_null() {
+                    Ok(None)
+                } else {
+                    string(token).map(Some)
+                },
+            )
+        };
+        match parsed {
+            (Ok(path), Ok(request), Ok(token)) => sync::handle(path, request, token, |token| {
+                let token = token
+                    .map(CString::new)
+                    .transpose()
+                    .map_err(|_| "invalid sync credential".to_owned())?;
+                // SAFETY: The caller's callback and context remain live for this call.
+                if unsafe {
+                    store_token(
+                        context,
+                        token.as_ref().map_or(ptr::null(), |value| value.as_ptr()),
+                    )
+                } {
+                    Ok(())
+                } else {
+                    Err("could not store the sync credential in Keychain".into())
+                }
+            }),
             _ => r#"{"error":"invalid sync request"}"#.into(),
         }
     })
@@ -198,6 +231,9 @@ pub unsafe extern "C" fn meq_engine_update(
     control: *mut Control,
     request: *const c_char,
 ) -> *mut c_char {
+    if control.is_null() {
+        return owned_string("missing audio control handle".into());
+    }
     // SAFETY: The caller exclusively owns this control handle.
     let control = unsafe { &mut *control };
     let sample_rate = control.sample_rate;
@@ -227,6 +263,9 @@ pub unsafe extern "C" fn meq_engine_tone(
     settings: *const c_char,
     playback: *const c_char,
 ) -> *mut c_char {
+    if control.is_null() {
+        return owned_string("missing audio control handle".into());
+    }
     // SAFETY: The caller exclusively owns this control handle.
     let control = unsafe { &mut *control };
     let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -273,32 +312,50 @@ pub unsafe extern "C" fn meq_engine_process(
     frames: u32,
 ) -> bool {
     let count = frames as usize * 2;
-    // SAFETY: The caller owns this handle and supplies disjoint stereo buffers.
-    let input = unsafe { std::slice::from_raw_parts(input, count) };
-    // SAFETY: The render callback exclusively owns the audio state.
-    let audio = unsafe { &mut *audio };
-    let muted = audio.tone.muted.load(Ordering::Acquire);
-    let input = if !muted || audio.generator.audible() {
-        let Some(mixed) = audio.mixed.get_mut(..count) else {
-            return false;
-        };
-        audio
-            .generator
-            .fill(audio.tone.load(), audio.tone.sweep(), muted, mixed);
-        for (sample, music) in mixed.iter_mut().zip(input) {
-            *sample += music;
-        }
-        mixed
-    } else {
-        input
-    };
-    let samples = audio.engine.process(input);
-    if samples.len() != count {
+    if output.is_null() || count == 0 {
         return false;
     }
-    // SAFETY: The output buffer has space for count floats and does not alias.
-    unsafe { ptr::copy_nonoverlapping(samples.as_ptr(), output, count) };
-    true
+    // SAFETY: The caller supplies a writable stereo output buffer.
+    let output = unsafe { std::slice::from_raw_parts_mut(output, count) };
+    process_or_silence(output, |output| {
+        if audio.is_null() || input.is_null() {
+            return false;
+        }
+        // SAFETY: The caller owns this handle and supplies disjoint stereo buffers.
+        let input = unsafe { std::slice::from_raw_parts(input, count) };
+        // SAFETY: The render callback exclusively owns the audio state.
+        let audio = unsafe { &mut *audio };
+        let muted = audio.tone.muted.load(Ordering::Acquire);
+        let input = if !muted || audio.generator.audible() {
+            let Some(mixed) = audio.mixed.get_mut(..count) else {
+                return false;
+            };
+            audio
+                .generator
+                .fill(audio.tone.load(), audio.tone.sweep(), muted, mixed);
+            for (sample, music) in mixed.iter_mut().zip(input) {
+                *sample += music;
+            }
+            mixed
+        } else {
+            input
+        };
+        let samples = audio.engine.process(input);
+        if samples.len() != count {
+            return false;
+        }
+        // SAFETY: The output buffer has space for count floats and does not alias.
+        output.copy_from_slice(samples);
+        true
+    })
+}
+
+fn process_or_silence(output: &mut [f32], process: impl FnOnce(&mut [f32]) -> bool) -> bool {
+    let result = catch_unwind(std::panic::AssertUnwindSafe(|| process(output))).unwrap_or(false);
+    if !result {
+        output.fill(0.0);
+    }
+    result
 }
 
 /// # Safety
@@ -325,6 +382,42 @@ pub unsafe extern "C" fn meq_engine_control_free(control: *mut Control) {
 mod tests {
     use super::*;
     use std::ffi::CString;
+
+    #[test]
+    fn missing_control_returns_an_error() {
+        // SAFETY: Null handles are accepted and rejected before dereferencing.
+        unsafe {
+            let update = meq_engine_update(ptr::null_mut(), c"{}".as_ptr());
+            let tone = meq_engine_tone(ptr::null_mut(), c"null".as_ptr(), c"{}".as_ptr());
+            assert!(!update.is_null());
+            assert!(!tone.is_null());
+            meq_string_free(update);
+            meq_string_free(tone);
+        }
+    }
+
+    #[test]
+    fn failed_render_clears_partial_output() {
+        let mut output = [1.0; 8];
+        assert!(!process_or_silence(&mut output, |buffer| {
+            buffer[0] = 0.5;
+            panic!("render failed");
+        }));
+        assert_eq!(output, [0.0; 8]);
+        output.fill(1.0);
+        assert!(!process_or_silence(&mut output, |_| false));
+        assert_eq!(output, [0.0; 8]);
+    }
+
+    #[test]
+    fn missing_audio_renders_silence() {
+        let mut output = [1.0; 8];
+        // SAFETY: The output has room for four stereo frames.
+        assert!(!unsafe {
+            meq_engine_process(ptr::null_mut(), ptr::null(), output.as_mut_ptr(), 4)
+        });
+        assert_eq!(output, [0.0; 8]);
+    }
 
     #[test]
     fn matched_dry_and_bank_switches_use_the_same_level() {

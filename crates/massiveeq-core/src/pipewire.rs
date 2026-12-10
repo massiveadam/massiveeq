@@ -2,8 +2,6 @@ use crate::{
     Channel, ChannelSelection, DeviceInfo, ProfileAnalysis, ProfileDocument, tilt_filters,
 };
 use std::{f64::consts::PI, path::Path};
-#[cfg(unix)]
-use std::{ffi::CString, os::unix::ffi::OsStrExt};
 
 /// Build a standalone PipeWire client configuration containing one smart
 /// filter targeted at a physical output node. PipeWire owns the real-time
@@ -232,14 +230,16 @@ pub fn audio_file_info(path: &Path) -> Option<(i64, i32, usize)> {
     }
     #[link(name = "sndfile")]
     unsafe extern "C" {
-        fn sf_open(
-            path: *const std::ffi::c_char,
+        fn sf_open_fd(
+            fd: i32,
             mode: i32,
             info: *mut SfInfo,
+            close_desc: i32,
         ) -> *mut std::ffi::c_void;
         fn sf_close(file: *mut std::ffi::c_void) -> i32;
     }
-    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    use std::os::fd::AsRawFd;
+    let file = crate::file_io::open_regular(path, crate::file_io::MAX_IMPORT_BYTES).ok()?;
     let mut info = SfInfo {
         frames: 0,
         samplerate: 0,
@@ -248,9 +248,8 @@ pub fn audio_file_info(path: &Path) -> Option<(i64, i32, usize)> {
         sections: 0,
         seekable: 0,
     };
-    // SAFETY: libsndfile receives a NUL-terminated path and a valid, writable
-    // SF_INFO structure. The handle is closed immediately after inspection.
-    let handle = unsafe { sf_open(path.as_ptr(), 0x10, &mut info) };
+    // SAFETY: file and info remain live; libsndfile does not own the descriptor.
+    let handle = unsafe { sf_open_fd(file.as_raw_fd(), 0x10, &mut info, 0) };
     if handle.is_null() {
         return None;
     }

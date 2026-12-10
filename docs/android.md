@@ -11,6 +11,15 @@ CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
 signing keys. Updates from the signed 0.1.2 release install in place.
 
+Release APKs are signed with one key. Its certificate SHA-256 is:
+
+```
+ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7
+```
+
+Check a download with `apksigner verify --print-certs MassiveEQ-*.apk`. An APK
+signed with any other key isn't from this project.
+
 ## Playback mode
 
 Select a mode in **Settings → Playback mode**, then turn EQ on. Changing
@@ -38,8 +47,10 @@ record from the microphone. If the source audio cannot be captured and
 muted, it plays unprocessed. Other session effects can prevent muting.
 An app's own volume fades and ducking may differ in the copied stream.
 
-The ADB grant lets MassiveEQ inspect Android's audio routes to identify
-the exact sessions copied to its recorder. To remove it, turn EQ off and run:
+`android.permission.DUMP` is a broad Android diagnostic permission: granting it
+allows the app to read diagnostic dumps from Android system services, not only
+audio routing. MassiveEQ only reads `media.audio_policy` to identify the exact
+sessions copied to its recorder. To remove the grant, turn EQ off and run:
 
 ```sh
 adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP

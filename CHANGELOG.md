@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Improve profile import and export validation, sync connections, and audio processing reliability.
+
+### Changed
+
+- **Android:** decode impulse response files in the app process, exclude app data from backups and device transfers, and explain the optional `DUMP` permission in Settings and the Android guide.
+
+### Fixed
+
+- Custom GTK themes draw the window buttons again; macOS-style themes left an empty gap before the logo. Reported by sedna.wav.
+
+- **macOS:** store sync sign-in credentials in Keychain and improve app update reliability.
+
 - Improve sync storage limits and session management.
 
 ## 1.1.0 — 2026-12-10

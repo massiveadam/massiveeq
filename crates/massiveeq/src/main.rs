@@ -7091,9 +7091,42 @@ fn engine_tooltip_with_latency(
     )
 }
 
+/// Whether the desktop has a custom GTK theme for libadwaita apps. Themes
+/// reach MassiveEQ only through `~/.config/gtk-4.0/gtk.css` or `GTK_THEME`.
+fn custom_gtk_theme() -> bool {
+    std::env::var_os("GTK_THEME").is_some_and(|theme| !theme.is_empty())
+        || gtk::glib::user_config_dir()
+            .join("gtk-4.0/gtk.css")
+            .is_file()
+}
+
+/// With a custom theme, leave the window buttons to it: macOS-style themes
+/// draw them as backgrounds, which the plain button style would erase.
+/// Only the rules that reach window buttons change, and they stay as low in
+/// specificity as possible so classed buttons keep their own styles.
+fn leave_window_buttons_to_theme(css: &str) -> String {
+    css.lines()
+        .filter_map(|line| {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            match line.trim() {
+                "windowcontrols button," | ".paper windowcontrols button," => None,
+                "button {" | "button:hover {" | "button:active {" => {
+                    Some(format!("{indent}:not(windowcontrols) > {}", line.trim()))
+                }
+                ".paper button," | ".paper button:hover {" => Some(format!(
+                    "{indent}.paper :not(windowcontrols) > {}",
+                    line.trim().trim_start_matches(".paper ")
+                )),
+                _ => Some(line.to_owned()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn install_css() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(
+    let css = String::from(
         r#"
         /* MassiveEQ display. Black ground, hairline rules, Inter throughout,
            four signal colours (see theme.rs) and the accent for state. */
@@ -8563,6 +8596,11 @@ fn install_css() {
         }
         "#,
     );
+    if custom_gtk_theme() {
+        provider.load_from_string(&leave_window_buttons_to_theme(&css));
+    } else {
+        provider.load_from_string(&css);
+    }
     if let Some(display) = gtk::gdk::Display::default() {
         // Above the user's ~/.config/gtk-4.0/gtk.css: GTK themes installed
         // there restyle every button, and their light text and fills wash

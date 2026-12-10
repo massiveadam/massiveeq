@@ -2,11 +2,12 @@
 set -euo pipefail
 
 app="$1"
+signing_tools="$(cd "$(dirname "$0")" && pwd)"
 identity=E9601E3CCC9CBC926F3EB643632C8071AE2ACFE4
 requirement='identifier "org.massiveeq.MassiveEQ" and certificate leaf = H"e9601e3ccc9cbc926f3eb643632c8071ae2acfe4"'
 
 if [[ -z "${MEQ_SIGNING_P12:-}" && "${MEQ_REQUIRE_RELEASE_SIGNATURE:-0}" != 1 ]]; then
-    /usr/bin/codesign --force --deep --sign - "$app"
+    /usr/bin/codesign --force --deep --options runtime --sign - "$app"
     /usr/bin/codesign --verify --deep --strict "$app"
     exit
 fi
@@ -25,9 +26,10 @@ cleanup() {
 }
 trap cleanup EXIT
 password=$(/usr/bin/openssl rand -hex 32)
-/usr/bin/security create-keychain -p "$password" "$keychain"
+export MEQ_TEMP_KEYCHAIN_PASSWORD="$password"
+python3 "$signing_tools/sign-keychain.py" create "$keychain"
 /usr/bin/security set-keychain-settings "$keychain"
-/usr/bin/security unlock-keychain -p "$password" "$keychain"
+python3 "$signing_tools/sign-keychain.py" unlock "$keychain"
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     # codesign can need the user search list even with an explicit keychain.
     prior_keychains=()
@@ -39,17 +41,17 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     search_list_changed=1
 fi
 echo "Importing the release signing identity."
-/usr/bin/security import "$MEQ_SIGNING_P12" -t cert -f pkcs12 -k "$keychain" \
-    -P "$MEQ_SIGNING_PASSWORD" -T /usr/bin/codesign
+python3 "$signing_tools/sign-keychain.py" import "$keychain"
 if ! /usr/bin/security find-identity -p codesigning "$keychain" | grep -Fq "$identity"; then
     echo "The temporary keychain does not contain the pinned signing identity." >&2
     exit 1
 fi
 echo "Authorizing codesign to use the private key."
-/usr/bin/security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+python3 "$signing_tools/sign-keychain.py" authorize "$keychain"
+unset password MEQ_TEMP_KEYCHAIN_PASSWORD MEQ_SIGNING_PASSWORD
 # The explicit keychain keeps the identity out of the login keychain.
 # The private identity has no timestamp service.
 echo "Signing MassiveEQ with the pinned identity."
-/usr/bin/codesign --force --deep --timestamp=none --keychain "$keychain" --sign "$identity" "$app"
+/usr/bin/codesign --force --deep --options runtime --timestamp=none --keychain "$keychain" --sign "$identity" "$app"
 /usr/bin/codesign --verify --deep --strict -R "=$requirement" "$app"
 [[ "$(/usr/bin/codesign -dr - "$app" 2>/dev/null)" == "designated => $requirement" ]]

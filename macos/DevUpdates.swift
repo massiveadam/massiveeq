@@ -15,6 +15,7 @@ private struct UpdateError: LocalizedError {
 private struct Installation: Codable {
     let path: String
     var fingerprint: String
+    let requirement: Data?
 }
 
 private struct Pending: Codable {
@@ -24,6 +25,7 @@ private struct Pending: Codable {
 }
 
 private struct BundleIdentity {
+    let requirement: Data
     let fingerprint: String
     let build: String
 }
@@ -50,7 +52,7 @@ private final class UpdateStore {
             let old: Installation = try read(config)
             if old.path != app.path, let pending = try readPending() { try finish(pending) }
         }
-        try write(Installation(path: app.path, fingerprint: identity.fingerprint), to: config)
+        try write(Installation(path: app.path, fingerprint: identity.fingerprint, requirement: identity.requirement), to: config)
     }
 
     func disable() throws {
@@ -74,7 +76,13 @@ private final class UpdateStore {
         let installed: Installation = try read(config)
         let app = URL(fileURLWithPath: installed.path)
         let current = try identify(app, verify: false)
-        let identity = try identify(source, verify: true)
+        guard let requirement = installed.requirement else {
+            throw UpdateError("Re-enable development updates to confirm this app's signing identity.")
+        }
+        guard current.fingerprint == installed.fingerprint else {
+            throw UpdateError("The installed copy changed. Re-enable development updates for that copy.")
+        }
+        let identity = try identify(source, verify: true, requirement: requirement)
         let earlier: Pending? = try readPending()
         if identity.fingerprint == current.fingerprint {
             print("The installed app already matches this build.")
@@ -87,7 +95,7 @@ private final class UpdateStore {
             throw UpdateError(message)
         }
         if let earlier, earlier.fingerprint == identity.fingerprint,
-           (try? identify(stagedApp(earlier), verify: true).fingerprint) == identity.fingerprint {
+           (try? identify(stagedApp(earlier), verify: true, requirement: requirement).fingerprint) == identity.fingerprint {
             print("This build is already staged.")
             return
         }
@@ -97,7 +105,7 @@ private final class UpdateStore {
         do {
             let copy = folder.appending(path: appName)
             try files.copyItem(at: source, to: copy)
-            guard try identify(copy, verify: true).fingerprint == staged.fingerprint else {
+            guard try identify(copy, verify: true, requirement: requirement).fingerprint == staged.fingerprint else {
                 throw UpdateError("The staged app signature changed while it was being copied.")
             }
             try write(staged, to: receipt)
@@ -115,7 +123,10 @@ private final class UpdateStore {
         guard files.fileExists(atPath: config.path), let pending = try readPending() else { return nil }
         var installed: Installation = try read(config)
         let app = URL(fileURLWithPath: installed.path)
-        let current = try identify(app, verify: false)
+        guard let requirement = installed.requirement else {
+            throw UpdateError("Re-enable development updates to confirm this app's signing identity.")
+        }
+        let current = try identify(app, verify: true, requirement: requirement)
         if current.fingerprint == pending.fingerprint {
             installed.fingerprint = pending.fingerprint
             try write(installed, to: config)
@@ -128,7 +139,7 @@ private final class UpdateStore {
         if running(app) { return nil }
 
         let staged = stagedApp(pending)
-        guard try identify(staged, verify: true).fingerprint == pending.fingerprint else {
+        guard try identify(staged, verify: true, requirement: requirement).fingerprint == pending.fingerprint else {
             throw UpdateError("The staged app signature does not match the update record.")
         }
 
@@ -137,10 +148,11 @@ private final class UpdateStore {
         let work = app.deletingLastPathComponent()
             .appending(path: ".massiveeq-install-\(UUID().uuidString)", directoryHint: .isDirectory)
         try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? files.removeItem(at: work) }
+        var removeWork = true
+        defer { if removeWork { try? files.removeItem(at: work) } }
         let replacement = work.appending(path: appName)
         try files.copyItem(at: staged, to: replacement)
-        guard try identify(replacement, verify: true).fingerprint == pending.fingerprint else {
+        guard try identify(replacement, verify: true, requirement: requirement).fingerprint == pending.fingerprint else {
             throw UpdateError("The replacement app signature does not match the staged copy.")
         }
         if running(app) { return nil }
@@ -152,6 +164,17 @@ private final class UpdateStore {
 
         guard renameatx_np(AT_FDCWD, app.path, AT_FDCWD, replacement.path, UInt32(RENAME_SWAP)) == 0 else {
             throw UpdateError("Could not install the update: \(String(cString: strerror(errno))).")
+        }
+        do {
+            guard try identify(app, verify: true, requirement: requirement).fingerprint == pending.fingerprint else {
+                throw UpdateError("The installed app signature changed.")
+            }
+        } catch {
+            guard renameatx_np(AT_FDCWD, app.path, AT_FDCWD, replacement.path, UInt32(RENAME_SWAP)) == 0 else {
+                removeWork = false
+                throw UpdateError("The installed update failed verification. The previous app is saved at \(replacement.path).")
+            }
+            throw error
         }
         installed.fingerprint = pending.fingerprint
         try write(installed, to: config)
@@ -201,7 +224,7 @@ private final class UpdateStore {
         return try action()
     }
 
-    private func identify(_ app: URL, verify: Bool) throws -> BundleIdentity {
+    private func identify(_ app: URL, verify: Bool, requirement expected: Data? = nil) throws -> BundleIdentity {
         let plist = app.appending(path: "Contents/Info.plist")
         guard app.pathExtension == "app",
               let data = try? Data(contentsOf: plist),
@@ -216,9 +239,22 @@ private final class UpdateStore {
         let flags = SecCSFlags(rawValue: 0)
         guard SecStaticCodeCreateWithPath(app as CFURL, flags, &staticCode) == errSecSuccess,
               let staticCode else { throw UpdateError("The app has no readable code signature.") }
-        if verify {
+        var designated: SecRequirement?
+        var requirementData: CFData?
+        guard SecCodeCopyDesignatedRequirement(staticCode, flags, &designated) == errSecSuccess,
+              let designated,
+              SecRequirementCopyData(designated, flags, &requirementData) == errSecSuccess,
+              let requirementData else { throw UpdateError("Could not read the app signing requirement.") }
+        var pinned: SecRequirement?
+        if let expected {
+            guard (requirementData as Data) == expected,
+                  SecRequirementCreateWithData(expected as CFData, flags, &pinned) == errSecSuccess else {
+                throw UpdateError("The app does not match the configured signing identity.")
+            }
+        }
+        if verify || expected != nil {
             let validation = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSCheckAllArchitectures)
-            guard SecStaticCodeCheckValidity(staticCode, validation, nil) == errSecSuccess else {
+            guard SecStaticCodeCheckValidity(staticCode, validation, pinned) == errSecSuccess else {
                 throw UpdateError("The app failed strict code signature verification.")
             }
         }
@@ -226,7 +262,7 @@ private final class UpdateStore {
         guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
               let fingerprint = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data,
               !fingerprint.isEmpty else { throw UpdateError("Could not read the app signature fingerprint.") }
-        return BundleIdentity(fingerprint: fingerprint.map { String(format: "%02x", $0) }.joined(), build: build)
+        return BundleIdentity(requirement: requirementData as Data, fingerprint: fingerprint.map { String(format: "%02x", $0) }.joined(), build: build)
     }
 
     private func running(_ app: URL) -> Bool {

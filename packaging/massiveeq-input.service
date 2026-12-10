@@ -6,6 +6,8 @@ Wants=pipewire.service wireplumber.service
 StartLimitIntervalSec=0
 
 [Service]
+NoNewPrivileges=yes
+UMask=0077
 Type=simple
 ExecStart=/usr/bin/pw-jack /usr/bin/massiveeq-input run
 Restart=on-failure

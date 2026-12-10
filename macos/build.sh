@@ -32,8 +32,10 @@ fi
 build_number="${build_number:-1}"
 export MACOSX_DEPLOYMENT_TARGET=14.2
 
-MEQ_NATIVE_CACHE="$native_cache" MEQ_NATIVE_PREFIX="$native_prefix" \
+CMAKE="$repo/macos/cmake-static.sh" MEQ_NATIVE_CACHE="$native_cache" MEQ_NATIVE_PREFIX="$native_prefix" \
   bash android/native/build-deps.sh macos-arm64
+# Remove shared outputs left by an earlier build in this build directory.
+rm -f "$native_lib"/lib{sndfile,samplerate}*.dylib
 
 cargo build --release --locked -p massiveeq-macos --target-dir "$work/rust"
 
@@ -61,7 +63,6 @@ done
 iconutil -c icns "$icon/MassiveEQ.iconset" -o "$contents/Resources/MassiveEQ.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$plist"
-cp -P "$native_lib"/lib{sndfile,samplerate}*.dylib "$frameworks/"
 cp LICENSE "$contents/Resources/licenses/MassiveEQ.txt"
 cp "$native_cache/libsndfile-1.2.2/COPYING" "$contents/Resources/licenses/libsndfile.txt"
 cp "$native_cache/libsamplerate-0.2.2/COPYING" "$contents/Resources/licenses/libsamplerate.txt"
@@ -70,9 +71,8 @@ xcrun clang -mmacosx-version-min=14.2 -O2 -std=c11 -fblocks -Wall -Wextra -Werro
   -c macos/Bridge/Render.c -o "$work/render.o"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos14.2 -O \
   -import-objc-header macos/Bridge/MassiveEQ.h \
-  -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-  -L "$native_lib" -lsndfile -lsamplerate \
-  -framework CoreAudio -framework AudioToolbox -framework Security \
+  -L "$native_lib" "$native_lib/libsndfile.a" "$native_lib/libsamplerate.a" \
+  -framework CoreAudio -framework AudioToolbox -framework Security -framework LocalAuthentication \
   macos/Sources/*.swift "$work/render.o" "$work/rust/release/libmassiveeq_macos.a" \
   -o "$contents/MacOS/MassiveEQ"
 ln -s MassiveEQ "$contents/MacOS/massiveeqctl"

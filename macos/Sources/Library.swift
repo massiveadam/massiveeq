@@ -190,7 +190,8 @@ struct ProfileLibrary {
         message["op"] = operation
         let data = try JSONSerialization.data(withJSONObject: message)
         let json = String(decoding: data, as: UTF8.self)
-        guard let result = sync ? meq_sync(directory.path, json) : meq_library(directory.path, json) else {
+        guard let result = sync ? try SyncCredentials.request(directory: directory, json: json)
+                                : meq_library(directory.path, json) else {
             throw AudioError("The profile library returned no response.")
         }
         defer { meq_string_free(result) }
