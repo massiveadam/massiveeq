@@ -1,6 +1,7 @@
 package io.github.massiveadam.massiveeq.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -49,25 +48,19 @@ fun OutputsScreen(controller: Controller, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("ALL FILTERS OFF", style = Type.title)
-                Text("Every output plays unprocessed", style = Type.label)
-            }
-            Switch(
-                checked = library.globalBypass,
-                onCheckedChange = { controller.setGlobalBypass(it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Palette.onAccent),
+        // The switch for this lives in the header; say what it means while it's off.
+        if (library.globalBypass) {
+            Text(
+                "All filters are off. Every output plays unprocessed.",
+                style = Type.note,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         Section("OUTPUTS")
         if (known.isEmpty()) {
             Text(
                 "Outputs appear here once audio plays through them.",
-                style = Type.label,
+                style = Type.note,
                 modifier = Modifier.padding(16.dp),
             )
         }
@@ -113,11 +106,11 @@ private fun OutputRow(
             .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(output.label, style = Type.value, maxLines = 1)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(output.label, style = Type.value, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (current) "PLAYING NOW" else "LAST SEEN",
-                    style = Type.label.copy(color = if (current) Palette.accentText else Palette.muted),
+                    style = Type.label.copy(color = if (current) Palette.green else Palette.muted),
                 )
             }
             if (!current) {
@@ -127,7 +120,7 @@ private fun OutputRow(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.weight(1f)) {
-                Pill("${assigned?.name ?: "Unprocessed"} ▾", active = assigned != null) { menu = true }
+                Pill(assigned?.name ?: "Unprocessed", active = assigned != null, trailing = "▾") { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Unprocessed") }, onClick = { menu = false; onAssign(null) })
                     library.profiles.filter { it.activatable }.forEach { profile ->
@@ -136,7 +129,13 @@ private fun OutputRow(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            Pill(if (bypassed) "FILTERS OFF" else "FILTERS ON", active = !bypassed, enabled = assigned != null) {
+            Pill(
+                if (bypassed) "FILTERS OFF" else "FILTERS ON",
+                active = !bypassed && assigned != null,
+                enabled = assigned != null,
+                dim = bypassed,
+                activeColor = Palette.green,
+            ) {
                 onToggleBypass()
             }
         }

@@ -20,7 +20,7 @@ object Outputs {
             AudioDeviceInfo.TYPE_USB_DEVICE,
             AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_USB_ACCESSORY,
-            -> Output("android:usb:$name", name, type)
+            -> Output("android:usb:$name", usbLabel(name), type)
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             AudioDeviceInfo.TYPE_BLE_HEADSET,
             AudioDeviceInfo.TYPE_BLE_SPEAKER,
@@ -34,6 +34,15 @@ object Outputs {
             else -> Output("android:type$type:$name", name, type)
         }
     }
+
+    /**
+     * Android names USB sound cards after their ALSA card, so a dongle reads
+     * "USB-Audio - USB-C to 3.5mm Headphone Jack A". Drop the generic prefix
+     * for display; the assignment key keeps the full name so saved
+     * assignments still match.
+     */
+    internal fun usbLabel(name: String): String =
+        name.replaceFirst(Regex("^USB-Audio\\s*-\\s*", RegexOption.IGNORE_CASE), "").ifBlank { name }
 
     private const val PREFS = "outputs"
     private const val KNOWN = "known"

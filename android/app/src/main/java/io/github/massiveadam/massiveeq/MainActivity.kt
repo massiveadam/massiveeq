@@ -56,6 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +123,7 @@ private fun Main(controller: Controller) {
     val editor: EditorModel = viewModel { EditorModel(controller) }
     val library by controller.libraryState.collectAsState()
     val engine by controller.state.collectAsState()
+    val settings by controller.settings.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Sections visited, so system back retraces them before leaving the app.
     var history by rememberSaveable { mutableStateOf(listOf<Int>()) }
@@ -188,10 +192,23 @@ private fun Main(controller: Controller) {
                         playingHere = output == null || library.assignments[output.key] == editing.profileId,
                         onUseHere = { output?.let { o -> editing.profileId?.let { controller.assign(o.key, it) } } },
                         onMenu = openMenu,
+                        textEditing = settings.textEditor,
                     )
                 }
                 else -> Column(modifier) {
-                    SectionHeader(Tab.entries[tab].title, openMenu)
+                    SectionHeader(Tab.entries[tab].title, openMenu) {
+                        if (Tab.entries[tab] == Tab.Outputs) {
+                            // One switch for every output; on means filters play.
+                            Text("ALL FILTERS", style = Type.label, maxLines = 1)
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = !library.globalBypass,
+                                onCheckedChange = { on -> controller.setGlobalBypass(!on) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Palette.onAccent),
+                                modifier = Modifier.semantics { contentDescription = "All filters" },
+                            )
+                        }
+                    }
                     val rest = Modifier.weight(1f).fillMaxWidth()
                     when (Tab.entries[tab]) {
                         Tab.Library -> LibraryScreen(controller, onOpen = { editor.open(it); navigate(0) }, modifier = rest)
@@ -205,14 +222,15 @@ private fun Main(controller: Controller) {
 }
 
 @Composable
-private fun SectionHeader(title: String, onMenu: () -> Unit) {
+private fun SectionHeader(title: String, onMenu: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MenuButton(onClick = onMenu)
         Spacer(Modifier.width(10.dp))
-        Text(title, style = Type.interfaceTitle.copy(fontSize = 16.sp))
+        Text(title, style = Type.interfaceTitle.copy(fontSize = 16.sp), maxLines = 1, modifier = Modifier.weight(1f))
+        actions()
     }
 }
 
@@ -242,8 +260,9 @@ private fun Drawer(selected: Int, engine: EngineState, setupProblems: Int, onSel
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
                                 .background(if (active) Palette.raised else Color.Transparent)
-                                .border(1.dp, if (active) Palette.border else Color.Transparent)
+                                .border(1.dp, if (active) Palette.border else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(50))
                                 .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -282,20 +301,25 @@ private fun StatusBar(controller: Controller, engine: EngineState, setup: List<S
     Column(Modifier.fillMaxWidth().background(Palette.surface).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.grid))
         Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // With large system fonts the pill and switch leave the names no
+            // room, so they move to a line of their own.
+            val status: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                 Box(
                     Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(if (processing(engine)) Palette.green else Palette.faint),
                 )
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text((engine.output?.label ?: "No output").uppercase(), style = Type.label, maxLines = 1)
+                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                    Text((engine.output?.label ?: "No output").uppercase(), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         playingLine(engine),
                         style = Type.value.copy(color = if (processing(engine)) Palette.text else Palette.muted),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            val controls: @Composable () -> Unit = {
                 if (engine.enabled && engine.running && engine.profileName != null) {
                     Pill(
                         if (engine.filtersOff) "FILTERS OFF" else "FILTERS ON",
@@ -321,12 +345,25 @@ private fun StatusBar(controller: Controller, engine: EngineState, setup: List<S
                     colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Palette.onAccent),
                 )
             }
+            if (io.github.massiveadam.massiveeq.ui.crowded()) {
+                Row(verticalAlignment = Alignment.CenterVertically) { status() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { controls() }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    status()
+                    controls()
+                }
+            }
             // The first thing the EQ needs but doesn't have, with its fix; the
             // rest wait in Settings, which the count opens.
             val problems = setup.filter { !it.ok }
             problems.firstOrNull()?.let { item ->
                 Warning(item, more = problems.size - 1, onMore = onOpenSettings)
-            } ?: engine.error?.let { Text(it, style = Type.label.copy(color = Palette.error), maxLines = 3) }
+            } ?: engine.error?.let { Text(it, style = Type.note.copy(color = Palette.error), maxLines = 3) }
         }
     }
 }
@@ -340,7 +377,7 @@ private fun playingLine(engine: EngineState): String = when {
     engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
     !engine.running -> "Starting…"
     engine.globalBypass -> "All filters off"
-    engine.profileName == null -> "No profile: playing unprocessed"
+    engine.profileName == null -> "On · no profile for this output"
     engine.filtersOff -> "${engine.profileName} (filters off)"
     else -> engine.profileName
 }
@@ -351,14 +388,14 @@ private fun Warning(item: SetupItem, more: Int, onMore: () -> Unit) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.red))
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
             Text(item.title.uppercase(), style = Type.label.copy(color = Palette.red))
-            Text(item.detail, style = Type.label.copy(color = Palette.text), maxLines = 3)
+            Text(item.detail, style = Type.note.copy(color = Palette.text), maxLines = 3)
             if (more > 0) {
                 Text(
                     "+$more MORE IN SETTINGS",
                     style = Type.label.copy(color = Palette.accentText),
-                    modifier = Modifier.padding(top = 2.dp).clickable(onClick = onMore),
+                    modifier = Modifier.clickable(onClick = onMore),
                 )
             }
         }

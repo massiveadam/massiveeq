@@ -26,7 +26,12 @@ import java.util.concurrent.Executors
 enum class ShizukuState { NotRunning, NeedsPermission, Ready }
 
 /** Processing choices kept across restarts. */
-data class Settings(val games: Boolean = true, val unlabeled: Boolean = true)
+data class Settings(
+    val games: Boolean = true,
+    val unlabeled: Boolean = true,
+    /** Show the Equalizer APO text editor's button in the editor. */
+    val textEditor: Boolean = false,
+)
 
 /** One playing stream, as the engine sees it. */
 data class Player(val label: String, val packageName: String, val usage: String, val reason: String) {
@@ -71,7 +76,11 @@ class Controller(private val context: Context) {
     private val _state = MutableStateFlow(EngineState(enabled = prefs.getBoolean(ENABLED, false)))
     val state: StateFlow<EngineState> = _state.asStateFlow()
     private val _settings = MutableStateFlow(
-        Settings(games = prefs.getBoolean(GAMES, true), unlabeled = prefs.getBoolean(UNLABELED, true)),
+        Settings(
+            games = prefs.getBoolean(GAMES, true),
+            unlabeled = prefs.getBoolean(UNLABELED, true),
+            textEditor = prefs.getBoolean(TEXT_EDITOR, false),
+        ),
     )
     val settings: StateFlow<Settings> = _settings.asStateFlow()
     private val _sync = MutableStateFlow(SyncStatus())
@@ -323,7 +332,8 @@ class Controller(private val context: Context) {
 
     fun updateSettings(transform: (Settings) -> Settings) = scope.launch {
         val next = transform(_settings.value)
-        prefs.edit().putBoolean(GAMES, next.games).putBoolean(UNLABELED, next.unlabeled).apply()
+        prefs.edit().putBoolean(GAMES, next.games).putBoolean(UNLABELED, next.unlabeled)
+            .putBoolean(TEXT_EDITOR, next.textEditor).apply()
         _settings.value = next
         pushSettings()
     }
@@ -442,6 +452,7 @@ class Controller(private val context: Context) {
         private const val SYNC_ON_OPEN_AFTER_MS = 5 * 60_000L
         private const val GAMES = "capture_games"
         private const val UNLABELED = "capture_unlabeled"
+        private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
         private const val ENGINE_VERSION = 5

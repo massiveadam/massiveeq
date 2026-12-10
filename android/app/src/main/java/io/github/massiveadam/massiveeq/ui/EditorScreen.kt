@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,21 +71,21 @@ fun EditorScreen(
     playingHere: Boolean = true,
     onUseHere: () -> Unit = {},
     onMenu: (() -> Unit)? = null,
+    /** Whether the TEXT button shows; text editing is opt-in from Settings. */
+    textEditing: Boolean = false,
 ) {
     val state by model.state.collectAsState()
     var textMode by remember { mutableStateOf(false) }
+    if (!textEditing && textMode) textMode = false
     // Back leaves the text editor for the graph before it leaves the section.
     androidx.activity.compose.BackHandler(enabled = textMode) { textMode = false }
     var renaming by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            onMenu?.let { MenuButton(onClick = it) }
-            Column(Modifier.weight(1f).clickable { renaming = true }) {
+        // The name sits beside the knobs; with large system fonts there is no
+        // room for it there, so the knobs move to a line of their own.
+        val nameBlock: @Composable (Modifier) -> Unit = { nameModifier ->
+            Column(nameModifier.clickable { renaming = true }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     state.name.ifEmpty { "—" },
                     style = Type.interfaceTitle.copy(fontSize = 16.sp),
@@ -105,6 +106,8 @@ fun EditorScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        val knobRow: @Composable () -> Unit = {
             Knob(
                 value = state.tone.tiltDbPerOctave,
                 label = "TILT",
@@ -135,6 +138,32 @@ fun EditorScreen(
                 compact = true,
             )
         }
+        if (crowded()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    onMenu?.let { MenuButton(onClick = it) }
+                    nameBlock(Modifier.weight(1f))
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { knobRow() }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                onMenu?.let { MenuButton(onClick = it) }
+                nameBlock(Modifier.weight(1f))
+                knobRow()
+            }
+        }
 
         if (!playingHere && outputLabel != null && state.profileId != null) {
             Row(
@@ -144,16 +173,21 @@ fun EditorScreen(
                 Text(
                     "${outputLabel.uppercase()} DOESN'T PLAY THIS PROFILE",
                     style = Type.label,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Pill("USE ON ${outputLabel.uppercase()}", active = true, onClick = onUseHere)
+                Spacer(Modifier.width(12.dp))
+                // The output is already named on the left; repeating it here
+                // made the button so wide the label wrapped a word per line.
+                Pill("USE HERE", active = true, onClick = onUseHere)
             }
         }
 
         if (textMode) {
             TextEditor(model, Modifier.weight(1f), onShowGraph = { textMode = false })
         } else {
-            GraphEditor(model, state, Modifier.weight(1f), onShowText = { textMode = true })
+            GraphEditor(model, state, Modifier.weight(1f), onShowText = if (textEditing) ({ textMode = true }) else null)
         }
     }
 
@@ -171,7 +205,7 @@ fun EditorScreen(
 }
 
 @Composable
-private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier, onShowText: () -> Unit) {
+private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier, onShowText: (() -> Unit)?) {
     val filters = state.document.filters
     val callbacks = remember(model) {
         object : GraphCallbacks {
@@ -202,20 +236,19 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
         )
         state.analysis?.let { a -> Readout(a) }
         BandDock(model, state.selected, filters)
+        // History as two small arrows, then adding a band at the far right
+        // where the thumb reaches it.
         EditorActions {
             Text(
                 "BANDS ${filters.size}",
                 style = Type.interfaceLabel.copy(color = Palette.muted),
-                modifier = Modifier.weight(1f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            if (state.selected != null) {
-                EditorAction("+ BAND") { model.addBand(1000.0, 0.0) }
-            }
-            EditorAction("UNDO", enabled = state.canUndo, onClick = model::undo)
-            EditorAction("REDO", enabled = state.canRedo, onClick = model::redo)
-            EditorAction("TEXT", onClick = onShowText)
+            onShowText?.let { Pill("TEXT", onClick = it) }
+            IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
+            IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
+            Pill("+ BAND") { model.addBand(1000.0, 0.0) }
         }
         BandList(model, filters, state.selected, Modifier.weight(1f))
     }
@@ -331,11 +364,8 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
             } else {
                 // Measure the panel so selecting a band keeps the editor in place.
                 Box(Modifier.alpha(0f).clearAndSetSemantics {}) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
-                Box(
-                    Modifier.matchParentSize().clickable(role = Role.Button) { model.addBand(1000.0, 0.0) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+ BAND", style = Type.interfaceLabel.copy(color = Palette.text))
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+                    Text("SELECT A BAND TO EDIT IT", style = Type.label)
                 }
             }
         }
@@ -376,14 +406,20 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
         model.updateBand(index, change)
         model.checkpoint()
     }
+    // Which ears sit in the band's header row, saving a row of height; with
+    // large system fonts they return to a full-width row of their own.
+    val stacked = crowded()
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Gutter),
+            Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("BAND ${index + 1}", style = Type.interfaceLabel.copy(color = Palette.muted), maxLines = 1)
             KindMenu(filter.kind, Modifier.weight(1f)) { kind -> edit { it.copy(kind = kind) } }
+            if (!stacked) {
+                BandChannels(filter.channels, compact = true) { selection -> edit { it.copy(channels = selection) } }
+            }
             Box(
                 Modifier
                     .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
@@ -406,11 +442,11 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                     .semantics { contentDescription = "Delete band ${index + 1}" },
                 contentAlignment = Alignment.Center,
             ) {
-                GlyphIcon(Glyph.Delete, Palette.muted, 17.dp)
+                GlyphIcon(Glyph.Delete, Palette.text, 14.dp)
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
-        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) {
             Knob(
                 value = filter.frequency,
                 label = "FREQ",
@@ -422,7 +458,7 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 parse = ::parseFrequency,
-                size = 60.dp,
+                size = 64.dp,
                 modifier = Modifier.weight(1f),
             )
             Knob(
@@ -437,7 +473,7 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 bipolar = true,
-                size = 60.dp,
+                size = 64.dp,
                 modifier = Modifier.weight(1f),
             )
             Knob(
@@ -452,36 +488,43 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
                 onGestureStart = model::checkpoint,
                 onGestureEnd = model::checkpoint,
                 parse = { it.trim().toDoubleOrNull()?.takeIf { v -> v in 0.1..20.0 } },
-                size = 60.dp,
+                size = 64.dp,
                 modifier = Modifier.weight(1f),
             )
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
-        BandChannels(filter.channels) { selection -> edit { it.copy(channels = selection) } }
+        if (stacked) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.rule))
+            BandChannels(filter.channels, compact = false) { selection -> edit { it.copy(channels = selection) } }
+        }
     }
 }
 
 @Composable
-private fun BandChannels(selected: ChannelSelection, onSelect: (ChannelSelection) -> Unit) {
+private fun BandChannels(selected: ChannelSelection, compact: Boolean, onSelect: (ChannelSelection) -> Unit) {
     val options = listOf(
-        ChannelSelection.Left to "LEFT",
-        ChannelSelection.All to "L + R",
-        ChannelSelection.Right to "RIGHT",
+        ChannelSelection.Left to if (compact) "L" else "LEFT",
+        ChannelSelection.All to if (compact) "L+R" else "L + R",
+        ChannelSelection.Right to if (compact) "R" else "RIGHT",
     )
-    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).selectableGroup()) {
+    val names = mapOf(ChannelSelection.Left to "Left ear", ChannelSelection.All to "Both ears", ChannelSelection.Right to "Right ear")
+    Row(
+        (if (compact) Modifier else Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp))
+            .selectableGroup(),
+    ) {
         options.forEach { (value, label) ->
             val on = value == selected
             Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
+                (if (compact) Modifier.widthIn(min = 36.dp) else Modifier.weight(1f))
+                    .heightIn(min = if (compact) 36.dp else 44.dp)
+                    .semantics { contentDescription = names.getValue(value) }
+                    .clip(RoundedCornerShape(50))
                     .background(if (on) Palette.raised else Color.Transparent)
-                    .border(1.dp, if (on) Palette.border else Color.Transparent)
+                    .border(1.dp, if (on) Palette.border else Color.Transparent, RoundedCornerShape(50))
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
-                    .padding(vertical = 6.dp),
+                    .padding(horizontal = if (compact) 8.dp else 0.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.interfaceLabel.copy(color = if (on) Palette.text else Palette.muted))
+                Text(label, style = Type.interfaceLabel.copy(color = if (on) earColor(value) else Palette.muted), maxLines = 1)
             }
         }
     }
@@ -526,7 +569,7 @@ private fun TextEditor(model: EditorModel, modifier: Modifier, onShowGraph: () -
     Column(modifier) {
         Text(
             "Equalizer APO text. Apply replaces the profile; it is checked first.",
-            style = Type.label,
+            style = Type.note,
             modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
         )
         OutlinedTextField(
@@ -540,7 +583,7 @@ private fun TextEditor(model: EditorModel, modifier: Modifier, onShowGraph: () -
         if (problem != null || warnings.isNotEmpty()) {
             Text(
                 problem ?: warnings.joinToString("\n") { "Line ${it.line}: ${it.message}" },
-                style = Type.label.copy(color = if (problem != null) Palette.error else Palette.accentText),
+                style = Type.note.copy(color = if (problem != null) Palette.error else Palette.accentText),
                 modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
                 maxLines = 6,
             )
@@ -571,6 +614,19 @@ private fun EditorActions(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
+private fun IconAction(glyph: Glyph, description: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(44.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, if (enabled) Palette.text else Palette.border, 18.dp)
+    }
+}
+
+@Composable
 private fun EditorAction(label: String, enabled: Boolean = true, primary: Boolean = false, onClick: () -> Unit) {
     val filled = primary && enabled
     val color = when {
@@ -581,10 +637,11 @@ private fun EditorAction(label: String, enabled: Boolean = true, primary: Boolea
     Box(
         Modifier
             .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(50))
             .background(if (filled) Palette.text else Color.Transparent)
-            .border(1.dp, if (enabled) Palette.border else Palette.rule)
+            .border(1.dp, if (enabled) Palette.border else Palette.rule, RoundedCornerShape(50))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -595,6 +652,16 @@ private fun EditorAction(label: String, enabled: Boolean = true, primary: Boolea
     }
 }
 
+/**
+ * True when the screen is narrow for the text size the user chose (large
+ * system fonts or display size), so rows should stack instead of squeeze.
+ */
+@Composable
+fun crowded(): Boolean {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    return configuration.screenWidthDp / configuration.fontScale < 260f
+}
+
 @Composable
 fun Pill(
     label: String,
@@ -603,6 +670,8 @@ fun Pill(
     enabled: Boolean = true,
     dim: Boolean = false,
     activeColor: Color? = null,
+    /** Shown after the label and kept when a long label is cut short, e.g. a menu's ▾. */
+    trailing: String? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
@@ -615,17 +684,19 @@ fun Pill(
         dim -> Palette.muted
         else -> Palette.text
     }
-    Text(
-        label,
-        style = Type.label.copy(color = color, fontSize = 12.sp),
-        maxLines = 1,
-        modifier = modifier
+    val style = Type.label.copy(color = color, fontSize = 12.sp)
+    Row(
+        modifier
             .clip(shape)
             .background(background)
             .border(1.dp, if (active) fill else Palette.border, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        trailing?.let { Text(" $it", style = style, maxLines = 1) }
+    }
 }
 
 @Composable
