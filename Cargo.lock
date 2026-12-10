@@ -1297,7 +1297,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "massiveeq"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-android"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "jni",
  "massiveeq-core",
@@ -1327,7 +1327,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "dirs",
  "libc",
@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-dsp"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "fft-convolver",
  "massiveeq-core",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-macos"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "massiveeq-core",
  "massiveeq-dsp",
@@ -1367,7 +1367,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-sync"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "massiveeq-core",
  "rustls",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeq-tray"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "ksni",
@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeqctl"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "massiveeqd"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "bytemuck",
