@@ -45,6 +45,8 @@ jobs:
           python3 scripts/distro-compat.py render _site
           # Version the stylesheet and scripts so a deploy replaces cached copies.
           sed -i -E "s/(href|src)=\"(style\.css|[a-z]+\.js)\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" _site/*.html
+          # Screenshots and the hero video too, so a retake shows up right away.
+          sed -i -E "s/(src|poster)=\"((shots\/)?[a-z0-9-]+\.(png|mp4))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/g" _site/*.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
