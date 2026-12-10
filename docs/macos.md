@@ -78,6 +78,12 @@ library. It also passes a sample buffer through the Core Audio callback and
 checks the processed output. It bundles the audio libraries, so the app can run without Homebrew.
 Pull request builds produce ad hoc signed ZIPs for testing.
 
+The executable links libsndfile and libsamplerate statically and enables the
+hardened runtime. It needs no library-validation exception. Core Audio process
+taps use `NSAudioCaptureUsageDescription` and System Audio Recording permission;
+they do not require an additional entitlement. See Apple's
+[Core Audio tap guide](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps).
+
 Choose a profile in the header and click **Apply**. When macOS requests System Audio
 Recording access, allow MassiveEQ. **Bypass EQ** stops the tap and returns
 playback to the system. Use **Filters** to hear the current output dry at the
@@ -145,6 +151,11 @@ pending edits to resume sync. Profiles include measurement and target
 curves and impulse-response files. Output assignments, bypass state, and A/B
 banks stay on each device.
 
+The Mac stores the sign-in token in Keychain. On first use after an update,
+it moves an existing token out of `sync.json` after Keychain accepts it.
+If Keychain is unavailable, sync reports an error and preserves the old token
+so migration can be retried. Signing out removes the Keychain credential.
+
 ## Control the app from a terminal
 
 Run the command bundled with the app while MassiveEQ is open:
@@ -200,6 +211,12 @@ updater keeps a copy called `Previous.app` in
 `MEQ_DEV_UPDATE=0 macos/build.sh` to build without staging. macOS can ask for
 System Audio Recording permission again after an ad hoc signed build changes.
 
+Development updates pin the selected app's designated signing requirement.
+Re-enable existing development update configurations once to record it.
+New builds must use the same signing identity and requirement. An ad hoc
+signature pins the exact build, so use a stable certificate for automatic
+development updates across builds.
+
 ## Publish a release
 
 The macOS workflow builds, tests, and packages the app on an Apple Silicon
@@ -218,6 +235,45 @@ base64 -i "$signing_dir/MassiveEQ.p12" | tr -d '\n' |
   gh secret set MACOS_SIGNING_P12 --repo massiveadam/massiveeq
 gh secret set MACOS_SIGNING_PASSWORD --repo massiveadam/massiveeq < "$signing_dir/p12-password"
 ```
+
+### Maintain the signing identity
+
+The release identity is a self-signed, 3072-bit RSA certificate named
+`MassiveEQ Self-Signed`, issued December 9, 2026 at 19:46:29 UTC. It expires
+**December 4, 2046 at 19:46:29 UTC**. These dates were checked against the
+public certificate embedded in the `macos-v1.0.5` release. The repository
+does not contain its original certificate-generation command or private key.
+The `.p12` is imported into a temporary keychain by `macos/sign.sh`.
+Passwords reach `security` through stdin rather than process arguments.
+
+Both `macos/sign.sh` and `MacUpdateSignature` in `macos/Sources/Updates.swift`
+pin the certificate's SHA-1 fingerprint and bundle identifier. Release signing
+uses `--timestamp=none`. The updater validates code against that requirement
+without `kSecCSConsiderExpiration` or a Developer ID trust requirement.
+Apple documents that ordinary signatures can remain valid after certificate
+expiry in [macOS Code Signing In Depth](https://developer.apple.com/library/archive/technotes/tn2206/).
+Expiry alone therefore does not invalidate this updater's certificate pin.
+Verify that behavior on supported macOS versions before the expiry date;
+future signing or OS policy may require renewal. A renewed certificate has a
+different fingerprint even if it uses the same private key, and existing apps
+reject it until their updater explicitly supports that identity.
+
+Rotate the identity with an overlap release:
+
+1. Generate a replacement code-signing identity offline and record its public
+   fingerprints and validity dates. Keep private material out of the repository.
+2. While the old identity is available, publish a bridge release signed with it.
+   Its updater must accept both exact certificate requirements and the new
+   designated requirement. Update the current equality check as part of that
+   change, then test upgrading from the previous release to the bridge.
+3. After users can install the bridge, switch release signing and CI secrets to
+   the new identity. Test bridge-to-new updates, post-install verification and
+   rollback, Keychain access, and System Audio Recording permission.
+4. Remove the old pin in a later release. Users who missed the bridge need a
+   manual installation and may need to approve permissions or sign in again.
+
+If the old identity is unavailable before the bridge ships, distribute a manual
+replacement and explain the required permission and sign-in steps.
 
 After publishing the ZIP, the workflow updates the
 [Homebrew cask](https://github.com/massiveadam/homebrew-massiveeq/blob/main/Casks/massiveeq.rb)
