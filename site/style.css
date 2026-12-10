@@ -351,3 +351,5 @@ footer a:hover { color: var(--ink); }
   .footer-mark { margin-top: 1.5rem; }
   .prose th, .prose td { padding-right: 0.4rem; }
 }
+
+.fingerprint { overflow-wrap: anywhere; }

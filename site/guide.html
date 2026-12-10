@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Setup and listening guide · MassiveEQ</title>
   <meta name="description" content="Install MassiveEQ on Arch Linux or Android and set up your first equalizer profile.">
   <meta name="theme-color" content="#000000">
@@ -81,6 +82,7 @@ cargo test --workspace --release --locked</code></pre>
       <li>Start Shizuku, open MassiveEQ, and grant access when prompted.</li>
       <li>Allow notifications to see the EQ status and toggle filters from the notification.</li>
     </ol>
+    <p>Release APKs are signed with one key. Its certificate SHA-256 is <code class="fingerprint">ad4ae21e6446260ccce114026fa40458a79a97ba96d535d468a251f3d0f814e7</code>. Obtainium and <code>apksigner verify --print-certs</code> show it.</p>
     <p><a href="https://github.com/massiveadam/massiveeq/blob/main/docs/android.md">Android reference and source builds</a></p>
 
     <h2 id="listening">Tune your headphones on Linux</h2>
