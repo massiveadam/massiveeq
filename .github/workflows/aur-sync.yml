@@ -46,7 +46,7 @@ jobs:
             printf 'ref=%s\n' "${{ github.sha }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.source.outputs.ref }}
           # pkgver() counts commits and reads tags; a shallow clone would

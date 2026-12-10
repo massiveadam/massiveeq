@@ -35,14 +35,14 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The version comes from git describe.
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Build OBS sources
         run: scripts/obs-source.sh obs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obs-sources
           path: obs/
@@ -64,8 +64,8 @@ jobs:
           - { id: debian-13, name: Debian 13, image: 'debian:trixie', kind: deb, cloudsmith: debian/trixie }
           - { id: ubuntu-26.04, name: Ubuntu 26.04, image: 'ubuntu:26.04', kind: deb, cloudsmith: ubuntu/resolute }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: obs-sources
           path: obs
@@ -77,7 +77,7 @@ jobs:
             "${{ matrix.image }}" bash /test.sh "${{ matrix.kind }}"
       - name: Record the Cloudsmith target
         run: echo "${{ matrix.kind }} ${{ matrix.cloudsmith }}" | sudo tee obs/dist/TARGET
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.id }}
           path: obs/dist/
@@ -100,7 +100,7 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: steps.creds.outputs.ready == 'true'
         with:
           pattern: package-*
@@ -135,9 +135,9 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.creds.outputs.ready == 'true'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: steps.creds.outputs.ready == 'true'
         with:
           name: obs-sources

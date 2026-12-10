@@ -27,7 +27,7 @@ jobs:
           rustup default stable
           rustup component add rustfmt clippy
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The AUR sync refuses to publish when these drift, so catch it before merge.
       - name: Check AUR .SRCINFO matches PKGBUILD
@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       # Fails on known vulnerabilities in Cargo.lock. "Unmaintained" notices

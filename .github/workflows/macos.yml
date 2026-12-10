@@ -27,7 +27,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install build tools
@@ -79,7 +79,7 @@ jobs:
           libs="$PWD/macos/.build/native/prefix/macos-arm64/lib"
           export RUSTFLAGS="-L native=$libs -C link-arg=-Wl,-rpath,$libs"
           cargo test --locked -p massiveeq-core -p massiveeq-dsp -p massiveeq-macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MassiveEQ-macOS
           path: ${{ steps.package.outputs.archive }}
@@ -94,10 +94,10 @@ jobs:
     concurrency:
       group: macos-release-${{ github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: MassiveEQ-macOS
       - name: Attach the Mac ZIP to the release
