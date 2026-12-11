@@ -44,6 +44,8 @@
 - **Android:** profiles that need more than two input channels, such as 7.1
   HeSuVi impulse responses, now show an error instead of appearing to load while
   the previous profile keeps playing.
+- **Android:** only the impulse responses a profile uses are sent to the engine,
+  so leftover files in its folder no longer stop it from loading.
 - **Android:** playback-capture mode also pauses about 10 seconds after nothing
   is playing and resumes when an app starts, so the phone can sleep. When it
   resumes, about a second of unprocessed audio plays before the EQ takes over.
