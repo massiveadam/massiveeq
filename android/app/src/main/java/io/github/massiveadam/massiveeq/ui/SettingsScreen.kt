@@ -2,6 +2,7 @@ package io.github.massiveadam.massiveeq.ui
 
 import java.util.Locale
 import android.annotation.SuppressLint
+import android.widget.Toast
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,9 +19,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,8 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.massiveadam.massiveeq.AndroidRelease
+import io.github.massiveadam.massiveeq.ApkUpdates
+import io.github.massiveadam.massiveeq.BuildConfig
 import io.github.massiveadam.massiveeq.Controller
 import io.github.massiveadam.massiveeq.Player
 import io.github.massiveadam.massiveeq.PlaybackMode
@@ -41,7 +48,7 @@ import io.github.massiveadam.massiveeq.ProjectionEngine
 import kotlinx.coroutines.delay
 
 @Composable
-fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
+internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val engine by controller.state.collectAsState()
     val settings by controller.settings.collectAsState()
@@ -143,6 +150,31 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
                 "UNDERRUNS" to "${info.underruns}",
             ),
         )
+        SettingsSection("UPDATES")
+        Note("Installed version ${BuildConfig.VERSION_NAME}")
+        if (updates.canCheck) {
+            Toggle("Check automatically", "Check GitHub for a new APK when MassiveEQ opens.", updates.automatic) {
+                updates.setAutomaticChecks(it)
+            }
+            val checking = updates.status == ApkUpdates.Status.Checking
+            Pill(
+                if (checking) "Checking…" else "Check now",
+                enabled = !checking,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                onClick = updates::checkNow,
+            )
+            if (updates.status == ApkUpdates.Status.Failed) {
+                Note("Couldn't check GitHub. Try again later.")
+            }
+            val release = updates.available
+            if (release != null) {
+                Link("Get update $release", release.pageUrl, Modifier.padding(horizontal = 16.dp))
+            } else if (updates.status == ApkUpdates.Status.Finished) {
+                Note("You're up to date.")
+            }
+        } else if (!BuildConfig.DEBUG) {
+            Note("Updates come from the app or store that installed MassiveEQ.")
+        }
         SettingsSection("ABOUT")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
@@ -157,6 +189,28 @@ fun SettingsScreen(controller: Controller, modifier: Modifier = Modifier) {
         }
         BottomSafeSpace()
     }
+}
+
+@Composable
+internal fun ApkUpdatePrompt(release: AndroidRelease, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("MassiveEQ $release is available", style = Type.title) },
+        text = { Text("Open the release on GitHub, download the signed APK and open it to install the update. Your profiles and settings are kept.") },
+        confirmButton = {
+            TextButton(onClick = {
+                try {
+                    uriHandler.openUri(release.pageUrl)
+                    onDismiss()
+                } catch (_: IllegalArgumentException) {
+                    Toast.makeText(context, "Couldn't open the GitHub release.", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Open release") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+    )
 }
 
 @Composable
