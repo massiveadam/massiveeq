@@ -123,6 +123,7 @@ object Links {
     const val WEBSITE = "https://massiveeq.org"
     const val PRIVACY = "https://massiveeq.org/privacy"
     const val SOURCE = "https://github.com/massiveadam/massiveeq"
+    const val LICENSES = "https://github.com/massiveadam/massiveeq/tree/main/android/app/src/main/assets/licenses"
 }
 
 /** A small accent-coloured link that opens in the browser. */

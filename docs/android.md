@@ -136,3 +136,12 @@ Run `./gradlew assembleRelease` to build an unsigned release APK. Sign it
 with `apksigner` using the MassiveEQ release key, and verify the resulting
 APK with `apksigner verify`. The Android release tags use `android-v` so they
 remain distinct from the desktop release tags.
+
+## Third-party libraries
+
+The APK statically links [libsndfile](https://github.com/libsndfile/libsndfile)
+1.2.2 (LGPL-2.1-or-later) and [libsamplerate](https://github.com/libsndfile/libsamplerate)
+0.2.2 (BSD-2-Clause), built from source by `android/native/build-deps.sh`.
+Their licence texts ship in the app under
+[`assets/licenses`](../android/app/src/main/assets/licenses). To use a modified
+libsndfile, change the source that script builds and rebuild the APK.
