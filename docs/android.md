@@ -3,7 +3,7 @@
 MassiveEQ for Android is available as a preview build for Android 13 and later.
 It provides playback EQ. The microphone EQ and voice controls are on Linux.
 
-Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.9).
+Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.10).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
 the notification. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
