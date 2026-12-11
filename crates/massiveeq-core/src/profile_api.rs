@@ -127,6 +127,10 @@ pub enum Request {
         /// width for the frequency.
         #[serde(default)]
         q: Option<f64>,
+        /// Highest boost a press may reach, from 0 to 12 dB; defaults to
+        /// `tone_fix::BOOST_CAP_DB`.
+        #[serde(default)]
+        boost_cap_db: Option<f64>,
     },
     /// Frequency response and gain staging for the graph.
     Analyze {
@@ -299,10 +303,12 @@ fn run(
             octave,
             delta_db,
             q,
+            boost_cap_db,
         } => {
             if !(20.0..=20_000.0).contains(frequency)
                 || ![-3.0, -1.0, 1.0, 3.0].contains(delta_db)
                 || q.is_some_and(|q| !(0.1..=30.0).contains(&q))
+                || boost_cap_db.is_some_and(|cap| !(0.0..=12.0).contains(&cap))
             {
                 return Err("Invalid tone correction.".into());
             }
@@ -315,12 +321,13 @@ fn run(
             } else {
                 tone_fix::octaves_for_q(tone_fix::q_at(*frequency))
             };
-            let outcome = tone_fix::apply(
+            let outcome = tone_fix::apply_with_cap(
                 &mut edited,
                 *frequency,
                 width,
                 *channels,
                 *delta_db,
+                boost_cap_db.unwrap_or(tone_fix::BOOST_CAP_DB),
                 |current| {
                     [crate::Channel::Left, crate::Channel::Right]
                         .into_iter()
@@ -813,6 +820,32 @@ mod tests {
         assert_eq!(adjusted["ok"]["index"], 0);
         assert_eq!(adjusted["ok"]["document"]["filters"][0]["gain_db"], -5.0);
         assert!(correct(&document, 2_000.0, Some(0.0))["error"].is_string());
+    }
+
+    #[test]
+    fn a_tone_correction_can_allow_a_higher_boost() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut document = call(&dir, json!({"op": "parse", "name": "", "text": ""}))["ok"].clone();
+        let mut boost = |document: &Value, cap: Option<f64>| {
+            call(
+                &dir,
+                json!({"op": "tone_correction", "document": document, "frequency": 4_000.0,
+                       "channels": "All", "octave": false, "delta_db": 3.0, "boost_cap_db": cap}),
+            )["ok"]
+                .clone()
+        };
+        for _ in 0..3 {
+            document = boost(&document, Some(10.0))["document"].clone();
+        }
+        let fourth = boost(&document, Some(10.0));
+        assert_eq!(fourth["capped"], true);
+        assert_eq!(fourth["document"]["filters"][0]["gain_db"], 10.0);
+        // Without the option, the desktop's +3 dB still applies.
+        let fresh = call(&dir, json!({"op": "parse", "name": "", "text": ""}))["ok"].clone();
+        let once = boost(&fresh, None);
+        let held = boost(&once["document"], None);
+        assert_eq!(held["capped"], true);
+        assert!(held["document"].is_null());
     }
 
     fn has_null(value: &Value) -> bool {

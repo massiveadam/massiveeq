@@ -238,34 +238,47 @@ private fun GraphEditor(
     // Graph, then the selected band's controls in a fixed place, then the band
     // list filling the rest: nothing here scrolls but the list.
     Column(modifier) {
-        ResponseGraph(
-            filters = filters,
-            analysis = state.analysis,
-            selected = state.selected,
-            callbacks = callbacks,
-            overlay = state.overlay?.takeIf { state.curves.any },
-            marker = if (toneOpen) tone.frequency to tone.playing else null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .padding(horizontal = Gutter)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Palette.background),
-        )
+        // Curves and the tone are about what you hear against a target, so
+        // they float on the graph; the sound sources stay in the action row.
+        Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = Gutter)) {
+            ResponseGraph(
+                filters = filters,
+                analysis = state.analysis,
+                selected = state.selected,
+                callbacks = callbacks,
+                overlay = state.overlay?.takeIf { state.curves.any },
+                marker = if (toneOpen) tone.frequency to tone.playing else null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.background),
+            )
+            // Right of the dB labels, where the graph is rarely used.
+            Row(
+                Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Pill("CURVES", active = state.curves.any) { curvesOpen = true }
+                Pill("TONE", active = toneOpen) { toneOpen = !toneOpen }
+            }
+        }
         if (state.curves.any) CurveLegend(state.curves)
         state.analysis?.let { a -> Readout(a) }
         if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
         EditorActions {
-            // The band list numbers the bands; the row needs the room for its pills.
-            Spacer(Modifier.weight(1f))
-            Pill("TONE", active = toneOpen) { toneOpen = !toneOpen }
-            Pill("IR", active = impulse != null) { impulseOpen = true }
-            Pill("CURVES", active = state.curves.any) { curvesOpen = true }
+            Text(
+                "BANDS ${filters.size}",
+                style = Type.interfaceLabel.copy(color = Palette.muted),
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             onShowText?.let { Pill("TEXT", onClick = it) }
             IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
+            // A sound source of its own, so it reads apart from the bands.
+            Pill("IR", active = impulse != null, outline = Palette.accent) { impulseOpen = true }
             Pill("+ BAND") { model.addBand(1000.0, 0.0) }
         }
         if (toneOpen) {
@@ -732,6 +745,8 @@ fun Pill(
     activeColor: Color? = null,
     /** Shown after the label and kept when a long label is cut short, e.g. a menu's ▾. */
     trailing: String? = null,
+    /** Border and label colour while inactive, to set a pill apart. */
+    outline: Color? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
@@ -742,6 +757,7 @@ fun Pill(
         active && activeColor != null -> Palette.background
         active -> Palette.onAccent
         dim -> Palette.muted
+        outline != null -> outline
         else -> Palette.text
     }
     val style = Type.label.copy(color = color, fontSize = 12.sp)
@@ -749,7 +765,7 @@ fun Pill(
         modifier
             .clip(shape)
             .background(background)
-            .border(1.dp, if (active) fill else Palette.border, shape)
+            .border(1.dp, if (active) fill else outline ?: Palette.border, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -58,8 +58,8 @@ private const val MAX_LEVEL_DB = -12.0
 private const val SWEEP_SECONDS = 30.0
 /** The engine stops a tone not renewed within five seconds; renew well inside that. */
 private const val RENEW_MILLIS = 2_000L
-/** The desktop's by-ear boost limit (editing::tone_fix::BOOST_CAP_DB). */
-private const val BOOST_CAP_DB = 3.0
+/** Boosts from the panel stop here; the desktop stops at +3 dB. */
+private const val BOOST_CAP_DB = 10.0
 
 /** Frequency at a 0–1 position on the log 20 Hz–20 kHz scale. */
 internal fun toneFrequency(position: Double): Double = 20.0 * 1000.0.pow(position.coerceIn(0.0, 1.0))
@@ -261,7 +261,7 @@ fun TonePanel(model: EditorModel, tone: ToneState, blocked: String?, modifier: M
                 ) {
                     tone.hold()
                     val at = tone.frequency
-                    val result = model.toneCorrection(at, tone.ears, delta, tone.q) ?: return@Pill
+                    val result = model.toneCorrection(at, tone.ears, delta, tone.q, BOOST_CAP_DB) ?: return@Pill
                     tone.lastBand = result.index?.let { it to at }
                     tone.cappedAt = at.takeIf { result.capped }
                 }

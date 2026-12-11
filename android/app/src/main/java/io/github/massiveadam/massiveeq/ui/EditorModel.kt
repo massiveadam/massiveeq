@@ -272,8 +272,14 @@ class EditorModel(private val controller: Controller) : ViewModel() {
      * nearest band within a twelfth of an octave or adding one [q] wide. Each
      * press is its own undo step; the band it touched becomes selected.
      */
-    fun toneCorrection(frequency: Double, channels: ChannelSelection, deltaDb: Double, q: Double?): ToneCorrection? {
-        val result = runCatching { library.toneCorrection(_state.value.document, frequency, channels, deltaDb, q) }
+    fun toneCorrection(
+        frequency: Double,
+        channels: ChannelSelection,
+        deltaDb: Double,
+        q: Double?,
+        boostCapDb: Double,
+    ): ToneCorrection? {
+        val result = runCatching { library.toneCorrection(_state.value.document, frequency, channels, deltaDb, q, boostCapDb) }
             .onFailure { e -> _state.update { it.copy(error = e.message) } }
             .getOrNull() ?: return null
         result.document?.let {
