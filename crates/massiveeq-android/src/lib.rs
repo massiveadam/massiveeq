@@ -9,20 +9,35 @@ pub mod ir;
 
 use engine::{Engine, Program};
 use jni::{
-    JNIEnv,
+    Env, EnvUnowned, Outcome,
     objects::{JByteBuffer, JClass, JString},
     sys::{jboolean, jdouble, jint, jlong, jstring},
 };
 use std::{panic::AssertUnwindSafe, path::PathBuf};
 
-fn string(env: &mut JNIEnv, value: &JString) -> Option<String> {
-    if value.is_null() {
-        return None;
+/// Runs a native method body with a JNI `Env`. The bodies never throw: they
+/// return their own error values, and `fallback` covers a JNI failure or a
+/// panic that escapes them.
+fn with_env<'local, T>(
+    env: &mut EnvUnowned<'local>,
+    fallback: T,
+    body: impl FnOnce(&mut Env<'local>) -> T,
+) -> T {
+    match env
+        .with_env(|env| Ok::<_, jni::errors::Error>(body(env)))
+        .into_outcome()
+    {
+        Outcome::Ok(value) => value,
+        Outcome::Err(_) | Outcome::Panic(_) => fallback,
     }
-    env.get_string(value).ok().map(Into::into)
 }
 
-fn output(env: &mut JNIEnv, value: &str) -> jstring {
+/// `None` for a null or unreadable string.
+fn string(env: &Env, value: &JString) -> Option<String> {
+    value.try_to_string(env).ok()
+}
+
+fn output(env: &mut Env, value: &str) -> jstring {
     env.new_string(value)
         .map(|string| string.into_raw())
         .unwrap_or(std::ptr::null_mut())
@@ -30,46 +45,50 @@ fn output(env: &mut JNIEnv, value: &str) -> jstring {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_library(
-    mut env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     data_dir: JString,
     config_dir: JString,
     request: JString,
 ) -> jstring {
-    let (Some(data_dir), Some(config_dir), Some(request)) = (
-        string(&mut env, &data_dir),
-        string(&mut env, &config_dir),
-        string(&mut env, &request),
-    ) else {
-        return output(&mut env, r#"{"error":"missing argument"}"#);
-    };
-    let response = std::panic::catch_unwind(|| {
-        massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
+    with_env(&mut env, std::ptr::null_mut(), |env| {
+        let (Some(data_dir), Some(config_dir), Some(request)) = (
+            string(env, &data_dir),
+            string(env, &config_dir),
+            string(env, &request),
+        ) else {
+            return output(env, r#"{"error":"missing argument"}"#);
+        };
+        let response = std::panic::catch_unwind(|| {
+            massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
+        })
+        .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
+        output(env, &response)
     })
-    .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
-    output(&mut env, &response)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_sync(
-    mut env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     data_dir: JString,
     config_dir: JString,
     request: JString,
 ) -> jstring {
-    let (Some(data_dir), Some(config_dir), Some(request)) = (
-        string(&mut env, &data_dir),
-        string(&mut env, &config_dir),
-        string(&mut env, &request),
-    ) else {
-        return output(&mut env, r#"{"error":"missing argument"}"#);
-    };
-    let response = std::panic::catch_unwind(|| {
-        massiveeq_sync::client_api::handle(&data_dir, &config_dir, "Android", &request)
+    with_env(&mut env, std::ptr::null_mut(), |env| {
+        let (Some(data_dir), Some(config_dir), Some(request)) = (
+            string(env, &data_dir),
+            string(env, &config_dir),
+            string(env, &request),
+        ) else {
+            return output(env, r#"{"error":"missing argument"}"#);
+        };
+        let response = std::panic::catch_unwind(|| {
+            massiveeq_sync::client_api::handle(&data_dir, &config_dir, "Android", &request)
+        })
+        .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
+        output(env, &response)
     })
-    .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
-    output(&mut env, &response)
 }
 
 /// App process: validates and decodes an impulse response file into raw
@@ -77,30 +96,31 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_sync(
 /// or the error message.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_decodeIr(
-    mut env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     input_path: JString,
     output_path: JString,
 ) -> jstring {
-    let (Some(input_path), Some(output_path)) = (
-        string(&mut env, &input_path),
-        string(&mut env, &output_path),
-    ) else {
-        return output(&mut env, "missing argument");
-    };
-    let message = std::panic::catch_unwind(|| {
-        match ir::decode_ir_to_file(&PathBuf::from(&input_path), &PathBuf::from(&output_path)) {
-            Ok(()) => String::new(),
-            Err(error) => error.to_string(),
-        }
+    with_env(&mut env, std::ptr::null_mut(), |env| {
+        let (Some(input_path), Some(output_path)) =
+            (string(env, &input_path), string(env, &output_path))
+        else {
+            return output(env, "missing argument");
+        };
+        let message = std::panic::catch_unwind(|| {
+            match ir::decode_ir_to_file(&PathBuf::from(&input_path), &PathBuf::from(&output_path)) {
+                Ok(()) => String::new(),
+                Err(error) => error.to_string(),
+            }
+        })
+        .unwrap_or_else(|_| "internal error".to_owned());
+        output(env, &message)
     })
-    .unwrap_or_else(|_| "internal error".to_owned());
-    output(&mut env, &message)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineCreate(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _class: JClass,
     sample_rate: jint,
     quantum: jint,
@@ -118,7 +138,7 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineCreate(
 /// success or the error message.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLoad(
-    mut env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     handle: jlong,
     text: JString,
@@ -126,28 +146,30 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLoad(
     trim_db: jdouble,
     bypassed: jboolean,
 ) -> jstring {
-    let text = string(&mut env, &text);
-    let profile_dir = string(&mut env, &profile_dir).unwrap_or_default();
-    let message = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        let Some(engine) = engine_ref(handle) else {
-            return "engine not created".to_owned();
-        };
-        let program = match &text {
-            None => Program::Off,
-            Some(text) => Program::Profile {
-                text,
-                profile_dir: PathBuf::from(&profile_dir),
-                trim_db,
-                bypassed: bypassed != 0,
-            },
-        };
-        match engine.load(program) {
-            Ok(()) => String::new(),
-            Err(error) => error.to_string(),
-        }
-    }))
-    .unwrap_or_else(|_| "internal error".to_owned());
-    output(&mut env, &message)
+    with_env(&mut env, std::ptr::null_mut(), |env| {
+        let text = string(env, &text);
+        let profile_dir = string(env, &profile_dir).unwrap_or_default();
+        let message = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let Some(engine) = engine_ref(handle) else {
+                return "engine not created".to_owned();
+            };
+            let program = match &text {
+                None => Program::Off,
+                Some(text) => Program::Profile {
+                    text,
+                    profile_dir: PathBuf::from(&profile_dir),
+                    trim_db,
+                    bypassed,
+                },
+            };
+            match engine.load(program) {
+                Ok(()) => String::new(),
+                Err(error) => error.to_string(),
+            }
+        }))
+        .unwrap_or_else(|_| "internal error".to_owned());
+        output(env, &message)
+    })
 }
 
 /// Audio thread: `input` holds `samples` interleaved stereo i16 values,
@@ -155,11 +177,25 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLoad(
 /// Returns the float samples written, or -1 on error.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineProcess(
-    env: JNIEnv,
+    mut env: EnvUnowned,
     _class: JClass,
     handle: jlong,
     input: JByteBuffer,
     output_buffer: JByteBuffer,
+    samples: jint,
+) -> jint {
+    // `with_env` adds no JNI frame, only a panic guard, so the audio thread
+    // pays nothing extra.
+    with_env(&mut env, -1, |env| {
+        process(env, handle, &input, &output_buffer, samples)
+    })
+}
+
+fn process(
+    env: &Env,
+    handle: jlong,
+    input: &JByteBuffer,
+    output_buffer: &JByteBuffer,
     samples: jint,
 ) -> jint {
     std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -167,10 +203,10 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineProcess
             return -1;
         };
         let (Ok(input_ptr), Ok(input_len), Ok(output_ptr), Ok(output_len)) = (
-            env.get_direct_buffer_address(&input),
-            env.get_direct_buffer_capacity(&input),
-            env.get_direct_buffer_address(&output_buffer),
-            env.get_direct_buffer_capacity(&output_buffer),
+            env.get_direct_buffer_address(input),
+            env.get_direct_buffer_capacity(input),
+            env.get_direct_buffer_address(output_buffer),
+            env.get_direct_buffer_capacity(output_buffer),
         ) else {
             return -1;
         };
@@ -194,7 +230,7 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineProcess
 /// Returns the current chain latency in frames, or -1 on invalid handle/error.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLatency(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _class: JClass,
     handle: jlong,
 ) -> jint {
@@ -206,7 +242,7 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLatency
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineDestroy(
-    _env: JNIEnv,
+    _env: EnvUnowned,
     _class: JClass,
     handle: jlong,
 ) {
