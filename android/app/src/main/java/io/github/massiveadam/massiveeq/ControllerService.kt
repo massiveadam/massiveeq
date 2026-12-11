@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,10 @@ class ControllerService : Service() {
             controller.state
                 .map { it.copy(error = null) }
                 .distinctUntilChanged()
+                // Turning EQ off stops this service. Posting the "off" state
+                // as it stops could land after the removal and leave a stale
+                // notification behind.
+                .filter { it.enabled }
                 .collect { manager.notify(NOTIFICATION, build(it)) }
         }
     }
@@ -85,6 +90,7 @@ class ControllerService : Service() {
             runCatching { it.stop() }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
         super.onDestroy()
     }
 
