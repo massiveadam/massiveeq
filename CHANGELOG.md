@@ -7,6 +7,10 @@
 - **Android:** add, replace or remove a profile's impulse response from the
   editor's **IR** button. Choose which ears a mono IR plays on; the EQ bands
   apply on top, and the IR syncs with the profile.
+- **Android:** the editor's **CURVES** button loads a measurement or target
+  from a file or pasted text, as squig.link, AutoEQ and REW export. The graph
+  shows the measurement, the target, and the measurement with your EQ, and the
+  curves sync with the profile.
 - **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
   mode, or when Shizuku needs attention, it opens the app instead.
 

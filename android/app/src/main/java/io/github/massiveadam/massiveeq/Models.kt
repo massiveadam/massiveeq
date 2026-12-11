@@ -129,3 +129,39 @@ data class Tone(
     @SerialName("bass_db") val bassDb: Double = 0.0,
     @SerialName("tilt_db_per_octave") val tiltDbPerOctave: Double = 0.0,
 )
+
+@Serializable
+enum class CurveKind {
+    @SerialName("measurement") Measurement,
+    @SerialName("target") Target,
+}
+
+/** One curve point; a target range has `low` below `high`, other curves have them equal. */
+@Serializable
+data class CurvePoint(val frequency: Double, val low: Double, val high: Double)
+
+/** Which curves a profile carries, as `massiveeq-core`'s `CurveOverview`. */
+@Serializable
+data class CurveOverview(
+    val measurement: Boolean = false,
+    val target: Boolean = false,
+    @SerialName("target_range") val targetRange: Boolean = false,
+    @SerialName("per_ear") val perEar: Boolean = false,
+    @SerialName("measurement_name") val measurementName: String? = null,
+    @SerialName("target_name") val targetName: String? = null,
+) {
+    val any get() = measurement || target
+}
+
+/** The curves as the graph draws them, already aligned to the EQ's level. */
+@Serializable
+data class CurveOverlay(
+    val target: List<CurvePoint> = emptyList(),
+    @SerialName("measurement_left") val measurementLeft: List<CurvePoint> = emptyList(),
+    @SerialName("measurement_right") val measurementRight: List<CurvePoint> = emptyList(),
+    @SerialName("corrected_left") val correctedLeft: List<CurvePoint> = emptyList(),
+    @SerialName("corrected_right") val correctedRight: List<CurvePoint> = emptyList(),
+)
+
+@Serializable
+data class ListeningPreview(val analysis: ProfileAnalysis, val overlay: CurveOverlay)
