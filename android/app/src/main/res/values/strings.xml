@@ -10,4 +10,6 @@
     <string name="action_filters_off">Filters off</string>
     <string name="action_filters_on">Filters on</string>
     <string name="action_turn_off">Turn off</string>
+    <string name="tile_label">MassiveEQ</string>
+    <string name="tile_off">Off</string>
 </resources>

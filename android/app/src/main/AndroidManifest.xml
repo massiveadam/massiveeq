@@ -44,6 +44,20 @@
                 android:value="Keeps the systemwide equalizer's audio engine connected while it processes other apps' playback." />
         </service>
 
+        <service
+            android:name=".EqTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

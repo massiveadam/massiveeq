@@ -6,7 +6,8 @@ It provides playback EQ. The microphone EQ and voice controls are on Linux.
 Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.12).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
-the notification. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
+the notification. Add the **MassiveEQ** Quick Settings tile to turn EQ on
+and off without opening the app. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
 for in-app checks and Obtainium. To switch from a
 CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
@@ -59,6 +60,23 @@ adb shell pm revoke io.github.massiveadam.massiveeq android.permission.DUMP
 
 [Android playback capture](https://developer.android.com/media/platform/av-capture) ·
 [Rootless JamesDSP source](https://github.com/timschneeb/RootlessJamesDSP/tree/adf8180cbb62b7dc9c84387f425b07c98ec1d3a0)
+
+## Known limitations
+
+Tested in Shizuku mode on a Pixel 10 Pro (Android 17, MassiveEQ 0.1.12,
+December 2026).
+
+| Playback path | Result |
+|---|---|
+| YouTube video on screen | Works with EQ. Android plays it through a normal deep-buffer track, not a tunneled one, so it is captured. |
+| Long playback with the screen off | Works with EQ. YouTube background playback stayed on the captured path with the screen off and on the charging screensaver; Android didn't move it to offload. |
+| Apps that block capture | Play without EQ (expected; no blocking app was on the test phone). Android won't hand their audio to MassiveEQ. **Settings → Playing now** lists each playing app and why it isn't equalized. |
+| Spatial audio and head tracking | Not tested. The spatializer was inactive on the phone speaker; it needs a headphone test. |
+| Low-latency (AAudio/MMAP) apps | Not tested. Game audio is processed only when **Settings → Games** is on, at the cost of some latency. |
+| Added latency | Not measured yet; the design estimate is 100–600 ms. |
+
+Not available on Android yet: importing a convolution IR on the phone. IRs
+reach the phone through sync.
 
 ## Why this route
 

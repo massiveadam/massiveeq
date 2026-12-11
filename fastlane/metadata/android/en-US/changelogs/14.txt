@@ -1,0 +1,1 @@
+New Quick Settings tile turns EQ on and off. Turning EQ off no longer leaves a "Starting EQ…" notification behind.

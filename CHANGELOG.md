@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
+  mode, or when Shizuku needs attention, it opens the app instead.
+
 ### Changed
 
 - **Android:** the release APK is built with R8, which shrinks it from about
@@ -10,6 +15,11 @@
   Settings → Updates. If you already turned them on, they stay on.
 - **Android:** the app includes the licences of libsndfile and libsamplerate,
   and Settings links to them.
+
+### Fixed
+
+- **Android:** turning EQ off from the app or the notification no longer
+  leaves a "Starting EQ…" notification behind.
 
 ## 1.2.3 — 2026-12-11
 
