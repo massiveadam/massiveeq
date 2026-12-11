@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Android:** playback-capture mode also pauses about 10 seconds after nothing
+  is playing and resumes when an app starts, so the phone can sleep. When it
+  resumes, about a second of unprocessed audio plays before the EQ takes over.
+
 ## 1.2.2 — 2026-12-10
 
 ### Changed
