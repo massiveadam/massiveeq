@@ -387,13 +387,10 @@ fn run_filter_pair(
                 capture_stats
                     .process_nanos_peak
                     .fetch_max(elapsed, Ordering::Relaxed);
-                for sample in processed {
-                    if audio_producer.push(*sample).is_err() {
-                        capture_stats
-                            .input_overflows
-                            .fetch_add(1, Ordering::Relaxed);
-                        break;
-                    }
+                if !push_block(&mut audio_producer, processed) {
+                    capture_stats
+                        .input_overflows
+                        .fetch_add(1, Ordering::Relaxed);
                 }
                 if !processed.is_empty() {
                     let finished = capture_epoch.elapsed().as_nanos().min(u64::MAX as u128) as u64;
@@ -433,6 +430,9 @@ fn run_filter_pair(
                     } else {
                         requested_frames.saturating_mul(stride).min(bytes.len())
                     };
+                    // Whole frames only: a partial one would shift every
+                    // later sample to the next channel.
+                    let byte_len = byte_len - byte_len % stride;
                     let Ok(samples) =
                         bytemuck::try_cast_slice_mut::<u8, f32>(&mut bytes[..byte_len])
                     else {
@@ -447,20 +447,13 @@ fn run_filter_pair(
                     // Count missing samples only when fresh captured audio was
                     // expected in this playback cycle.
                     let fresh_input = capture_call != *last_capture_call;
-                    let mut underflowed = false;
-                    for sample in samples.iter_mut() {
-                        *sample = match audio_consumer.pop() {
-                            Ok(value) => value,
-                            Err(_) => {
-                                underflowed = true;
-                                if fresh_input {
-                                    playback_stats
-                                        .output_underflows
-                                        .fetch_add(1, Ordering::Relaxed);
-                                }
-                                0.0
-                            }
-                        };
+                    let missing =
+                        samples.len() - pop_frames(&mut audio_consumer, samples, channels);
+                    let underflowed = missing > 0;
+                    if underflowed && fresh_input {
+                        playback_stats
+                            .output_underflows
+                            .fetch_add(missing as u64, Ordering::Relaxed);
                     }
                     if fresh_input && !underflowed && !samples.is_empty() {
                         let capture_nanos =
@@ -537,6 +530,33 @@ fn run_filter_pair(
     result
 }
 
+/// Queues a whole block of interleaved audio, or none of it when it does not
+/// fit, so the ring always holds whole frames.
+fn push_block(producer: &mut Producer<f32>, block: &[f32]) -> bool {
+    match producer.write_chunk_uninit(block.len()) {
+        Ok(chunk) => {
+            chunk.fill_from_iter(block.iter().copied());
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Fills `output` with the whole frames queued, up to its length, and the
+/// rest with silence. Returns how many samples came from the queue.
+fn pop_frames(consumer: &mut Consumer<f32>, output: &mut [f32], channels: usize) -> usize {
+    let available = consumer.slots().min(output.len());
+    let count = available - available % channels.max(1);
+    if let Ok(chunk) = consumer.read_chunk(count) {
+        let (first, second) = chunk.as_slices();
+        output[..first.len()].copy_from_slice(first);
+        output[first.len()..count].copy_from_slice(second);
+        chunk.commit_all();
+    }
+    output[count..].fill(0.0);
+    count
+}
+
 fn audio_format(channels: u32) -> Result<Vec<u8>> {
     let mut info = spa::param::audio::AudioInfoRaw::new();
     info.set_format(spa::param::audio::AudioFormat::F32LE);
@@ -595,7 +615,35 @@ fn scheduling_latency_frames(dsp_latency_frames: u32, session_quantum: u32) -> u
 
 #[cfg(test)]
 mod tests {
-    use super::scheduling_latency_frames;
+    use super::{pop_frames, push_block, scheduling_latency_frames};
+    use rtrb::RingBuffer;
+
+    #[test]
+    fn a_block_that_does_not_fit_is_dropped_whole() {
+        let (mut producer, mut consumer) = RingBuffer::new(5);
+        assert!(push_block(&mut producer, &[1.0, 2.0, 3.0, 4.0]));
+        // A second stereo block would only half fit: none of it goes in.
+        assert!(!push_block(&mut producer, &[5.0, 6.0]));
+        let mut output = [9.0; 6];
+        assert_eq!(pop_frames(&mut consumer, &mut output, 2), 4);
+        assert_eq!(output, [1.0, 2.0, 3.0, 4.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn playback_takes_whole_frames_and_keeps_the_channels_in_place() {
+        let (mut producer, mut consumer) = RingBuffer::new(16);
+        assert!(push_block(
+            &mut producer,
+            &[1.0, -1.0, 2.0, -2.0, 3.0, -3.0]
+        ));
+        // An output buffer with room for 1.5 frames takes one.
+        let mut output = [9.0; 3];
+        assert_eq!(pop_frames(&mut consumer, &mut output, 2), 2);
+        assert_eq!(output, [1.0, -1.0, 0.0]);
+        let mut output = [9.0; 4];
+        assert_eq!(pop_frames(&mut consumer, &mut output, 2), 4);
+        assert_eq!(output, [2.0, -2.0, 3.0, -3.0]);
+    }
 
     #[test]
     fn parametric_processing_requests_the_session_quantum() {

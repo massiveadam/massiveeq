@@ -20,7 +20,9 @@ pub mod storage;
 pub mod upgrade;
 pub mod volume;
 
-pub use analysis::{ChannelAnalysis, ProfileAnalysis, analyze_profile, analyze_profile_preview};
+pub use analysis::{
+    ChannelAnalysis, ProfileAnalysis, analyze_profile, analyze_profile_preview, fit_to_sample_rate,
+};
 pub use curve::{
     CurveCompensation, CurveKind, CurveMetadata, CurvePoint, CurveTransducer, Curves, Excursion,
     FIXTURES, MAX_PLACEMENTS, MeasurementField, TargetAdjustment, alignment_level, curve_at,

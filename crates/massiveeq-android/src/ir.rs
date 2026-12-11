@@ -433,7 +433,18 @@ fn resample_interleaved(
             .into_owned();
         return Err(IrError::Resample(message));
     }
-    output.truncate(data.output_frames_gen as usize * channels);
+    let generated = usize::try_from(data.output_frames_gen)
+        .ok()
+        .filter(|frames| (1..=output_frames).contains(frames))
+        .ok_or_else(|| IrError::Resample("resampling produced no audio".into()))?;
+    output.truncate(generated * channels);
+    // Resampling keeps sample values, so an impulse response resampled to R
+    // times the rate sums to R times as much: R times the gain. Scale it back
+    // so it plays at the same level at every rate.
+    let scale = (source_rate as f64 / target_rate as f64) as f32;
+    for sample in &mut output {
+        *sample *= scale;
+    }
     Ok(output)
 }
 
@@ -453,6 +464,34 @@ fn sndfile_error(handle: *mut c_void) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resampling_keeps_an_impulse_responses_gain() {
+        // A smooth low-pass IR summing to 1: 0 dB at DC at any rate.
+        let taps = 64;
+        let window = (0..taps)
+            .map(|n| {
+                (std::f32::consts::PI * n as f32 / (taps - 1) as f32)
+                    .sin()
+                    .powi(2)
+            })
+            .collect::<Vec<_>>();
+        let total = window.iter().sum::<f32>();
+        let stereo = window
+            .iter()
+            .flat_map(|sample| [sample / total, 0.5 * sample / total])
+            .collect::<Vec<_>>();
+        for (from, to) in [(48_000, 96_000), (96_000, 48_000), (44_100, 192_000)] {
+            let output = resample_interleaved(&stereo, 2, from, to).unwrap();
+            for (channel, expected) in [(0, 1.0), (1, 0.5)] {
+                let gain = output.iter().skip(channel).step_by(2).sum::<f32>();
+                assert!(
+                    (gain - expected).abs() < 0.01 * expected,
+                    "{from} -> {to} Hz: DC gain {gain}, expected {expected}"
+                );
+            }
+        }
+    }
 
     fn make_wav(sample_rate: u32, channels: u16, frames: &[f32]) -> Vec<u8> {
         let data_bytes = (frames.len() * 4) as u32;

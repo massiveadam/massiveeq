@@ -1,4 +1,6 @@
-use crate::model::{Channel, Filter, FilterKind, GraphicEq, ProfileDocument};
+use crate::model::{
+    Channel, Filter, FilterKind, GraphicEq, GraphicPoint, ProfileDocument, tilt_filters,
+};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -269,6 +271,35 @@ pub fn filter_coefficients(filter: &Filter, sample_rate: f64) -> ([f64; 3], [f64
         }
     };
     ([b0 / a0, b1 / a0, b2 / a0], [1.0, a1 / a0, a2 / a0])
+}
+
+/// Drop what a rate cannot play: bands, tilt shelves and GraphicEQ points at
+/// or above its Nyquist frequency. The output rate can change with a device
+/// profile or the music playing, especially on Bluetooth. Adapt the processing
+/// copy and keep the original profile editable and portable.
+pub fn fit_to_sample_rate(document: &mut ProfileDocument, sample_rate: f64) {
+    let limit = sample_rate / 2.0;
+    document.filters.retain(|filter| filter.frequency < limit);
+    let tilt = tilt_filters(document.tilt_db_per_octave);
+    if tilt.iter().any(|filter| filter.frequency >= limit) {
+        document
+            .filters
+            .extend(tilt.into_iter().filter(|filter| filter.frequency < limit));
+        document.tilt_db_per_octave = 0.0;
+    }
+    for equalizer in &mut document.graphic_eqs {
+        if equalizer
+            .points
+            .last()
+            .is_some_and(|point| point.frequency >= limit)
+        {
+            // Preserve interpolation up to the last frequency the device can play.
+            let frequency = limit.next_down();
+            let gain_db = graphic_gain_db(equalizer, frequency);
+            equalizer.points.retain(|point| point.frequency < frequency);
+            equalizer.points.push(GraphicPoint { frequency, gain_db });
+        }
+    }
 }
 
 /// GraphicEQ gain, interpolated in dB over log frequency. Outside its points

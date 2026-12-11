@@ -153,7 +153,11 @@ impl AudioEngine {
                 .process(&self.input, &mut self.pending_output, frames)
                 .is_err()
             {
-                self.pending = None;
+                // Hand the failed chain back too: dropping it here would free
+                // its buffers on the real-time thread.
+                if let Some(failed) = self.pending.take() {
+                    self.retire(failed);
+                }
                 self.interleave_active(frames);
                 return &self.interleaved_output[..output_len];
             }
@@ -174,10 +178,7 @@ impl AudioEngine {
         if finish_crossfade {
             let next = self.pending.take().expect("pending crossfade processor");
             let old = std::mem::replace(&mut self.active, next);
-            match self.retired.push(old) {
-                Ok(()) => {}
-                Err(PushError::Full(old)) => self.retire_backlog = Some(old),
-            }
+            self.retire(old);
         }
         &self.interleaved_output[..output_len]
     }
@@ -188,6 +189,16 @@ impl AudioEngine {
                 self.interleaved_output[frame * self.outputs + channel] =
                     self.active_output[channel][frame];
             }
+        }
+    }
+
+    /// Returns a chain to the control thread, or keeps it until there is
+    /// room. A pending chain only starts once the backlog is empty, so the
+    /// backlog is always free when this runs.
+    fn retire(&mut self, old: Box<ProfileProcessor>) {
+        if let Err(PushError::Full(old)) = self.retired.push(old) {
+            debug_assert!(self.retire_backlog.is_none());
+            self.retire_backlog = Some(old);
         }
     }
 
@@ -398,6 +409,30 @@ mod tests {
         let allocations = allocation_test_support::end();
         assert_eq!(allocations, 0);
         assert!(retire_consumer.pop().is_ok());
+    }
+
+    #[test]
+    fn a_failing_pending_chain_is_handed_back_instead_of_freed() {
+        let stereo = compile_bypass(48_000, 128, 2);
+        let mono = compile_bypass(48_000, 128, 1);
+        let updates = Arc::new(LatestProcessor::default());
+        let (retired, mut retired_consumer) = RingBuffer::new(4);
+        let mut engine = AudioEngine::new(
+            Box::new(ProfileProcessor::new(&stereo).unwrap()),
+            updates.clone(),
+            retired,
+            Arc::new(AtomicU32::new(48_000)),
+            48_000,
+        );
+        // A chain for the wrong channel count fails to process.
+        updates.publish(Box::new(ProfileProcessor::new(&mono).unwrap()));
+        let input = vec![0.25_f32; 256];
+        allocation_test_support::begin();
+        let output = engine.process(&input).len();
+        let allocations = allocation_test_support::end();
+        assert_eq!(output, input.len());
+        assert_eq!(allocations, 0);
+        assert_eq!(retired_consumer.pop().unwrap().input_channels(), 1);
     }
 
     #[test]

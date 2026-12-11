@@ -88,6 +88,14 @@ impl FilterKind {
     }
 }
 
+/// Largest RBJ alpha a filter is designed with: a Q of 1/20,000, far wider
+/// than the 0.01 profiles may ask for, and still a stable, finite filter.
+const MAX_ALPHA: f64 = 1e4;
+
+/// The range of a profile's combined preamp, in dB.
+const MIN_PREAMP_DB: f64 = -120.0;
+const MAX_PREAMP_DB: f64 = 60.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Filter {
     pub enabled: bool,
@@ -108,13 +116,21 @@ impl Filter {
     /// The RBJ alpha term for this filter at `omega` (radians per sample).
     pub fn alpha(&self, omega: f64) -> f64 {
         let sin = omega.sin();
-        match self.bandwidth {
+        let alpha = match self.bandwidth {
             Some(bandwidth)
                 if !matches!(self.kind, FilterKind::LowShelf | FilterKind::HighShelf) =>
             {
                 sin * (std::f64::consts::LN_2 / 2.0 * bandwidth * omega / sin).sinh()
             }
             _ => sin / (2.0 * self.q),
+        };
+        // A wide bandwidth just below Nyquist overflows the sinh, which would
+        // make every coefficient NaN. Far below that, the filter is already
+        // as wide as it can get.
+        if alpha.is_nan() {
+            alpha
+        } else {
+            alpha.min(MAX_ALPHA)
         }
     }
 
@@ -221,12 +237,15 @@ impl ProfileDocument {
             .any(|item| item.level == DiagnosticLevel::Error)
     }
 
+    /// The summed `Preamp:` lines for a channel, held to the range one line
+    /// may have, so thousands of lines cannot overflow the level to infinity.
     pub fn preamp_for(&self, channel: Channel) -> f64 {
         self.preamps
             .iter()
             .filter(|gain| gain.channels.contains(channel))
             .map(|gain| gain.gain_db)
-            .sum()
+            .sum::<f64>()
+            .clamp(MIN_PREAMP_DB, MAX_PREAMP_DB)
     }
 
     pub fn filters_for(&self, channel: Channel) -> impl Iterator<Item = &Filter> {
