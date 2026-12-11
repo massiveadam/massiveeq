@@ -17,6 +17,21 @@
 - **Linux:** signing out, signing in or changing the sync server waits for a
   sync already in progress. A sync that finished afterwards could restore the
   previous account.
+- **Linux:** a profile edit saved while sync was downloading changes is no
+  longer overwritten or deleted by the incoming version. Both versions are
+  kept, as with other conflicts.
+- **Sync:** a profile the server refuses, for example one with a file over
+  24 MiB or text over 256 KiB, no longer stops every other profile from
+  syncing. It is skipped and named in the sync status.
+- **Sync:** after more than 90 days offline, edits to a profile deleted on
+  another device are uploaded again instead of failing silently on every sync.
+  A sync that cannot settle now reports an error instead of claiming success.
+- **Sync:** deleting the same profile on two devices no longer sends a second
+  delete.
+- **Linux:** changing a profile's target bass or treble starts a sync, like
+  other profile edits.
+- **Sync server:** cleanup no longer removes a stored file that a device was
+  just told it could reuse.
 - **Android:** playback-capture mode also pauses about 10 seconds after nothing
   is playing and resumes when an app starts, so the phone can sleep. When it
   resumes, about a second of unprocessed audio plays before the EQ takes over.

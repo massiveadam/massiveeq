@@ -4,7 +4,7 @@
 //! taken only around each local read or write, never across a request.
 use crate::{AppState, api::Service, refresh_locked};
 use massiveeq_core::StorageError;
-use massiveeq_sync::local::{LocalProfile, delete_profile, read_all, write_profile};
+use massiveeq_sync::local::{Deleted, LocalProfile, delete_profile, read_all, write_profile};
 use massiveeq_sync::{Content, Http, Local, RemoteError, Report, SyncError, SyncState};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -142,9 +142,9 @@ impl SyncHandle {
             };
             let result = massiveeq_sync::sync(&mut state, &mut local, &mut remote);
             match &result {
-                Ok(_) => {
+                Ok(report) => {
                     state.last_sync = Some(now_ms());
-                    state.last_error = None;
+                    state.last_error = report.problem();
                 }
                 Err(SyncError::Remote(RemoteError::Unauthorized)) => {
                     state.sign_out();
@@ -224,21 +224,31 @@ impl Local for DaemonLocal {
         Ok(std::fs::read(state.storage.profile_dir(id).join(path))?)
     }
 
+    // The hash check and the change happen under one lock, so an edit saved
+    // over D-Bus while sync was downloading is never overwritten.
     fn write(
         &mut self,
         id: &str,
+        expected: Option<&str>,
         content: &Content,
         files: &[(String, Vec<u8>)],
-    ) -> Result<(), StorageError> {
+    ) -> Result<Option<String>, StorageError> {
         let mut state = self.state.blocking_lock();
         let state = &mut *state;
-        write_profile(&state.storage, &mut state.library, id, content, files)
+        write_profile(
+            &state.storage,
+            &mut state.library,
+            id,
+            expected,
+            content,
+            files,
+        )
     }
 
-    fn delete(&mut self, id: &str) -> Result<bool, StorageError> {
+    fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError> {
         let mut state = self.state.blocking_lock();
         let state = &mut *state;
-        delete_profile(&state.storage, &mut state.library, id)
+        delete_profile(&state.storage, &mut state.library, id, expected)
     }
 
     fn names(&mut self) -> Result<Vec<String>, StorageError> {

@@ -307,6 +307,7 @@ impl Service {
             .map_err(failed)?;
         let result = serde_json::to_string(&curves).map_err(failed)?;
         Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
         Ok(result)
     }
 

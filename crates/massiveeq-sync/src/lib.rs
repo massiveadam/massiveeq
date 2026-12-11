@@ -8,7 +8,7 @@ pub mod remote;
 pub mod state;
 
 pub use engine::{Report, SyncError, sync};
-pub use local::{Local, LocalProfile, StorageLocal};
+pub use local::{Deleted, Local, LocalProfile, StorageLocal};
 pub use protocol::{Account, Content, RemoteProfile};
 pub use remote::{Http, Remote, RemoteError};
 pub use state::{DEFAULT_SERVER, Known, SyncState};

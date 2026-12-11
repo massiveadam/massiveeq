@@ -11,6 +11,10 @@ pub enum RemoteError {
     Unauthorized,
     #[error("{0}")]
     Server(String),
+    /// The server turned this request down for good (too large, malformed or
+    /// not found); repeating it won't help.
+    #[error("{0}")]
+    Refused(String),
     #[error("could not reach the sync server: {0}")]
     Network(String),
 }
@@ -233,11 +237,15 @@ fn check_with(response: Response, session: bool) -> Result<Response, RemoteError
             let message = read_json::<ErrorBody>(response)
                 .map(|body| body.error)
                 .unwrap_or_default();
-            Err(RemoteError::Server(if message.is_empty() {
+            let message = if message.is_empty() {
                 format!("server error {status}")
             } else {
                 message
-            }))
+            };
+            Err(match status.as_u16() {
+                400 | 404 | 413 => RemoteError::Refused(message),
+                _ => RemoteError::Server(message),
+            })
         }
     }
 }

@@ -107,9 +107,9 @@ fn run(
                 &mut remote,
             );
             match &result {
-                Ok(_) => {
+                Ok(report) => {
                     state.last_sync = Some(now_ms());
-                    state.last_error = None;
+                    state.last_error = report.problem();
                 }
                 Err(SyncError::Remote(RemoteError::Unauthorized)) => {
                     // The session ended elsewhere: sign out here too.

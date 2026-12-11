@@ -242,6 +242,15 @@ try {
   await localKv("put", orphanKey, "orphan", "--metadata", JSON.stringify({ created_at: Date.now() - 2 * 86400000 }));
   assert.ok((await kvKeys(`${userId}/`)).some(k => k.name === orphanKey));
 
+  // An old unreferenced file is removed, unless a device was just told the
+  // server has it (it is about to be referenced again).
+  const reused = new TextEncoder().encode("reused file");
+  const dropped = new TextEncoder().encode("dropped file");
+  for (const raw of [reused, dropped]) assert.equal((await call("PUT", `/v1/files/${sha(raw)}`, { token: pc, raw })).status, 200);
+  db.prepare("UPDATE files SET created_at = 0 WHERE user_id = ? AND sha256 IN (?, ?)").run(userId, sha(reused), sha(dropped));
+  assert.deepEqual((await call("POST", "/v1/files/missing", { token: pc, body: { sha256: [sha(reused)] } })).body.missing, []);
+  const fileRow = raw => db.prepare("SELECT 1 FROM files WHERE user_id = ? AND sha256 = ?").get(userId, sha(raw));
+
   // Tombstones are bounded and retained for 90 days.
   db.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1999)
     INSERT INTO profiles (user_id,id,revision,deleted,name,text,updated_at) SELECT '${userId}', 'deleted-' || x, 3000 + x, 1, '', '', 0 FROM n;`);
@@ -249,6 +258,10 @@ try {
   assert.equal((await fetch(`${BASE}/__scheduled?cron=17+4+*+*+*`)).status, 200);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM profiles WHERE deleted = 1").get().n, 1);
   assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === orphanKey));
+  assert.ok(fileRow(reused));
+  assert.ok((await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(reused)}`));
+  assert.ok(!fileRow(dropped));
+  assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(dropped)}`));
 
   // Session listing, individual revocation, other sessions, and absolute expiry.
   const listed = await call("GET", "/v1/sessions", { token: pc });
