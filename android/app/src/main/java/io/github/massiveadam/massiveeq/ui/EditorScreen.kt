@@ -221,6 +221,8 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
             override fun add(frequency: Double, gainDb: Double) = model.addBand(frequency, gainDb)
         }
     }
+    var impulseOpen by remember { mutableStateOf(false) }
+    val impulse = state.document.convolutions.firstOrNull()
     // Graph, then the selected band's controls in a fixed place, then the band
     // list filling the rest: nothing here scrolls but the list.
     Column(modifier) {
@@ -247,12 +249,16 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
+            Pill("IR", active = impulse != null) { impulseOpen = true }
             onShowText?.let { Pill("TEXT", onClick = it) }
             IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
             Pill("+ BAND") { model.addBand(1000.0, 0.0) }
         }
         BandList(model, filters, state.selected, Modifier.weight(1f))
+    }
+    if (impulseOpen) {
+        ImpulseDialog(model, impulse, onDismiss = { impulseOpen = false })
     }
 }
 

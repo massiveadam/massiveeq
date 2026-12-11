@@ -46,6 +46,17 @@ class Library(context: Context) {
             put("text", text)
         })
 
+    /**
+     * Copies the impulse response at [path] into the profile's assets and
+     * makes it the profile's only convolution; null removes it. The EQ stays.
+     */
+    fun setConvolution(id: String, path: String?, channels: ChannelSelection): ProfileInfo =
+        call(op("set_stereo_convolution") {
+            put("id", id)
+            put("path", path?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
+            put("channels", channels.name)
+        })
+
     fun delete(id: String): LibraryState = call(op("delete") { put("id", id) })
 
     fun assign(device: String, profileId: String?): LibraryState =
