@@ -11,6 +11,11 @@
 - **Android:** the app includes the licences of libsndfile and libsamplerate,
   and Settings links to them.
 
+### Fixed
+
+- **Android:** turning EQ off from the app or the notification no longer
+  leaves a "Starting EQ…" notification behind.
+
 ## 1.2.3 — 2026-12-11
 
 ### Added
