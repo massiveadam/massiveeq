@@ -340,9 +340,15 @@ struct Editor: View {
     private func bandChips(availableWidth: CGFloat) -> some View {
         let width: CGFloat = 100
         let gap: CGFloat = 8
+        let maxRows = 3
         let columns = max(1, Int((availableWidth + gap) / (width + gap)))
-        let rows = min(3, (model.bands.count + columns) / columns)
-        return ScrollView(.vertical) {
+        // Chips plus + wrap onto more rows and scroll past three, like desktop.
+        // When they overflow, show half of the next row so the scroll is visible.
+        let overflows = (model.bands.count + columns) / columns > maxRows
+        let rows = min(maxRows, (model.bands.count + columns) / columns)
+        let chip: CGFloat = 29
+        let height = CGFloat(rows) * chip + CGFloat(rows - 1) * gap + (overflows ? gap + chip / 2 : 0)
+        return ScrollViewReader { proxy in ScrollView(.vertical) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap), count: columns),
                       alignment: .leading, spacing: gap) {
                 ForEach(Array(model.bands.enumerated()), id: \.offset) { index, band in
@@ -363,6 +369,7 @@ struct Editor: View {
                         .frame(width: width - 18)
                     }
                     .buttonStyle(InstrumentButton(active: index == bandIndex))
+                    .id(index)
                     .opacity(model.bandExceedsOutputLimit(band) ? 0.6 : 1)
                     .accessibilityLabel("Band \(index + 1), \(band.frequency.formatted()) Hz")
                     .accessibilityHint(model.bandExceedsOutputLimit(band) ? "Above this output’s frequency limit" : "")
@@ -377,8 +384,13 @@ struct Editor: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.hidden)
-        .frame(width: max(0, availableWidth), height: CGFloat(rows) * 29 + CGFloat(rows - 1) * gap)
+        .scrollIndicators(overflows ? .visible : .hidden)
+        .onAppear { if let bandIndex { proxy.scrollTo(bandIndex) } }
+        .onChange(of: bandIndex) { _, index in
+            // Keep the chip being edited (or a new band's) in view.
+            if let index { withAnimation { proxy.scrollTo(index) } }
+        } }
+        .frame(width: max(0, availableWidth), height: height)
     }
 
     private func macros(spacing: CGFloat) -> some View {

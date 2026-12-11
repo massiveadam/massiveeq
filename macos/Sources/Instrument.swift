@@ -121,6 +121,11 @@ struct MassiveWordmark: View {
 struct InstrumentKnob: View {
     static let width: CGFloat = 57
 
+    struct Readout {
+        let width: CGFloat
+        let format: (Double) -> String
+    }
+
     let caption: String
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -128,74 +133,101 @@ struct InstrumentKnob: View {
     let tint: Color
     var logarithmic = false
     var format: FloatingPointFormatStyle<Double> = .number.precision(.fractionLength(1))
+    var inlineReadout: Readout?
 
     @State private var dragStart: Double?
     @State private var hovering = false
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var enabled
 
-    private var bodyBrightness: Double {
-        if dragStart != nil { return 0.22 }
-        if focused { return 0.17 }
-        return hovering ? 0.12 : 0.055
+    private var edgeOpacity: Double {
+        if dragStart != nil { return 0.75 }
+        if focused { return 0.6 }
+        return hovering && enabled ? 0.4 : 0.2
     }
 
     var body: some View {
-        VStack(spacing: 3) {
-            // A plain cap with a coloured dot for the value, like a hardware
-            // encoder; matches the desktop and Android knobs.
-            Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let radius = min(size.width, size.height) / 2 - 1.5
-                let angle = (135 + 270 * fraction(value)) * .pi / 180
-                let cap = CGRect(x: center.x - radius, y: center.y - radius,
-                                 width: 2 * radius, height: 2 * radius)
-                context.stroke(Path(ellipseIn: cap),
-                               with: .color(focused ? tint : Display.ink.opacity(dragStart != nil ? 0.75 : 0.22)),
-                               lineWidth: 1)
-                let reach = radius - 6
-                let dot = CGPoint(x: center.x + cos(angle) * reach, y: center.y + sin(angle) * reach)
-                context.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)),
-                             with: .color(tint))
+        if let inlineReadout {
+            HStack(spacing: 7) {
+                cap.frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    captionLabel(size: 9)
+                    valueField
+                        .foregroundStyle(focused ? tint : .clear)
+                        .overlay(alignment: .leading) {
+                            if !focused {
+                                Text(inlineReadout.format(value))
+                                    .foregroundStyle(tint)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .font(.system(size: 14, weight: .medium).monospacedDigit())
+                        .frame(width: inlineReadout.width)
+                }
             }
-            .frame(width: 37, height: 35)
-            .background {
-                Circle().fill(Color(white: bodyBrightness)).padding(1.5)
-                    .animation(Display.transition, value: bodyBrightness)
+        } else {
+            VStack(spacing: 3) {
+                cap.frame(width: 37, height: 35)
+                valueField
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .frame(width: Self.width)
+                captionLabel(size: 10)
             }
-            .contentShape(Rectangle())
-            .onHover { inside in
-                hovering = inside
-                if inside { NSCursor.resizeUpDown.set() }
-                else if dragStart == nil { NSCursor.arrow.set() }
-            }
-            .gesture(DragGesture(minimumDistance: 1).onChanged { drag in
-                let start = dragStart ?? value
-                dragStart = start
-                NSCursor.resizeUpDown.set()
-                let amount = min(1, max(0, fraction(start) - drag.translation.height / 135))
-                let raw = logarithmic
-                    ? range.lowerBound * pow(range.upperBound / range.lowerBound, amount)
-                    : range.lowerBound + amount * (range.upperBound - range.lowerBound)
-                commit((raw / step).rounded() * step)
-            }.onEnded { _ in
-                dragStart = nil
-                (hovering ? NSCursor.resizeUpDown : NSCursor.arrow).set()
-            })
-            .accessibilityHidden(true)
-            TextField(caption, value: Binding(get: { value }, set: commit), format: format)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .multilineTextAlignment(.center)
-                .font(.system(size: 12).monospacedDigit())
-                .foregroundStyle(tint)
-                .frame(width: Self.width)
-                .accessibilityLabel(caption)
-            Text(caption)
-                .font(.system(size: 10, weight: .medium))
-                .tracking(1)
-                .foregroundStyle(Display.dim)
-                .accessibilityHidden(true)
         }
+    }
+
+    private var valueField: some View {
+        TextField(caption, value: Binding(get: { value }, set: commit), format: format)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .accessibilityLabel(caption)
+    }
+
+    private func captionLabel(size: CGFloat) -> some View {
+        Text(caption)
+            .font(.system(size: size, weight: .medium))
+            .tracking(1)
+            .foregroundStyle(Display.dim)
+            .accessibilityHidden(true)
+    }
+
+    private var cap: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) / 2 - 1.5
+            let cap = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                            width: 2 * radius, height: 2 * radius))
+            let angle = (135 + 270 * fraction(value)) * .pi / 180
+            let reach = radius - 6
+            let dot = Path(ellipseIn: CGRect(x: center.x + cos(angle) * reach - 3,
+                                            y: center.y + sin(angle) * reach - 3, width: 6, height: 6))
+            context.fill(cap, with: .color(Display.ink.opacity(0.06)))
+            context.stroke(cap, with: .color(Display.ink.opacity(edgeOpacity)), lineWidth: 1)
+            context.fill(dot, with: .color(tint.opacity(enabled ? 1 : 0.5)))
+        }
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.resizeUpDown.set() }
+            else if dragStart == nil { NSCursor.arrow.set() }
+        }
+        .gesture(DragGesture(minimumDistance: 1).onChanged { drag in
+            let start = dragStart ?? value
+            dragStart = start
+            NSCursor.resizeUpDown.set()
+            let amount = min(1, max(0, fraction(start) - drag.translation.height / 135))
+            let raw = logarithmic
+                ? range.lowerBound * pow(range.upperBound / range.lowerBound, amount)
+                : range.lowerBound + amount * (range.upperBound - range.lowerBound)
+            commit((raw / step).rounded() * step)
+        }.onEnded { _ in
+            dragStart = nil
+            (hovering ? NSCursor.resizeUpDown : NSCursor.arrow).set()
+        })
+        .accessibilityHidden(true)
     }
 
     private func fraction(_ value: Double) -> Double {
