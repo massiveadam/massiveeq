@@ -323,8 +323,10 @@ private fun DrawScope.drawOverlay(overlay: CurveOverlay) {
 
 private fun List<CurvePoint>.middle() = map { it.frequency to (it.low + it.high) / 2 }
 
+/** Whether the right ear has its own trace that differs; it is empty when both ears share one. */
 private fun differs(left: List<CurvePoint>, right: List<CurvePoint>) =
-    left.size != right.size || left.zip(right).any { (l, r) -> abs(l.low - r.low) > 0.05 || abs(l.high - r.high) > 0.05 }
+    right.isNotEmpty() &&
+        (left.size != right.size || left.zip(right).any { (l, r) -> abs(l.low - r.low) > 0.05 || abs(l.high - r.high) > 0.05 })
 
 private fun DrawScope.drawCurve(
     points: List<Pair<Double, Double>>,

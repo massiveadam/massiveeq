@@ -287,7 +287,7 @@ private fun CurveLegend(curves: io.github.massiveadam.massiveeq.CurveOverview) {
                         androidx.compose.ui.geometry.Offset(0f, size.height / 2),
                         androidx.compose.ui.geometry.Offset(size.width, size.height / 2),
                         strokeWidth = size.height,
-                        pathEffect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 3f)) else null,
+                        pathEffect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null,
                     )
                 }
                 Text(label, style = style, maxLines = 1)
