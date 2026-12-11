@@ -517,7 +517,7 @@ class Controller(private val context: Context) {
                 val draft = draft?.takeIf { it.profileId == resolved.profileId }
                 val text = draft?.text ?: resolved.text.orEmpty()
                 val trim = draft?.trimDb ?: resolved.trimDb
-                val (names, descriptors) = assets(resolved.profileDir)
+                val (names, descriptors) = assets(resolved.profileDir, text)
                 try {
                     engine.loadProfile(text, trim, resolved.bypassed, names, descriptors)
                 } finally {
@@ -528,8 +528,15 @@ class Controller(private val context: Context) {
         _state.update { it.copy(error = error.ifEmpty { null }) }
     }
 
-    private fun assets(profileDir: String?): Pair<Array<String>, Array<ParcelFileDescriptor>> {
-        val files = profileDir?.let { File(it, "assets").listFiles()?.filter(File::isFile) }.orEmpty()
+    /** Decodes the impulse responses [text] uses; other files in assets/ stay behind. */
+    private fun assets(profileDir: String?, text: String): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+        if (profileDir == null) return emptyArray<String>() to emptyArray()
+        val used = library.parse("", text).convolutions
+            .map { File(profileDir, it.path).normalize() }
+            .toSet()
+        val files = File(profileDir, "assets").listFiles()
+            ?.filter { it.isFile && it.normalize() in used }
+            .orEmpty()
         if (files.isEmpty()) return emptyArray<String>() to emptyArray()
         val decodedDir = File(context.cacheDir, "decoded-ir").apply {
             deleteRecursively()
@@ -580,6 +587,6 @@ class Controller(private val context: Context) {
         private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
-        private const val ENGINE_VERSION = 7
+        private const val ENGINE_VERSION = 8
     }
 }

@@ -49,7 +49,7 @@ internal class ProjectionEngine(
     private var track: AudioTrack? = null
     private var pump: Thread? = null
     @Volatile private var closed = false
-    private var usages = captureUsages(true, true)
+    @Volatile private var usages = captureUsages(true, true)
     @Volatile private var routed: AudioDeviceInfo? = null
     @Volatile private var running = false
     @Volatile private var listener: IEngineListener? = null
@@ -83,9 +83,11 @@ internal class ProjectionEngine(
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
             if (idle) {
-                if (configs.orEmpty().any(::isCapturablePlayer)) wake()
-                return
+                if (configs.orEmpty().none(::isCapturablePlayer)) return
+                wake()
             }
+            // Also after a wake: the pump may never have reached its idle wait,
+            // and route checks (which mute the original) only restart here.
             handler.removeCallbacks(checkRoutes)
             handler.post(checkRoutes)
         }
@@ -322,7 +324,6 @@ internal class ProjectionEngine(
         input.startRecording()
         check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Android denied playback capture." }
         output.play()
-        handler.post(checkRoutes)
         return true
     }
 
@@ -414,19 +415,25 @@ internal class ProjectionEngine(
             worker = pump
             pump = null
         }
+        val input = record
+        val output = track
+        val release = {
+            runCatching { input?.release() }
+            runCatching { output?.release() }
+            Native.engineDestroy(nativeHandle)
+        }
         worker?.join(1000)
         if (worker?.isAlive != true) {
-            Native.engineDestroy(nativeHandle)
+            release()
         } else {
-            // A blocked platform write must not leave the original muted or
-            // let JNI observe a freed handle. Reclaim it after the thread exits.
+            // A blocked platform read or write must not leave the original muted
+            // or see its recorder, track or engine handle freed. Reclaim them
+            // after the thread exits.
             Thread({
                 worker.join()
-                Native.engineDestroy(nativeHandle)
+                release()
             }, "massiveeq-capture-cleanup").start()
         }
-        runCatching { record?.release() }
-        runCatching { track?.release() }
         callbacks.quitSafely()
     }
 

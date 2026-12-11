@@ -33,6 +33,8 @@ pub enum EngineError {
     Profile(String),
     #[error("audio engine is already processing on another thread")]
     Busy,
+    #[error("This profile needs {0} input channels; Android plays stereo only.")]
+    NotStereo(u32),
 }
 
 /// What to play.
@@ -115,6 +117,11 @@ impl Engine {
     /// Control thread: compile `program` and crossfade to it.
     pub fn load(&self, program: Program<'_>) -> Result<(), EngineError> {
         let compiled = self.compile(program)?;
+        // The audio thread only has stereo in and out. A chain for other channel
+        // counts (a 7.1 HeSuVi IR takes 8 inputs) could never play.
+        if compiled.input_channels != self.channels || compiled.output_channels != self.channels {
+            return Err(EngineError::NotStereo(compiled.input_channels));
+        }
         let processor = Box::new(ProfileProcessor::new(&compiled)?);
         let mut control = self.control.lock().unwrap_or_else(|e| e.into_inner());
         while control.retired.pop().is_ok() {}
@@ -941,6 +948,31 @@ mod tests {
                 right_out[i]
             );
         }
+    }
+
+    #[test]
+    fn surround_ir_profiles_are_rejected_and_keep_the_current_chain() {
+        let wav_dir = tempfile::tempdir().unwrap();
+        let decoded_dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(wav_dir.path().join("assets")).unwrap();
+        fs::create_dir_all(decoded_dir.path().join("assets")).unwrap();
+        // A 14-channel HeSuVi IR folds 7.1 (8 inputs) into two ears.
+        let wav_path = wav_dir.path().join("assets/hesuvi.wav");
+        fs::write(&wav_path, make_wav(48_000, 14, &[0.5; 8 * 14])).unwrap();
+        decode_ir_to_file(&wav_path, &decoded_dir.path().join("assets/hesuvi.wav")).unwrap();
+
+        let engine = Engine::new(48_000, 256).unwrap();
+        for bypassed in [false, true] {
+            let error = engine.load(Program::Profile {
+                text: "Convolution: assets/hesuvi.wav\n",
+                profile_dir: decoded_dir.path().to_path_buf(),
+                trim_db: 0.0,
+                bypassed,
+            });
+            assert!(matches!(error, Err(EngineError::NotStereo(8))), "{error:?}");
+        }
+        let output = run(&engine, &vec![8192_i16; 512], 8);
+        assert!(output.iter().all(|sample| (*sample - 0.25).abs() < 1e-6));
     }
 
     #[test]
