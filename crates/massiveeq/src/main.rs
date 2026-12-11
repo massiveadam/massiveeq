@@ -488,28 +488,26 @@ fn build_ui(app: &adw::Application) {
         ),
     ]);
     let comparison_popover = gtk::Popover::new();
-    let comparison_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    comparison_box.set_margin_top(14);
-    comparison_box.set_margin_bottom(14);
-    comparison_box.set_margin_start(14);
-    comparison_box.set_margin_end(14);
-    comparison_box.set_size_request(310, 390);
-    let comparison_title = gtk::Label::new(Some("PROFILE COMPARISON"));
-    comparison_title.set_xalign(0.0);
-    comparison_title.add_css_class("panel-title");
-    comparison_box.append(&comparison_title);
+    comparison_popover.add_css_class("menu-popover");
+    // Set like the other menus (menu.rs): a title, then captioned sections.
+    // The starting sound's section is inserted above this one once the
+    // listening controls exist.
+    let comparison_box = menu::panel("A/B", None);
+    comparison_box.set_size_request(360, 560);
+    let comparison_section = menu::section(&comparison_box, "PROFILE COMPARISON");
+    comparison_section.set_vexpand(true);
 
     let comparison_stack = gtk::Stack::new();
     comparison_stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
     comparison_stack.set_transition_duration(160);
     comparison_stack.set_vexpand(true);
 
-    let comparison_setup = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let comparison_help = gtk::Label::new(Some("Choose 2–9 profiles to compare."));
-    comparison_help.set_xalign(0.0);
-    comparison_help.add_css_class("level-code");
-    comparison_setup.append(&comparison_help);
-    let comparison_candidates = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let comparison_setup = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    menu::help(
+        &comparison_setup,
+        "Choose 2–9 profiles to compare at a matched level.",
+    );
+    let comparison_candidates = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let comparison_scroll = gtk::ScrolledWindow::builder()
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -517,16 +515,16 @@ fn build_ui(app: &adw::Application) {
         .build();
     comparison_setup.append(&comparison_scroll);
     let comparison_save = gtk::Button::with_label("START COMPARISON");
-    comparison_save.add_css_class("suggested-action");
+    comparison_save.add_css_class("menu-primary");
     comparison_setup.append(&comparison_save);
     comparison_stack.add_named(&comparison_setup, Some("setup"));
 
-    let comparison_listen = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let listening_help = gtk::Label::new(Some("Tap a profile to hear it immediately."));
-    listening_help.set_xalign(0.0);
-    listening_help.add_css_class("level-code");
-    comparison_listen.append(&listening_help);
-    let comparison_listening_buttons = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    let comparison_listen = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    menu::help(
+        &comparison_listen,
+        "Tap a profile to hear it immediately, or press Alt and its number.",
+    );
+    let comparison_listening_buttons = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let comparison_listening_scroll = gtk::ScrolledWindow::builder()
         .vexpand(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
@@ -537,17 +535,21 @@ fn build_ui(app: &adw::Application) {
     comparison_actions.set_homogeneous(true);
     let comparison_edit = gtk::Button::with_label("EDIT SET");
     let comparison_delete = gtk::Button::with_label("END COMPARE");
+    for button in [&comparison_edit, &comparison_delete] {
+        button.add_css_class("menu-secondary");
+    }
     comparison_actions.append(&comparison_edit);
     comparison_actions.append(&comparison_delete);
     comparison_listen.append(&comparison_actions);
     comparison_stack.add_named(&comparison_listen, Some("listen"));
-    comparison_box.append(&comparison_stack);
+    comparison_section.append(&comparison_stack);
 
     let comparison_status = gtk::Label::new(Some("No comparison bank"));
     comparison_status.set_xalign(0.0);
     comparison_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    comparison_status.add_css_class("level-code");
-    comparison_box.append(&comparison_status);
+    comparison_status.add_css_class("menu-status");
+    comparison_status.add_css_class("menu-note");
+    comparison_section.append(&comparison_status);
     comparison_popover.set_child(Some(&comparison_box));
     let comparison_menu = gtk::MenuButton::new();
     comparison_menu.set_label("A/B");
@@ -1183,17 +1185,30 @@ fn build_ui(app: &adw::Application) {
     history_box.append(&listening_controls.undo);
     history_box.append(&listening_controls.redo);
     // A/B: the starting sound first, then the profile comparison bank.
-    if let Some(comparison_box) = comparison_ui.stack.parent().and_downcast::<gtk::Box>() {
+    if let Some(comparison_box) = comparison_ui
+        .stack
+        .parent()
+        .and_then(|section| section.parent())
+        .and_downcast::<gtk::Box>()
+    {
+        let reference = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        reference.add_css_class("menu-section");
+        let caption = gtk::Label::new(Some("STARTING SOUND"));
+        caption.add_css_class("menu-caption");
+        caption.set_xalign(0.0);
+        reference.append(&caption);
+        menu::help(
+            &reference,
+            "The sound you started from, at a matched level.",
+        );
         let reference_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         reference_row.set_homogeneous(true);
+        reference_row.set_margin_top(6);
         reference_row.append(&listening_controls.reference);
         reference_row.append(&listening_controls.capture);
-        comparison_box.prepend(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        comparison_box.prepend(&reference_row);
-        let reference_title = gtk::Label::new(Some("STARTING SOUND"));
-        reference_title.set_xalign(0.0);
-        reference_title.add_css_class("panel-title");
-        comparison_box.prepend(&reference_title);
+        reference.append(&reference_row);
+        // After the panel's title row.
+        comparison_box.insert_child_after(&reference, comparison_box.first_child().as_ref());
     }
     macro_knobs.append(&listening_controls.bass.root);
     macro_knobs.append(&listening_controls.tilt.root);
@@ -4892,11 +4907,19 @@ fn build_listening_controls(
         button.set_tooltip_text(Some(name));
         button.update_property(&[gtk::accessible::Property::Label(name)]);
     }
-    let reference = gtk::ToggleButton::with_label("Hear starting sound");
+    let reference = gtk::ToggleButton::with_label("HEAR START");
     reference.set_tooltip_text(Some(
         "Compare your captured starting sound and current EQ at the same estimated perceived level",
     ));
-    let capture = gtk::Button::with_label("Capture start");
+    let capture = gtk::Button::with_label("CAPTURE START");
+    for (button, name) in [
+        (reference.upcast_ref::<gtk::Button>(), "Hear starting sound"),
+        (&capture, "Capture start"),
+    ] {
+        button.add_css_class("menu-secondary");
+        button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        button.update_property(&[gtk::accessible::Property::Label(name)]);
+    }
     capture.set_tooltip_text(Some(
         "Use the current EQ as the new starting sound for comparison",
     ));
@@ -7449,8 +7472,10 @@ fn install_css() {
             opacity: 0.35;
         }
 
+        /* The bank sits on the popover's surface, so its hover is a lift
+           above that rather than the surface colour itself. */
         list.profile-bank > row:hover {
-            background-color: @surface;
+            background-color: alpha(@ink, 0.05);
         }
 
         list.profile-bank > row:selected {
@@ -7910,7 +7935,10 @@ fn install_css() {
             border: 1px solid @edge;
             border-radius: 4px;
             box-shadow: none;
-            padding: 6px 8px;
+            font-size: 13px;
+            font-weight: 400;
+            min-height: 38px;
+            padding: 0 12px;
         }
 
         .comparison-candidate:checked {
@@ -7930,8 +7958,10 @@ fn install_css() {
 
         .comparison-mark {
             color: @accent_color;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
             font-size: 10px;
-            font-weight: 600;
+            font-weight: 400;
+            letter-spacing: 1px;
         }
 
         entry,
@@ -8163,6 +8193,12 @@ fn install_css() {
             color: @ground;
         }
 
+        popover button.menu-secondary:checked {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
         popover button.menu-primary:disabled,
         popover button.menu-secondary:disabled {
             background: none;
@@ -8302,6 +8338,266 @@ fn install_css() {
             border-radius: 999px;
             min-height: 4px;
             min-width: 4px;
+        }
+
+        scrollbar slider:hover {
+            background-color: @dim;
+        }
+
+        /* Hover and press. Every control answers the pointer: outlined
+           controls brighten their edge over a faint fill, text controls
+           brighten their text, and lit controls keep their colour. */
+        .workspace-switcher button:hover:not(:checked),
+        .kind-picker button:hover:not(:checked),
+        .ear-picker button:hover:not(:checked),
+        .segmented button:hover:not(:checked),
+        .graph-listen button:hover:not(:checked) {
+            background-color: alpha(@ink, 0.07);
+            color: @ink;
+        }
+
+        .preset-menu > button:hover,
+        .bar-menu > button:hover,
+        dropdown > button:hover,
+        button.assign-button:hover:not(.primary),
+        .bank-actions button:hover,
+        button.footer-toggle:hover:not(:checked),
+        menubutton.footer-toggle > button:hover,
+        .listen-group menubutton > button:hover,
+        button.band-power:hover,
+        button.power:hover:not(:checked),
+        .tone-play:hover:not(:checked),
+        .tone-fix:hover,
+        .comparison-candidate:hover:not(:checked),
+        .comparison-listen:hover:not(.active) {
+            background-color: alpha(@ink, 0.08);
+            border-color: alpha(@ink, 0.65);
+            color: @ink;
+        }
+
+        entry:hover,
+        spinbutton:hover {
+            border-color: alpha(@ink, 0.35);
+        }
+
+        .accent-swatch:hover:not(:checked) {
+            box-shadow: inset 0 0 0 1px alpha(@ink, 0.5);
+        }
+
+        button.menu-action:hover {
+            background-color: alpha(@ink, 0.07);
+        }
+
+        button.popover-action:hover,
+        button.bar-icon:hover {
+            background-color: alpha(@ink, 0.07);
+        }
+
+        /* Lit controls deepen their own colour under the pointer. */
+        button.footer-toggle:checked:hover,
+        .comparison-candidate:checked:hover {
+            background-color: alpha(@accent_bg_color, 0.22);
+        }
+
+        .listen-group button.footer-toggle:checked:hover {
+            background-color: alpha(@signal_red, 0.22);
+        }
+
+        button.save-button:hover,
+        button.assign-button.primary:hover,
+        button.suggested-action:hover:not(:disabled),
+        .comparison-listen.active:hover,
+        checkbutton:hover check:checked,
+        switch:hover:checked {
+            background-color: shade(@accent_bg_color, 1.12);
+            border-color: shade(@accent_bg_color, 1.12);
+        }
+
+        .update-button:hover {
+            background-color: alpha(@accent_bg_color, 0.14);
+        }
+
+        .workspace-switcher button:checked:hover,
+        .kind-picker button:checked:hover,
+        .ear-picker button:checked:hover,
+        .segmented button:checked:hover:not(:disabled),
+        .graph-listen button:checked:hover,
+        button.view-toggle:checked:hover {
+            background-color: shade(@ink, 0.92);
+        }
+
+        checkbutton:hover check:not(:checked) {
+            border-color: @dim;
+        }
+
+        switch:hover:not(:checked) {
+            background-color: @edge;
+        }
+
+        scale:hover slider {
+            box-shadow: 0 0 0 4px alpha(@ink, 0.12);
+        }
+
+        /* Pressed: one step past hover. */
+        .preset-menu > button:active,
+        .bar-menu > button:active,
+        dropdown > button:active,
+        button.assign-button:active:not(.primary),
+        .bank-actions button:active,
+        button.footer-toggle:active:not(:checked),
+        .listen-group menubutton > button:active,
+        button.band-power:active,
+        button.power:active:not(:checked),
+        .tone-play:active:not(:checked),
+        .tone-fix:active,
+        .comparison-candidate:active:not(:checked),
+        .comparison-listen:active:not(.active),
+        .workspace-switcher button:active:not(:checked),
+        .kind-picker button:active:not(:checked),
+        .ear-picker button:active:not(:checked),
+        .segmented button:active:not(:checked),
+        button.band-chip:active,
+        button.menu-action:active,
+        button.popover-action:active {
+            background-color: alpha(@ink, 0.13);
+        }
+
+        button.save-button:active,
+        button.assign-button.primary:active,
+        button.suggested-action:active {
+            background-color: shade(@accent_bg_color, 0.88);
+        }
+
+        /* Rows in drop-down lists and menus light under the pointer. */
+        popover listview > row,
+        popover.menu modelbutton {
+            border-radius: 4px;
+            transition: background-color 120ms ease-out;
+        }
+
+        popover listview > row:hover,
+        popover.menu modelbutton:hover {
+            background-color: alpha(@ink, 0.08);
+        }
+
+        popover listview > row:selected,
+        popover listview > row:active {
+            background-color: alpha(@ink, 0.12);
+        }
+
+        list.profile-bank > row:active {
+            background-color: alpha(@ink, 0.1);
+        }
+
+        /* TONE GEN and its menu read as one control. While the tone plays,
+           the arrow takes the same red, behind a quieter divider. */
+        .listen-group menubutton > button:checked {
+            background-color: alpha(@ink, 0.1);
+            border-color: alpha(@ink, 0.45);
+            color: @ink;
+        }
+
+        .listen-group button.footer-toggle:checked {
+            border-right-color: alpha(@signal_red, 0.4);
+        }
+
+        .listen-group button.footer-toggle:checked + menubutton > button {
+            background-color: alpha(@signal_red, 0.14);
+            border-color: @signal_red;
+            color: @signal_red;
+        }
+
+        .listen-group button.footer-toggle:checked + menubutton > button:hover,
+        .listen-group button.footer-toggle:checked + menubutton > button:checked {
+            background-color: alpha(@signal_red, 0.22);
+        }
+
+        /* Alert dialogs (update, restart, delete account): the display's
+           black panel and hairline, with menu-style buttons, instead of
+           Adwaita's grey sheet. */
+        dialog.alert sheet,
+        floating-sheet > sheet {
+            background-color: @surface;
+            border: 1px solid @edge;
+            border-radius: 8px;
+            box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
+            color: @ink;
+        }
+
+        floating-sheet > dimming {
+            background-color: rgba(0, 0, 0, 0.55);
+        }
+
+        dialog.alert .message-area {
+            padding: 28px 28px 22px 28px;
+        }
+
+        dialog.alert .message-area .title-2,
+        dialog.alert .message-area .title-4 {
+            font-family: "Inter Display", "Inter", sans-serif;
+            font-size: 20px;
+            font-weight: 400;
+        }
+
+        dialog.alert .message-area .body {
+            color: @dim;
+            font-size: 13px;
+        }
+
+        dialog.alert .response-area {
+            border-top: 1px solid @rule;
+            padding: 16px 20px 18px 20px;
+        }
+
+        dialog.alert .response-area > button {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 0;
+            box-shadow: none;
+            color: @ink;
+            font-family: "JetBrains Mono", "Adwaita Mono", monospace;
+            font-size: 11px;
+            font-weight: 400;
+            letter-spacing: 1px;
+            min-height: 34px;
+            padding: 0 14px;
+        }
+
+        dialog.alert .response-area > button:hover {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        dialog.alert .response-area > button.suggested,
+        dialog.alert .response-area > button.suggested-action {
+            background-color: @ink;
+            border-color: @ink;
+            color: @ground;
+        }
+
+        dialog.alert .response-area > button.suggested:hover,
+        dialog.alert .response-area > button.suggested-action:hover {
+            background-color: @ground;
+            color: @ink;
+        }
+
+        dialog.alert .response-area > button.destructive,
+        dialog.alert .response-area > button.destructive-action {
+            border-color: alpha(@signal_red, 0.6);
+            color: @signal_red;
+        }
+
+        dialog.alert .response-area > button.destructive:hover,
+        dialog.alert .response-area > button.destructive-action:hover {
+            background-color: @signal_red;
+            border-color: @signal_red;
+            color: @ground;
+        }
+
+        dialog.alert .response-area > button:active {
+            background-color: shade(@ink, 0.8);
+            color: @ground;
         }
         
         /* The Input view: the same instrument printed on paper. Ink on
@@ -8593,6 +8889,90 @@ fn install_css() {
 
         .paper separator {
             background-color: @paper_rule;
+        }
+
+        /* Hover and press on paper, in ink rather than light. */
+        .paper .workspace-switcher button:hover:not(:checked),
+        .paper .kind-picker button:hover:not(:checked),
+        .paper .ear-picker button:hover:not(:checked),
+        .paper .segmented button:hover:not(:checked),
+        .paper .graph-listen button:hover:not(:checked),
+        .paper button.menu-action:hover,
+        .paper button.popover-action:hover,
+        .paper button.bar-icon:hover {
+            background-color: alpha(@paper_ink, 0.07);
+            color: @paper_ink;
+        }
+
+        .paper .preset-menu > button:hover,
+        .paper .bar-menu > button:hover,
+        .paper dropdown > button:hover,
+        .paper button.assign-button:hover:not(.primary),
+        .paper .bank-actions button:hover,
+        .paper button.footer-toggle:hover:not(:checked),
+        .paper menubutton.footer-toggle > button:hover,
+        .paper button.band-power:hover,
+        .paper button.power:hover:not(:checked),
+        .paper button.band-chip:hover {
+            background-color: alpha(@paper_ink, 0.07);
+            border-color: alpha(@paper_ink, 0.55);
+            color: @paper_ink;
+        }
+
+        .paper entry:hover,
+        .paper spinbutton:hover {
+            border-color: alpha(@paper_ink, 0.5);
+        }
+
+        .paper .workspace-switcher button:checked:hover,
+        .paper .kind-picker button:checked:hover,
+        .paper .ear-picker button:checked:hover,
+        .paper .segmented button:checked:hover:not(:disabled),
+        .paper .graph-listen button:checked:hover,
+        .paper button.view-toggle:checked:hover {
+            background-color: mix(@paper_ink, @paper_dim, 0.5);
+        }
+
+        .paper checkbutton:hover check:not(:checked) {
+            border-color: @paper_ink;
+        }
+
+        .paper checkbutton:hover check:checked {
+            background-color: shade(@accent_paper, 1.15);
+            border-color: shade(@accent_paper, 1.15);
+        }
+
+        .paper switch:hover:not(:checked) {
+            background-color: @paper_edge;
+        }
+
+        .paper scale:hover slider {
+            box-shadow: 0 0 0 4px alpha(@paper_ink, 0.12);
+        }
+
+        .paper popover listview > row:hover,
+        .paper popover.menu modelbutton:hover,
+        .paper list.profile-bank > row:hover {
+            background-color: alpha(@paper_ink, 0.07);
+        }
+
+        .paper .preset-menu > button:active,
+        .paper .bar-menu > button:active,
+        .paper dropdown > button:active,
+        .paper button.footer-toggle:active:not(:checked),
+        .paper button.band-power:active,
+        .paper button.power:active:not(:checked),
+        .paper .workspace-switcher button:active:not(:checked),
+        .paper .kind-picker button:active:not(:checked),
+        .paper .ear-picker button:active:not(:checked),
+        .paper .segmented button:active:not(:checked),
+        .paper button.band-chip:active,
+        .paper button.menu-action:active {
+            background-color: alpha(@paper_ink, 0.13);
+        }
+
+        .paper scrollbar slider:hover {
+            background-color: @paper_dim;
         }
         "#,
     );

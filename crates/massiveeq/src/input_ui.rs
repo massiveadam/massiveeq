@@ -1283,6 +1283,9 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let voice_popover = gtk::Popover::new();
     voice_popover.add_css_class("menu-popover");
     voice_popover.set_child(Some(&voice_box));
+    // VOICE and PLUGINS sit at the window's right edge: open their wide
+    // menus toward the window rather than past the screen's edge.
+    voice_popover.set_halign(gtk::Align::End);
     voice.set_popover(Some(&voice_popover));
     body.append(&managed);
     let advanced_box = crate::menu::panel("Advanced plugins", None);
@@ -1297,6 +1300,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let advanced_popover = gtk::Popover::new();
     advanced_popover.add_css_class("menu-popover");
     advanced_popover.set_child(Some(&advanced_box));
+    advanced_popover.set_halign(gtk::Align::End);
     advanced.set_popover(Some(&advanced_popover));
     let save_status = gtk::Label::new(None);
     save_status.set_xalign(0.0);

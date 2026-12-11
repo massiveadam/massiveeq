@@ -10,6 +10,16 @@
   and F-Droid installs leave updates to the store. Turn automatic checks off in
   Settings.
 
+### Changed
+
+- **Linux:** buttons, menus, list rows, switches, checkboxes and sliders in the
+  editor respond when you point at or press them. Rows in drop-down lists and
+  the profile list now visibly highlight.
+- **Linux:** the update, restart and other confirmation dialogs match the
+  editor's style instead of the default grey.
+- **Linux:** the A/B menu uses the same layout and type as the other menus,
+  with roomier profile rows.
+
 ### Fixed
 
 - Saving a profile with a frequency that has exactly three decimals (such as
@@ -30,6 +40,10 @@
   delete.
 - **Linux:** changing a profile's target bass or treble starts a sync, like
   other profile edits.
+- **Linux:** the arrow beside TONE GEN turns red with the button while the
+  tone plays, and no longer shows a white block while its menu is open.
+- **Linux:** the SYNC, VOICE and PLUGINS menus open toward the window, so they
+  are no longer cut off when the window is at the edge of the screen.
 - **Sync server:** cleanup no longer removes a stored file that a device was
   just told it could reuse.
 - **Android:** if the Shizuku engine stops on an audio error, other apps' sound

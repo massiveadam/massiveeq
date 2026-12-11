@@ -247,6 +247,9 @@ pub fn account_menu(client: Client, window: &adw::ApplicationWindow) -> gtk::Men
 
     let popover = gtk::Popover::new();
     popover.set_child(Some(&content));
+    // SYNC sits at the header's right end: open toward the window so the
+    // menu is not cut off when the window is at the screen's edge.
+    popover.set_halign(gtk::Align::End);
     menu.set_popover(Some(&popover));
 
     let ui = Rc::new(Ui {
