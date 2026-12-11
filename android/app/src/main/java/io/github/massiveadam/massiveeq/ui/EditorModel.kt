@@ -278,6 +278,23 @@ class EditorModel(private val controller: Controller) : ViewModel() {
         }
     }
 
+    /**
+     * Makes the impulse response at [path] the profile's convolution, or
+     * removes it when null. Returns the problem, or null when it worked.
+     * Reloads the profile afterwards; undo history starts again, because
+     * undoing past the change would drop the IR without removing its file.
+     */
+    suspend fun setImpulse(path: String?, channels: ChannelSelection): String? {
+        val id = _state.value.profileId ?: return "No profile is open"
+        flushPending()
+        val result = runCatching { controller.withLibrary { it.setConvolution(id, path, channels) } }
+        val profile = result.getOrElse { return it.message ?: "Could not change the impulse response" }
+        controller.libraryChanged()
+        _state.update { it.copy(profileId = null) }
+        open(profile)
+        return null
+    }
+
     /** Saves an edit still waiting for its debounce, e.g. before switching profiles. */
     suspend fun flushPending() {
         val s = _state.value

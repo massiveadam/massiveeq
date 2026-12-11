@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Android:** add, replace or remove a profile's impulse response from the
+  editor's **IR** button. Choose which ears a mono IR plays on; the EQ bands
+  apply on top, and the IR syncs with the profile.
 - **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
   mode, or when Shizuku needs attention, it opens the app instead.
 
