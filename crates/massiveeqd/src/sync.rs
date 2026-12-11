@@ -195,6 +195,17 @@ impl SyncHandle {
             .await
             .map_err(|error| error.to_string())?
     }
+
+    /// Like `blocking`, for calls that change the saved account (sign-in,
+    /// sign-out, server change, deletion). Waits for a running sync, which
+    /// saves the state it loaded and would otherwise undo the change.
+    pub async fn exclusive<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&SyncHandle) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let _running = self.inner.running.lock().await;
+        self.blocking(work).await
+    }
 }
 
 /// The library as the daemon holds it in memory, locked per operation.

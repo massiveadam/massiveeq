@@ -681,12 +681,18 @@ impl Service {
         let server = server.trim().trim_end_matches('/').to_owned();
         massiveeq_sync::validate_server_url(&server)
             .map_err(|message| fdo::Error::InvalidArgs(message.into()))?;
-        let mut state = self.sync.load();
-        if state.server != server {
-            state.sign_out();
-            state.server = server;
-            self.sync.save(&state).map_err(failed)?;
-        }
+        self.sync
+            .exclusive(move |sync| {
+                let mut state = sync.load();
+                if state.server != server {
+                    state.sign_out();
+                    state.server = server;
+                    sync.save(&state).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(fdo::Error::Failed)?;
         Ok(self.sync.status().to_string())
     }
 
@@ -705,7 +711,7 @@ impl Service {
     async fn sync_finish_sign_in(&self, email: &str, code: &str) -> fdo::Result<String> {
         let (email, code) = (email.trim().to_owned(), code.trim().to_owned());
         self.sync
-            .blocking(move |sync| {
+            .exclusive(move |sync| {
                 let mut state = sync.load();
                 let device = crate::sync::device_name();
                 let signed = massiveeq_sync::Http::new(&state.server, None)
@@ -743,7 +749,7 @@ impl Service {
 
     async fn sync_sign_out(&self) -> fdo::Result<String> {
         self.sync
-            .blocking(|sync| {
+            .exclusive(|sync| {
                 let mut state = sync.load();
                 if state.signed_in() {
                     // Best effort: signing out must work offline too.
@@ -760,7 +766,7 @@ impl Service {
 
     async fn sync_delete_account(&self) -> fdo::Result<String> {
         self.sync
-            .blocking(|sync| {
+            .exclusive(|sync| {
                 let mut state = sync.load();
                 massiveeq_sync::Http::new(&state.server, state.token.clone())
                     .delete_account()
