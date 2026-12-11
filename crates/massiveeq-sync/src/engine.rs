@@ -614,18 +614,17 @@ mod tests {
         let mut pc = Device::new("PC");
         let mut phone = Device::new("Phone");
         let id = pc.create("HD 600", A);
-        std::fs::write(
-            pc.storage.profile_dir(&id).join("assets/ir.wav"),
-            b"impulse",
-        )
-        .unwrap();
+        // Only files the profile uses travel; a curve always does.
+        let curves = pc.storage.profile_dir(&id).join("curves");
+        std::fs::create_dir_all(&curves).unwrap();
+        std::fs::write(curves.join("target.json"), b"{}").unwrap();
 
         assert_eq!(pc.sync(&server).pushed, 1);
         assert_eq!(phone.sync(&server).pulled, 1);
         assert_eq!(phone.texts()["HD 600"], A);
         assert_eq!(
-            std::fs::read(phone.storage.profile_dir(&id).join("assets/ir.wav")).unwrap(),
-            b"impulse"
+            std::fs::read(phone.storage.profile_dir(&id).join("curves/target.json")).unwrap(),
+            b"{}"
         );
 
         phone.edit(&id, B);

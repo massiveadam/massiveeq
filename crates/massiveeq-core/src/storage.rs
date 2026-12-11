@@ -404,6 +404,20 @@ impl Storage {
         Ok(files)
     }
 
+    /// [`Self::profile_files`] without the impulse responses the profile no
+    /// longer uses, for sync. Replacing or removing an impulse response leaves
+    /// the old file behind (an editor may still undo to it); other devices
+    /// need only the ones in use, and Android loads every asset it is sent.
+    pub fn shared_profile_files(&self, id: &str) -> Result<Vec<String>, StorageError> {
+        let text = read_text(&self.profile_path(id), MAX_PROFILE_BYTES)?;
+        let document = parse_text("", &text);
+        Ok(self
+            .profile_files(id)?
+            .into_iter()
+            .filter(|path| is_shared_file(&document, path))
+            .collect())
+    }
+
     /// Writes a whole profile received from sync: its record, its text, and
     /// exactly `files` in its folder. Creates the profile when `id` is new.
     /// Text and assets are validated together before replacing stored files.
@@ -914,6 +928,17 @@ fn validate_curve_metadata(
 }
 
 /// Profile subfolders whose files sync carries.
+/// Whether a profile's file goes with it to other devices: every curve, and
+/// the impulse responses its text uses.
+pub fn is_shared_file(document: &ProfileDocument, path: &str) -> bool {
+    path.strip_prefix("assets/").is_none_or(|name| {
+        document
+            .convolutions
+            .iter()
+            .any(|convolution| convolution.path.file_name().and_then(|n| n.to_str()) == Some(name))
+    })
+}
+
 pub const SYNC_FOLDERS: [&str; 2] = ["assets", "curves"];
 
 /// A profile-relative file path sync may carry: one level inside `assets/`
@@ -1638,6 +1663,40 @@ mod tests {
             .unwrap();
         let curves = storage.add_placement(&library, &profile.id, None).unwrap();
         assert!(curves.placements.is_empty() && curves.measurement.is_some());
+    }
+
+    #[test]
+    fn replaced_impulse_responses_stay_on_this_device_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        let profile = storage.create_profile(&mut library, "Room").unwrap();
+        let source = temp.path().join("room.wav");
+        write_test_wav_channels(&source, 2);
+        for _ in 0..3 {
+            storage
+                .set_convolution(&library, &profile.id, &source, ChannelSelection::All)
+                .unwrap();
+        }
+        // The old files stay for undo, but only the one in use is shared.
+        let assets = |files: Vec<String>| {
+            files
+                .into_iter()
+                .filter(|path| path.starts_with("assets/"))
+                .count()
+        };
+        assert_eq!(assets(storage.profile_files(&profile.id).unwrap()), 3);
+        assert_eq!(
+            assets(storage.shared_profile_files(&profile.id).unwrap()),
+            1
+        );
+        storage
+            .put_profile(&mut library, &profile.id, "Room", "Preamp: -1 dB", 0.0)
+            .unwrap();
+        assert_eq!(
+            assets(storage.shared_profile_files(&profile.id).unwrap()),
+            0
+        );
     }
 
     #[test]

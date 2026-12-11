@@ -146,7 +146,20 @@ impl FilterHost {
                 match compile_output_with_edits(storage, library, device, settings, edits) {
                     Ok(value) => value,
                     Err(error) => {
-                        self.errors.insert(key, error.to_string());
+                        self.errors.insert(key.clone(), error.to_string());
+                        // The running chain was built for the old rate, and
+                        // the engine keeps silent rather than play it at
+                        // another one. Pass the audio through until the
+                        // profile compiles again.
+                        if let Some(active) = self.filters.get_mut(&key)
+                            && active.sample_rate != settings.sample_rate
+                            && let Ok(processor) = pass_through(settings, device.channels, active)
+                            && active.filter.update(processor).is_ok()
+                        {
+                            active.revision = 0;
+                            active.sample_rate = settings.sample_rate;
+                            active.quantum = settings.quantum;
+                        }
                         continue;
                     }
                 };
@@ -424,6 +437,19 @@ fn added_buffer_latency_frames(
     block_frames.saturating_mul(cycles)
 }
 
+/// Compiles `profile` for the rate the output runs at, leaving out the bands,
+/// tilt shelves and GraphicEQ points that rate cannot play, as macOS does.
+/// PipeWire may move a sink to a lower rate, such as 44.1 kHz for music or
+/// 16 kHz for a Bluetooth call, while a band sits above the new Nyquist.
+fn compile_for_rate(
+    profile: &massiveeq_core::ProfileDocument,
+    options: &CompileOptions,
+) -> std::result::Result<CompiledProfile, massiveeq_dsp::CompileError> {
+    let mut fitted = profile.clone();
+    massiveeq_core::fit_to_sample_rate(&mut fitted, f64::from(options.sample_rate));
+    compile_profile(&fitted, options)
+}
+
 fn compile_reference(
     edit: &crate::live_edit::Session,
     profile: &massiveeq_core::ProfileDocument,
@@ -441,7 +467,7 @@ fn compile_reference(
     if let Some(compiled) = cache.get(&key) {
         return Ok(compiled.clone());
     }
-    let compiled = compile_profile(profile, options)?;
+    let compiled = compile_for_rate(profile, options)?;
     cache.insert(key, compiled.clone());
     Ok(compiled)
 }
@@ -481,7 +507,7 @@ fn compile_output_with_edits(
             manual_trim_db: edit.trim,
             profile_dir: storage.profile_dir(id),
         };
-        let mut current = compile_profile(&edit.draft, &options)?;
+        let mut current = compile_for_rate(&edit.draft, &options)?;
         let mut revision = profile_revision(
             &edit.draft,
             edit.trim,
@@ -615,7 +641,7 @@ fn compile_runtime_profile(
         manual_trim_db: trim,
         profile_dir: storage.profile_dir(profile_id),
     };
-    let active = compile_profile(&profile, &options)?;
+    let active = compile_for_rate(&profile, &options)?;
     let compiled = if bypassed {
         // Filters Off retains the active profile's clipping-safe perceived
         // level and reported endpoint latency. This makes it a comparison of
@@ -684,7 +710,7 @@ fn compile_comparison_with_edits(
         let (profile, trim) = edit
             .map(|edit| (edit.draft.clone(), edit.trim))
             .unwrap_or(saved);
-        let mut compiled = compile_profile(
+        let mut compiled = compile_for_rate(
             &profile,
             &CompileOptions {
                 sample_rate: settings.sample_rate,
@@ -779,6 +805,20 @@ fn compile_comparison_with_edits(
         settings.sample_rate, settings.quantum, device.channels
     ));
     Ok((selected, stable_hash(&signature)))
+}
+
+/// Unprocessed audio at `settings`' rate for a running filter, with its
+/// input channels and reported latency, so it needs no new sink.
+fn pass_through(
+    settings: device::GraphSettings,
+    output_channels: u32,
+    active: &ActiveFilter,
+) -> Result<Box<ProfileProcessor>> {
+    let mut dry =
+        compile_bypass_with_gain(settings.sample_rate, settings.quantum, output_channels, 0.0);
+    widen_input(&mut dry, active.input_channels)?;
+    dry.latency_frames = active.latency_frames;
+    Ok(Box::new(ProfileProcessor::new(&dry)?))
 }
 
 /// Dry audio at `gain_db`, taking the same input channels as `active` so that
@@ -1219,6 +1259,53 @@ mod tests {
         assert!(
             (perceived_output_level_db(&filtered) - perceived_output_level_db(&dry)).abs() < 1e-9
         );
+    }
+
+    #[test]
+    fn a_profile_with_bands_above_a_new_rates_nyquist_still_compiles() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = Library::default();
+        let profile = storage.create_profile(&mut library, "Bright").unwrap();
+        storage
+            .put_profile(
+                &mut library,
+                &profile.id,
+                "Bright",
+                "Preamp: -4 dB\nFilter: ON PK Fc 1000 Hz Gain -3 dB Q 1\n\
+                 Filter: ON HSC Fc 10000 Hz Gain 4 dB Q 0.7\n\
+                 Filter: ON PK Fc 21000 Hz Gain 2 dB Q 2\n\
+                 GraphicEQ: 100 0; 4000 2; 20000 6",
+                0.0,
+            )
+            .unwrap();
+        let device = DeviceInfo {
+            key: DeviceKey {
+                backend: "test".into(),
+                stable_id: "headset".into(),
+                route: "stereo".into(),
+            },
+            node_name: "test.headset".into(),
+            description: "Headset".into(),
+            channels: 2,
+            connected: true,
+            assigned_profile: Some(profile.id.clone()),
+            bypassed: false,
+            is_default: false,
+        };
+        library
+            .assignments
+            .insert(device.key.as_storage_key(), profile.id);
+        // 44.1 kHz music and a 16 kHz Bluetooth call put bands past Nyquist.
+        for sample_rate in [48_000, 44_100, 16_000] {
+            let settings = device::GraphSettings {
+                sample_rate,
+                quantum: 1_024,
+            };
+            let (compiled, _) =
+                compile_runtime_profile(&storage, &library, &device, settings, false).unwrap();
+            assert_eq!(compiled.sample_rate, sample_rate);
+        }
     }
 
     #[test]

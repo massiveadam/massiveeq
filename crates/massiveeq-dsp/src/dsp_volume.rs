@@ -1,5 +1,5 @@
 use massiveeq_core::{level_gain, volume_level};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Most channels a MassiveEQ sink takes in (7.1).
 pub const MAX_CHANNELS: usize = 8;
@@ -14,11 +14,11 @@ const SILENT: f32 = 1e-7;
 /// thread writes this; the real-time thread only reads it.
 pub struct DspVolume {
     channels: usize,
-    /// The user's volume levels (0 to 1, as desktops show them) per sink
-    /// channel, as f32 bits.
-    levels: [AtomicU32; MAX_CHANNELS],
-    /// The linear volumes PipeWire applies per sink channel, as f32 bits.
-    applied: [AtomicU32; MAX_CHANNELS],
+    /// Per sink channel, the user's volume level (0 to 1, as desktops show
+    /// it) and the linear volume PipeWire applies, as one pair of f32 bits.
+    /// One atomic keeps the real-time thread from pairing a new volume with
+    /// an old level, which for one cycle could boost by tens of decibels.
+    volumes: [AtomicU64; MAX_CHANNELS],
     muted: AtomicBool,
     /// PipeWire reports a new sink at 100% before the saved level is put
     /// back. The level follows reports only once the service restored it.
@@ -29,8 +29,7 @@ impl DspVolume {
     pub fn new(channels: usize, level: f64) -> Self {
         Self {
             channels: channels.clamp(1, MAX_CHANNELS),
-            levels: std::array::from_fn(|_| AtomicU32::new((level as f32).to_bits())),
-            applied: std::array::from_fn(|_| AtomicU32::new(1.0_f32.to_bits())),
+            volumes: std::array::from_fn(|_| AtomicU64::new(pack(level as f32, 1.0))),
             muted: AtomicBool::new(false),
             armed: AtomicBool::new(false),
         }
@@ -40,7 +39,8 @@ impl DspVolume {
         self.armed.store(true, Ordering::Release);
     }
 
-    /// Linear PipeWire channel volumes, as the sink reports them.
+    /// Linear PipeWire channel volumes, as the sink reports them. Called from
+    /// one thread only.
     pub fn set_channel_volumes(&self, volumes: &[f32]) {
         if volumes.is_empty() {
             return;
@@ -48,13 +48,15 @@ impl DspVolume {
         let armed = self.armed.load(Ordering::Acquire);
         for channel in 0..self.channels {
             let volume = volumes[channel.min(volumes.len() - 1)].max(0.0);
-            self.applied[channel].store(volume.to_bits(), Ordering::Relaxed);
-            if armed {
-                self.levels[channel].store(
-                    (volume_level(volume as f64) as f32).to_bits(),
-                    Ordering::Relaxed,
-                );
-            }
+            // Only the sink's PipeWire thread writes, so the level read here
+            // is still current when the pair is stored.
+            let slot = &self.volumes[channel];
+            let level = if armed {
+                volume_level(volume as f64) as f32
+            } else {
+                unpack(slot.load(Ordering::Relaxed)).0
+            };
+            slot.store(pack(level, volume), Ordering::Relaxed);
         }
     }
 
@@ -64,10 +66,10 @@ impl DspVolume {
 
     /// The loudest channel's level, which is what desktops show.
     pub fn level(&self) -> f64 {
-        self.levels
+        self.volumes
             .iter()
             .take(self.channels)
-            .map(|level| f32::from_bits(level.load(Ordering::Relaxed)) as f64)
+            .map(|volume| unpack(volume.load(Ordering::Relaxed)).0 as f64)
             .fold(0.0, f64::max)
     }
 
@@ -75,24 +77,36 @@ impl DspVolume {
     #[inline]
     pub fn gain(&self, channel: usize) -> f32 {
         let channel = channel.min(self.channels - 1);
-        let applied = f32::from_bits(self.applied[channel].load(Ordering::Relaxed));
+        let (level, applied) = unpack(self.volumes[channel].load(Ordering::Relaxed));
         if self.muted.load(Ordering::Relaxed) || applied < SILENT {
             return 0.0;
         }
-        let level = f32::from_bits(self.levels[channel].load(Ordering::Relaxed));
         (level_gain(level as f64) / applied as f64) as f32
     }
 
     /// The total gain from the sink's input to the speakers for a channel.
     #[cfg(test)]
     fn net_gain(&self, channel: usize) -> f32 {
-        self.gain(channel) * f32::from_bits(self.applied[channel].load(Ordering::Relaxed))
+        self.gain(channel) * unpack(self.volumes[channel].load(Ordering::Relaxed)).1
     }
+}
+
+/// A level and an applied volume as one atomic value.
+fn pack(level: f32, applied: f32) -> u64 {
+    (u64::from(level.to_bits()) << 32) | u64::from(applied.to_bits())
+}
+
+fn unpack(bits: u64) -> (f32, f32) {
+    (
+        f32::from_bits((bits >> 32) as u32),
+        f32::from_bits(bits as u32),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn db(gain: f32) -> f32 {
         20.0 * gain.log10()
@@ -124,6 +138,28 @@ mod tests {
         volume.set_muted(false);
         volume.set_channel_volumes(&[0.0, 0.0]);
         assert_eq!(volume.gain(0), 0.0);
+    }
+
+    #[test]
+    fn a_volume_drop_never_pairs_the_new_volume_with_the_old_level() {
+        let volume = Arc::new(DspVolume::new(1, 1.0));
+        volume.arm();
+        let writer = {
+            let volume = volume.clone();
+            std::thread::spawn(move || {
+                for _ in 0..20_000 {
+                    volume.set_channel_volumes(&[1.0]);
+                    volume.set_channel_volumes(&[1e-4]);
+                }
+            })
+        };
+        // Whatever the timing, the gain comes from one consistent level and
+        // volume: 1 at full volume, about 41 at 1e-4. A torn pair (the old
+        // full level over the new 1e-4 volume) would be 10,000, or +80 dB.
+        while !writer.is_finished() {
+            assert!(volume.gain(0) < 100.0);
+        }
+        writer.join().unwrap();
     }
 
     #[test]

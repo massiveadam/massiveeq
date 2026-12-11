@@ -35,6 +35,27 @@
 - **Android:** playback-capture mode also pauses about 10 seconds after nothing
   is playing and resumes when an app starts, so the phone can sleep. When it
   resumes, about a second of unprocessed audio plays before the EQ takes over.
+- **Linux:** when PipeWire switches an output to a lower rate, such as 44.1 kHz
+  music or a 16 kHz Bluetooth call, bands, tilt and GraphicEQ points above what
+  that rate can play are left out, as on macOS. Before, the profile failed to
+  build and the output stayed silent. If a profile still cannot be built for the
+  new rate, audio now plays without EQ instead of going silent.
+- **Linux:** an output's left and right channels can no longer swap after the
+  audio buffer overflows.
+- **Linux:** a sharp volume drop can no longer cause a very loud burst for a
+  moment.
+- Impulse responses whose rate differs from the output's now play at the same
+  level as at their own rate. Resampling made them louder when the output rate
+  was higher (about 13 dB from 44.1 kHz to 192 kHz) and quieter when lower.
+  Loudness matching already evened out the overall level, so most profiles sound
+  the same; the curve and level readouts move, and left and right impulse
+  responses recorded at different rates are now balanced.
+- Impulse responses a profile no longer uses are no longer synced.
+  After many replacements, **Android** could refuse the profile with "too many
+  impulse response assets"; it recovers the next time that profile is edited
+  and synced.
+- Profiles with thousands of `Preamp:` lines, or a very wide `BW Oct` band just
+  below the top of the range, no longer break the graph or fail to play.
 
 ## 1.2.2 — 2026-12-10
 

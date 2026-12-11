@@ -64,7 +64,7 @@ pub fn read_profile(
     };
     let text = std::fs::read_to_string(storage.profile_path(id))?;
     let mut files = BTreeMap::new();
-    for path in storage.profile_files(id)? {
+    for path in storage.shared_profile_files(id)? {
         let bytes = std::fs::read(storage.profile_dir(id).join(&path))?;
         files.insert(
             path,
@@ -115,13 +115,21 @@ pub fn write_profile(
     if current_hash(storage, library, id)?.as_deref() != expected {
         return Ok(None);
     }
+    // Older versions also sent impulse responses the profile no longer uses.
+    // Leave them out, which removes any left here.
+    let document = massiveeq_core::parse_text("", &content.text);
+    let files = files
+        .iter()
+        .filter(|(path, _)| massiveeq_core::storage::is_shared_file(&document, path))
+        .cloned()
+        .collect::<Vec<_>>();
     storage.write_synced_profile(
         library,
         id,
         &content.name,
         content.trim_db,
         &content.text,
-        files,
+        &files,
     )?;
     current_hash(storage, library, id)
 }
@@ -177,5 +185,38 @@ impl Local for StorageLocal<'_> {
             .values()
             .map(|p| p.name.clone())
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn impulse_responses_a_profile_no_longer_uses_are_not_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
+        let mut library = storage.load_library().unwrap();
+        let content = Content {
+            name: "Room".into(),
+            trim_db: 0.0,
+            text: "Preamp: -2 dB\n".into(),
+            files: BTreeMap::new(),
+        };
+        let files = [
+            ("assets/old.wav".to_owned(), b"old".to_vec()),
+            ("curves/target.json".to_owned(), b"{}".to_vec()),
+        ];
+        let written = write_profile(&storage, &mut library, "abc-1", None, &content, &files)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            Some(written),
+            current_hash(&storage, &library, "abc-1").unwrap()
+        );
+        assert_eq!(
+            storage.profile_files("abc-1").unwrap(),
+            vec!["curves/target.json"]
+        );
     }
 }

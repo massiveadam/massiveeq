@@ -1,6 +1,6 @@
 use massiveeq_core::{
-    GraphicPoint, ProfileAnalysis, ProfileDocument, analysis::graphic_gain_db, analyze_profile,
-    analyze_profile_preview, parse_text, tilt_filters,
+    ProfileAnalysis, ProfileDocument, analyze_profile, analyze_profile_preview, fit_to_sample_rate,
+    parse_text,
 };
 use massiveeq_dsp::{
     CompileOptions, ProfileProcessor, attenuate_for_comparison, compile_bypass_with_gain,
@@ -95,33 +95,6 @@ pub(crate) fn processor(
         .map_err(|error| error.to_string())
 }
 
-// The output rate can change with a device profile, especially on Bluetooth.
-// Adapt the processing copy and keep the original profile editable and portable.
-fn fit_to_sample_rate(document: &mut ProfileDocument, sample_rate: f64) {
-    let limit = sample_rate / 2.0;
-    document.filters.retain(|filter| filter.frequency < limit);
-    let tilt = tilt_filters(document.tilt_db_per_octave);
-    if tilt.iter().any(|filter| filter.frequency >= limit) {
-        document
-            .filters
-            .extend(tilt.into_iter().filter(|filter| filter.frequency < limit));
-        document.tilt_db_per_octave = 0.0;
-    }
-    for equalizer in &mut document.graphic_eqs {
-        if equalizer
-            .points
-            .last()
-            .is_some_and(|point| point.frequency >= limit)
-        {
-            // Preserve interpolation up to the last frequency the device can play.
-            let frequency = limit.next_down();
-            let gain_db = graphic_gain_db(equalizer, frequency);
-            equalizer.points.retain(|point| point.frequency < frequency);
-            equalizer.points.push(GraphicPoint { frequency, gain_db });
-        }
-    }
-}
-
 pub(crate) fn analyze(
     document: &ProfileDocument,
     directory: Option<&std::path::Path>,
@@ -168,7 +141,7 @@ pub(crate) fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use massiveeq_core::analysis::response_at;
+    use massiveeq_core::analysis::{graphic_gain_db, response_at};
 
     #[test]
     fn playback_and_preview_accept_a_profile_above_the_output_limit() {

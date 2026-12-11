@@ -246,13 +246,30 @@ pub fn handle_with_analysis(
     }
 }
 
+/// The sample rates an analysis may be asked for, in Hz.
+const MIN_ANALYSIS_RATE: f64 = 8_000.0;
+const MAX_ANALYSIS_RATE: f64 = 768_000.0;
+
 fn run(
     data_dir: &str,
     config_dir: &str,
     request: Request,
     analyze: Option<Analyze>,
 ) -> Result<Value, String> {
-    let response = |document: &ProfileDocument, directory: Option<&Path>, rate, trim, preview| {
+    let response = |document: &ProfileDocument,
+                    directory: Option<&Path>,
+                    rate: f64,
+                    trim: f64,
+                    preview: bool| {
+        // JSON has no NaN or infinity: an analysis holding one would reach
+        // the apps as null. Keep the inputs to ones that analyze cleanly.
+        if !(MIN_ANALYSIS_RATE..=MAX_ANALYSIS_RATE).contains(&rate) {
+            return Err(format!("Invalid sample rate {rate} Hz."));
+        }
+        if !trim.is_finite() {
+            return Err("Invalid trim.".to_owned());
+        }
+        let trim = trim.clamp(-24.0, 24.0);
         if let Some(analyze) = analyze {
             analyze(document, directory, rate, trim, preview)
         } else if preview {
@@ -762,6 +779,45 @@ mod tests {
         assert!(response["error"].is_string());
         let listed = call(&dir, json!({"op": "list"}));
         assert_eq!(listed["ok"]["profiles"].as_array().unwrap().len(), 1);
+    }
+
+    fn has_null(value: &Value) -> bool {
+        match value {
+            Value::Null => true,
+            Value::Array(items) => items.iter().any(has_null),
+            Value::Object(fields) => fields.values().any(has_null),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn analysis_never_sends_null_for_a_non_finite_number() {
+        let dir = tempfile::tempdir().unwrap();
+        // Thousands of +60 dB preamps, and a parser-valid wide band just
+        // below Nyquist whose bandwidth term overflows.
+        let text = "Preamp: 60 dB\n".repeat(20_000)
+            + "Filter: ON PK Fc 23990 Hz Gain 6 dB BW Oct 13\n\
+               Filter: ON LP Fc 23990 Hz BW Oct 13\n";
+        for preview in [false, true] {
+            let analysis = call(
+                &dir,
+                json!({"op": "analyze", "text": text, "sample_rate": 48_000.0, "preview": preview}),
+            );
+            assert!(analysis["ok"].is_object(), "{analysis}");
+            assert!(!has_null(&analysis["ok"]), "{analysis}");
+        }
+        for (rate, trim) in [(0.0, 0.0), (-48_000.0, 0.0), (1e12, 0.0)] {
+            let analysis = call(
+                &dir,
+                json!({"op": "analyze", "text": "", "sample_rate": rate, "trim_db": trim}),
+            );
+            assert!(analysis["error"].is_string(), "{rate} Hz: {analysis}");
+        }
+        let analysis = call(
+            &dir,
+            json!({"op": "analyze", "text": "", "sample_rate": 48_000.0, "trim_db": 1e300}),
+        );
+        assert_eq!(analysis["ok"]["manual_trim_db"], 24.0);
     }
 
     #[test]

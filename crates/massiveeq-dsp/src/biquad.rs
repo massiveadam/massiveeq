@@ -204,6 +204,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_bandwidth_just_below_nyquist_stays_finite() {
+        for kind in ["PK", "LP", "HP", "BP", "NO", "AP"] {
+            let profile = parse_text(
+                "test",
+                &format!("Filter: ON {kind} Fc 23990 Hz Gain 6 dB BW Oct 13"),
+            );
+            let coefficients =
+                BiquadCoefficients::from_filter(&profile.filters[0], 48_000.0).unwrap();
+            let gain = coefficients.transfer(1000.0, 48_000.0).norm();
+            assert!(gain.is_finite(), "{kind}: {gain}");
+        }
+    }
+
+    #[test]
     fn rejects_frequency_at_nyquist() {
         let profile = parse_text("test", "Filter: ON PK Fc 24000 Hz Gain 6 dB Q 1");
         assert!(BiquadCoefficients::from_filter(&profile.filters[0], 48_000.0).is_err());
