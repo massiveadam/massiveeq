@@ -17,7 +17,7 @@
   tone, adjusting the nearest band or adding one as on the desktop; repeated
   boosts stop at +10 dB, and WIDTH sets the new band's Q. The tone needs the
   Shizuku engine and stops when you leave the app. **CURVES** moves onto the
-  graph beside it, and **IR** sits next to **+ BAND**.
+  graph beside it.
 - **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
   mode, or when Shizuku needs attention, it opens the app instead.
 

@@ -253,9 +253,8 @@ private fun GraphEditor(
                     .clip(RoundedCornerShape(8.dp))
                     .background(Palette.background),
             )
-            // Right of the dB labels, where the graph is rarely used.
             Row(
-                Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 6.dp),
+                Modifier.align(Alignment.TopEnd).padding(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Pill("CURVES", active = state.curves.any) { curvesOpen = true }
@@ -277,9 +276,9 @@ private fun GraphEditor(
             onShowText?.let { Pill("TEXT", onClick = it) }
             IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
-            // A sound source of its own, so it reads apart from the bands.
-            Pill("IR", active = impulse != null, outline = Palette.accent) { impulseOpen = true }
-            Pill("+ BAND") { model.addBand(1000.0, 0.0) }
+            Pill("IR", active = impulse != null) { impulseOpen = true }
+            // The main action, set apart from the sound source beside it.
+            Pill("+ BAND", outline = Palette.accent) { model.addBand(1000.0, 0.0) }
         }
         if (toneOpen) {
             TonePanel(model, tone, toneBlocked, Modifier.weight(1f))
