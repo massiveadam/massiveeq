@@ -6,6 +6,10 @@
 
 - **macOS:** sync checks for changes every 45 minutes, like Linux and Android,
   and backs off after errors. It was checking every minute.
+- **Android:** with Shizuku, the engine pauses about 10 seconds after nothing
+  is playing and resumes when an app starts playing. It used to keep recording
+  and playing silence, which stopped the phone from sleeping and drained the
+  battery.
 
 ## 1.2.1 — 2026-12-10
 

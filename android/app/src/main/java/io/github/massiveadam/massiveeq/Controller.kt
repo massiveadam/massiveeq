@@ -580,6 +580,6 @@ class Controller(private val context: Context) {
         private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
-        private const val ENGINE_VERSION = 6
+        private const val ENGINE_VERSION = 7
     }
 }

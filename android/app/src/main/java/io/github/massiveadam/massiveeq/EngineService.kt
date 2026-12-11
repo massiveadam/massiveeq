@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -81,6 +82,21 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
     @Volatile private var capturedUsages = DEFAULT_USAGES
     private val callbacks = HandlerThread("massiveeq-callbacks").apply { start() }
     private val callbackHandler = Handler(callbacks.looper)
+
+    /**
+     * Whether any app is playing audio the mix takes. While nothing plays, the pump
+     * stops recording and playback so audioserver drops its wake locks and the phone
+     * can sleep. The policy stays registered, so a new player is still routed here.
+     */
+    @Volatile private var playersActive = true
+    @Volatile private var idle = false
+    private val idleLock = Object()
+    private val goIdle = Runnable { setPlayersActive(false) }
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            onPlayersChanged(configs.orEmpty())
+        }
+    }
 
     init {
         check(allowedUid > 0) { "could not resolve app uid" }
@@ -170,6 +186,7 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
 
     override fun status(): String = JSONObject()
         .put("running", running)
+        .put("idle", idle)
         .put("uid", Process.myUid())
         .put("frames", framesProcessed)
         .put("peak", peak.toDouble())
@@ -192,10 +209,9 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             val out = org.json.JSONArray()
             val usages = capturedUsages.toSet()
             for (config in audio.activePlaybackConfigurations) {
-                val uid = runCatching { config.javaClass.getMethod("getClientUid").invoke(config) as Int }.getOrDefault(-1)
+                val uid = clientUid(config)
                 if (uid == Process.myUid()) continue
-                val state = runCatching { config.javaClass.getMethod("getPlayerState").invoke(config) as Int }.getOrDefault(-1)
-                if (state != PLAYER_STATE_STARTED) continue
+                if (playerState(config) != PLAYER_STATE_STARTED) continue
                 val attributes = config.audioAttributes
                 val device = config.audioDeviceInfo
                 val pkg = pm.getPackagesForUid(uid)?.firstOrNull() ?: "uid $uid"
@@ -371,7 +387,51 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         running = true
         lastError = ""
         framesProcessed = 0
+        playersActive = true
+        audioManager.registerAudioPlaybackCallback(playbackCallback, callbackHandler)
+        onPlayersChanged(audioManager.activePlaybackConfigurations)
         worker = Thread({ pump(record, track) }, "massiveeq-pump").also { it.start() }
+    }
+
+    /** Runs on callbackHandler. Wakes at once; goes idle only after a quiet spell. */
+    private fun onPlayersChanged(configs: List<AudioPlaybackConfiguration>) {
+        val usages = capturedUsages
+        val active = configs.any {
+            clientUid(it) != Process.myUid() &&
+                playerState(it) == PLAYER_STATE_STARTED &&
+                it.audioAttributes.usage in usages
+        }
+        callbackHandler.removeCallbacks(goIdle)
+        if (active) setPlayersActive(true) else callbackHandler.postDelayed(goIdle, IDLE_DELAY_MS)
+    }
+
+    private fun setPlayersActive(active: Boolean) {
+        synchronized(idleLock) {
+            playersActive = active
+            idleLock.notifyAll()
+        }
+    }
+
+    /** Called on the pump thread while nothing plays. Returns false if the engine stopped. */
+    private fun waitForPlayers(record: AudioRecord, track: AudioTrack): Boolean {
+        record.stop()
+        track.pause()
+        track.flush()
+        idle = true
+        peak = 0f
+        Log.i(TAG, "No players; engine idle")
+        try {
+            synchronized(idleLock) {
+                while (running && !playersActive) idleLock.wait()
+            }
+        } finally {
+            idle = false
+        }
+        if (!running) return false
+        Log.i(TAG, "Player started; engine resumed")
+        record.startRecording()
+        track.play()
+        return true
     }
 
     /**
@@ -410,6 +470,7 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             var blockPeak = 0f
             var blocks = 0
             while (running) {
+                if (!playersActive && !waitForPlayers(record, track)) break
                 input.clear()
                 val bytes = record.read(input, samples * 2, AudioRecord.READ_BLOCKING)
                 if (!running) break
@@ -450,6 +511,11 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
 
     private fun stopLocked() {
         running = false
+        callbackHandler.removeCallbacks(goIdle)
+        runCatching {
+            context.getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackCallback)
+        }
+        synchronized(idleLock) { idleLock.notifyAll() }
         runCatching { currentRecord?.stop() }
         runCatching { currentTrack?.pause() }
         runCatching { currentTrack?.flush() }
@@ -540,6 +606,14 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             AudioAttributes.USAGE_UNKNOWN,
         )
         private const val PLAYER_STATE_STARTED = 2
+        /** How long nothing must play before the engine idles. Short pauses and track changes stay seamless. */
+        private const val IDLE_DELAY_MS = 10_000L
+
+        private fun clientUid(config: AudioPlaybackConfiguration): Int =
+            runCatching { config.javaClass.getMethod("getClientUid").invoke(config) as Int }.getOrDefault(-1)
+
+        private fun playerState(config: AudioPlaybackConfiguration): Int =
+            runCatching { config.javaClass.getMethod("getPlayerState").invoke(config) as Int }.getOrDefault(-1)
 
         private fun usageName(usage: Int): String = when (usage) {
             AudioAttributes.USAGE_MEDIA -> "media"
