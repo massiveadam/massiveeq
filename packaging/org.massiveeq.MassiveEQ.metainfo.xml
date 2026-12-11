@@ -17,6 +17,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.2" date="2026-12-10" type="stable">
+      <description>
+        <p>Updated dependencies. The macOS editor gets a desktop-style band strip and less frequent sync checks.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-10" type="stable">
       <description>
         <p>A stable AUR package that follows releases, typed values that accept a decimal comma, and updated dependencies.</p>

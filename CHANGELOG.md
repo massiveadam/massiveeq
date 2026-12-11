@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.2.2 — 2026-12-10
+
+### Changed
+
+- **macOS:** the selected band's controls sit in a horizontal strip like the
+  Linux editor's, with filter type, channel, enable and remove in one row. At
+  narrow widths the band chips scroll, and the selected band scrolls into view.
+- Updated dependencies.
 
 ### Fixed
 
@@ -9,7 +16,7 @@
 - **Android:** with Shizuku, the engine pauses about 10 seconds after nothing
   is playing and resumes when an app starts playing. It used to keep recording
   and playing silence, which stopped the phone from sleeping and drained the
-  battery.
+  battery (Android 0.1.9).
 
 ## 1.2.1 — 2026-12-10
 
