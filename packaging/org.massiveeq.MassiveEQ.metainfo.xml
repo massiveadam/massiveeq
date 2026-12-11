@@ -17,6 +17,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.3" date="2026-12-11" type="stable">
+      <description>
+        <p>A polished editor with hover states, themed dialogs and a tidier A/B menu, plus sync, audio and impulse response fixes.</p>
+      </description>
+    </release>
     <release version="1.2.2" date="2026-12-10" type="stable">
       <description>
         <p>Updated dependencies. The macOS editor gets a desktop-style band strip and less frequent sync checks.</p>
