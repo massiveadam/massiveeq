@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Android:** APKs installed from GitHub can check for new releases. Settings has
+  an **Updates** section, and the check runs at most once a day when the app
+  opens. It only opens the release page; you install the APK yourself. App store
+  and F-Droid installs leave updates to the store. Turn automatic checks off in
+  Settings.
+
 ### Fixed
 
 - **Android:** playback-capture mode also pauses about 10 seconds after nothing

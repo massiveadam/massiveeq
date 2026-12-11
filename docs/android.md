@@ -6,10 +6,11 @@ It provides playback EQ. The microphone EQ and voice controls are on Linux.
 Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.9).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
-the notification. Install updates from the same channel. To switch from a
+the notification. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
+for in-app checks and Obtainium. To switch from a
 CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
-signing keys. Updates from the signed 0.1.2 release install in place.
+signing keys. Signed releases update in place.
 
 Release APKs are signed with one key. Its certificate SHA-256 is:
 
