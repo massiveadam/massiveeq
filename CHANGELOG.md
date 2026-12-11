@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Saving a profile with a frequency that has exactly three decimals (such as
+  31.623 Hz) no longer turns it into 31,623 Hz when the profile loads again.
 - **Linux:** signing out, signing in or changing the sync server waits for a
   sync already in progress. A sync that finished afterwards could restore the
   previous account.
