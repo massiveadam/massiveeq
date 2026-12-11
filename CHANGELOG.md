@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Android:** the release APK is built with R8, which shrinks it from about
+  35 MB to 12 MB.
+
 ## 1.2.3 — 2026-12-11
 
 ### Added

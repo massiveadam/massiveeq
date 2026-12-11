@@ -1,0 +1,1 @@
+Smaller download: the app is now built with R8, which shrinks it from about 35 MB to 12 MB. No other changes.
