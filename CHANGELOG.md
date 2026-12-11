@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
+  mode, or when Shizuku needs attention, it opens the app instead.
+
 ### Changed
 
 - **Android:** the release APK is built with R8, which shrinks it from about

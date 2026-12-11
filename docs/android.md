@@ -6,7 +6,8 @@ It provides playback EQ. The microphone EQ and voice controls are on Linux.
 Download and install the [signed preview APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.1.12).
 Start [Shizuku](https://shizuku.rikka.app/) and grant MassiveEQ access when
 prompted. Allow notifications to see the EQ status and toggle filters from
-the notification. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
+the notification. Add the **MassiveEQ** Quick Settings tile to turn EQ on
+and off without opening the app. See the [Android update guide](https://massiveeq.org/guide.html#android-updates)
 for in-app checks and Obtainium. To switch from a
 CI debug build, export your profiles, uninstall the debug app, then install
 the signed APK and import your profiles. Debug and release APKs use different
@@ -74,8 +75,8 @@ December 2026).
 | Low-latency (AAudio/MMAP) apps | Not tested. Game audio is processed only when **Settings → Games** is on, at the cost of some latency. |
 | Added latency | Not measured yet; the design estimate is 100–600 ms. |
 
-Not available on Android yet: a Quick Settings tile, and importing a
-convolution IR on the phone. IRs reach the phone through sync.
+Not available on Android yet: importing a convolution IR on the phone. IRs
+reach the phone through sync.
 
 ## Why this route
 
