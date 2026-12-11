@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -440,7 +441,21 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
                 BandPanel(model, selected!!, filter)
             } else {
                 // Measure the panel so selecting a band keeps the editor in place.
-                Box(Modifier.alpha(0f).clearAndSetSemantics {}) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
+                // It's invisible, so it must not take touches: its knobs
+                // would edit band 1.
+                Box(
+                    Modifier
+                        .alpha(0f)
+                        .clearAndSetSemantics {}
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        .changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                ) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                     Text("SELECT A BAND TO EDIT IT", style = Type.label)
                 }

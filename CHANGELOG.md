@@ -35,6 +35,8 @@
 
 - **Android:** after you picked another band on the graph, the band's knobs
   could keep editing the band picked before, so they seemed not to move.
+- **Android:** with no band selected, dragging where the band knobs sit no
+  longer changes band 1.
 - **Android:** turning EQ off from the app or the notification no longer
   leaves a "Starting EQ…" notification behind.
 
