@@ -57,6 +57,25 @@ class Library(context: Context) {
             put("channels", channels.name)
         })
 
+    fun curves(id: String): CurveOverview = call(op("curves") { put("id", id) })
+
+    /** Reads a `frequency, dB` text file into the profile's measurement or target; null removes it. */
+    fun setCurve(id: String, kind: CurveKind, path: String?): CurveOverview =
+        call(op("set_curve") {
+            put("id", id)
+            put("kind", if (kind == CurveKind.Measurement) "measurement" else "target")
+            put("path", path?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
+        })
+
+    /** The response of edited [text] plus the profile's curves aligned to it, for the graph. */
+    fun listeningPreview(id: String, text: String, trimDb: Double, sampleRate: Double = 48000.0): ListeningPreview =
+        call(op("listening_preview") {
+            put("id", id)
+            put("text", text)
+            put("sample_rate", sampleRate)
+            put("trim_db", trimDb)
+        })
+
     fun delete(id: String): LibraryState = call(op("delete") { put("id", id) })
 
     fun assign(device: String, profileId: String?): LibraryState =

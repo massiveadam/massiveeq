@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.massiveadam.massiveeq.ChannelSelection
 import io.github.massiveadam.massiveeq.Controller
+import io.github.massiveadam.massiveeq.CurveKind
+import io.github.massiveadam.massiveeq.CurveOverlay
+import io.github.massiveadam.massiveeq.CurveOverview
 import io.github.massiveadam.massiveeq.Filter
 import io.github.massiveadam.massiveeq.FilterKind
 import io.github.massiveadam.massiveeq.Library
@@ -33,6 +36,9 @@ data class EditorState(
     val document: ProfileDocument = ProfileDocument(),
     val trimDb: Double = 0.0,
     val analysis: ProfileAnalysis? = null,
+    /** The profile's measurement and target, if any, and their traces for the graph. */
+    val curves: CurveOverview = CurveOverview(),
+    val overlay: CurveOverlay? = null,
     val tone: Tone = Tone(),
     val selected: Int? = null,
     val canUndo: Boolean = false,
@@ -66,9 +72,9 @@ class EditorModel(private val controller: Controller) : ViewModel() {
         viewModelScope.launch(Dispatchers.Default) {
             edits.collectLatest { snapshot ->
                 snapshot ?: return@collectLatest
-                val analysis = runCatching { library.analyze(snapshot.document, snapshot.trimDb) }.getOrNull()
+                val (analysis, overlay) = analyze(snapshot.document, snapshot.trimDb)
                 val tone = runCatching { library.tone(snapshot.document) }.getOrDefault(Tone())
-                _state.update { it.copy(analysis = analysis ?: it.analysis, tone = tone) }
+                _state.update { it.copy(analysis = analysis ?: it.analysis, overlay = overlay ?: it.overlay, tone = tone) }
             }
         }
         // Live preview on the engine.
@@ -106,6 +112,9 @@ class EditorModel(private val controller: Controller) : ViewModel() {
             val document = withContext(Dispatchers.Default) {
                 runCatching { library.parse(profile.name, profile.text) }.getOrNull()
             } ?: return@launch
+            val curves = withContext(Dispatchers.Default) {
+                runCatching { library.curves(profile.id) }.getOrDefault(CurveOverview())
+            }
             past.clear()
             future.clear()
             burstOpen = false
@@ -116,6 +125,7 @@ class EditorModel(private val controller: Controller) : ViewModel() {
                 name = profile.name,
                 document = document,
                 trimDb = profile.manualTrimDb,
+                curves = curves,
             )
             edits.value = null
             refreshAnalysis()
@@ -125,10 +135,40 @@ class EditorModel(private val controller: Controller) : ViewModel() {
     private fun refreshAnalysis() {
         val s = _state.value
         viewModelScope.launch(Dispatchers.Default) {
-            val analysis = runCatching { library.analyze(s.document, s.trimDb) }.getOrNull()
+            val (analysis, overlay) = analyze(s.document, s.trimDb)
             val tone = runCatching { library.tone(s.document) }.getOrDefault(Tone())
-            _state.update { it.copy(analysis = analysis, tone = tone) }
+            _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
         }
+    }
+
+    /**
+     * The response for the graph, and when the profile has curves, the
+     * measurement, target and predicted result aligned to it. Call off the main thread.
+     */
+    private fun analyze(document: ProfileDocument, trimDb: Double): Pair<ProfileAnalysis?, CurveOverlay?> {
+        val s = _state.value
+        val id = s.profileId
+        if (id != null && s.curves.any) {
+            val preview = runCatching {
+                library.listeningPreview(id, library.serialize(document), trimDb)
+            }.getOrNull()
+            if (preview != null) return preview.analysis to preview.overlay
+        }
+        return runCatching { library.analyze(document, trimDb) }.getOrNull() to null
+    }
+
+    /**
+     * Loads a `frequency, dB` text file as the measurement or target, or
+     * removes it when [path] is null. Returns the problem, or null when it worked.
+     */
+    suspend fun setCurve(kind: CurveKind, path: String?): String? {
+        val id = _state.value.profileId ?: return "No profile is open"
+        val result = runCatching { controller.withLibrary { it.setCurve(id, kind, path) } }
+        val curves = result.getOrElse { return it.message ?: "Could not read the curve" }
+        _state.update { if (it.profileId == id) it.copy(curves = curves, overlay = null) else it }
+        controller.libraryChanged()
+        refreshAnalysis()
+        return null
     }
 
     // --- editing ------------------------------------------------------------

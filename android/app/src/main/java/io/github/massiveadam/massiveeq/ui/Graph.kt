@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -27,6 +29,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.massiveadam.massiveeq.ChannelSelection
+import io.github.massiveadam.massiveeq.CurveOverlay
+import io.github.massiveadam.massiveeq.CurvePoint
 import io.github.massiveadam.massiveeq.Filter
 import io.github.massiveadam.massiveeq.ProfileAnalysis
 import kotlin.math.abs
@@ -98,6 +102,8 @@ fun ResponseGraph(
     selected: Int?,
     callbacks: GraphCallbacks,
     modifier: Modifier = Modifier,
+    /** Measurement, target and predicted traces, drawn under the EQ curve. */
+    overlay: CurveOverlay? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val currentFilters by rememberUpdatedState(filters)
@@ -199,6 +205,7 @@ fun ResponseGraph(
         },
     ) {
         drawGrid(measurer)
+        overlay?.let { drawOverlay(it) }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
             val right = a.right.response.map { it.frequency to it.gainDb }
@@ -286,6 +293,58 @@ private fun DrawScope.drawFill(points: List<Pair<Double, Double>>) {
     path.lineTo(freqToX(points.first().first, size.width), zero)
     path.close()
     drawPath(path, Palette.text.copy(alpha = 0.035f))
+}
+
+/** The desktop's styles: target dashed, measurement dim, predicted green (blue and red per ear). */
+private fun DrawScope.drawOverlay(overlay: CurveOverlay) {
+    val target = overlay.target
+    if (target.any { it.high - it.low > 0.05 }) {
+        val dotted = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx()))
+        drawCurve(target.map { it.frequency to it.low }, Palette.text.copy(alpha = 0.5f), 1.2f, dotted, round = true)
+        drawCurve(target.map { it.frequency to it.high }, Palette.text.copy(alpha = 0.5f), 1.2f, dotted, round = true)
+    } else {
+        val dashed = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+        drawCurve(target.map { it.frequency to it.low }, Palette.text.copy(alpha = 0.55f), 1.2f, dashed)
+    }
+    val perEar = differs(overlay.measurementLeft, overlay.measurementRight)
+    if (perEar) {
+        drawCurve(overlay.measurementLeft.middle(), Palette.blue.copy(alpha = 0.45f), 1.2f)
+        drawCurve(overlay.measurementRight.middle(), Palette.red.copy(alpha = 0.45f), 1.2f)
+    } else {
+        drawCurve(overlay.measurementLeft.middle(), Palette.muted.copy(alpha = 0.85f), 1.2f)
+    }
+    if (perEar || differs(overlay.correctedLeft, overlay.correctedRight)) {
+        drawCurve(overlay.correctedLeft.middle(), Palette.blue.copy(alpha = 0.95f), 2f)
+        drawCurve(overlay.correctedRight.middle(), Palette.red.copy(alpha = 0.95f), 2f)
+    } else {
+        drawCurve(overlay.correctedLeft.middle(), Palette.green.copy(alpha = 0.95f), 2f)
+    }
+}
+
+private fun List<CurvePoint>.middle() = map { it.frequency to (it.low + it.high) / 2 }
+
+private fun differs(left: List<CurvePoint>, right: List<CurvePoint>) =
+    left.size != right.size || left.zip(right).any { (l, r) -> abs(l.low - r.low) > 0.05 || abs(l.high - r.high) > 0.05 }
+
+private fun DrawScope.drawCurve(
+    points: List<Pair<Double, Double>>,
+    color: Color,
+    widthDp: Float,
+    effect: PathEffect? = null,
+    round: Boolean = false,
+) {
+    if (points.isEmpty()) return
+    val path = Path()
+    points.forEachIndexed { i, (f, db) ->
+        val x = freqToX(f, size.width)
+        val y = dbToY(db.coerceIn(-GRAPH_DB * 1.5, GRAPH_DB * 1.5), size.height)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(
+        path,
+        color,
+        style = Stroke(widthDp.dp.toPx(), cap = if (round) StrokeCap.Round else StrokeCap.Butt, pathEffect = effect),
+    )
 }
 
 private fun DrawScope.drawResponse(points: List<Pair<Double, Double>>, color: Color) {

@@ -222,6 +222,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
         }
     }
     var impulseOpen by remember { mutableStateOf(false) }
+    var curvesOpen by remember { mutableStateOf(false) }
     val impulse = state.document.convolutions.firstOrNull()
     // Graph, then the selected band's controls in a fixed place, then the band
     // list filling the rest: nothing here scrolls but the list.
@@ -231,6 +232,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
             analysis = state.analysis,
             selected = state.selected,
             callbacks = callbacks,
+            overlay = state.overlay?.takeIf { state.curves.any },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
@@ -238,6 +240,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
                 .clip(RoundedCornerShape(8.dp))
                 .background(Palette.background),
         )
+        if (state.curves.any) CurveLegend(state.curves)
         state.analysis?.let { a -> Readout(a) }
         BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
@@ -250,6 +253,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
                 modifier = Modifier.weight(1f),
             )
             Pill("IR", active = impulse != null) { impulseOpen = true }
+            Pill("CURVES", active = state.curves.any) { curvesOpen = true }
             onShowText?.let { Pill("TEXT", onClick = it) }
             IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
@@ -259,6 +263,41 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
     }
     if (impulseOpen) {
         ImpulseDialog(model, impulse, onDismiss = { impulseOpen = false })
+    }
+    if (curvesOpen) {
+        CurvesDialog(model, state.curves, onDismiss = { curvesOpen = false })
+    }
+}
+
+/** What the graph's extra lines are, as on the desktop's legend. */
+@Composable
+private fun CurveLegend(curves: io.github.massiveadam.massiveeq.CurveOverview) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val style = Type.interfaceLabel.copy(color = Palette.muted, fontSize = 9.sp)
+        @Composable
+        fun key(label: String, color: Color, dashed: Boolean = false) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                androidx.compose.foundation.Canvas(Modifier.width(14.dp).height(2.dp)) {
+                    drawLine(
+                        color,
+                        androidx.compose.ui.geometry.Offset(0f, size.height / 2),
+                        androidx.compose.ui.geometry.Offset(size.width, size.height / 2),
+                        strokeWidth = size.height,
+                        pathEffect = if (dashed) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 3f)) else null,
+                    )
+                }
+                Text(label, style = style, maxLines = 1)
+            }
+        }
+        if (curves.measurement) {
+            key(if (curves.perEar) "MEASURED L/R" else "MEASURED", Palette.muted)
+            key("PREDICTED", Palette.green)
+        }
+        if (curves.target) key(if (curves.targetRange) "TARGET RANGE" else "TARGET", Palette.text, dashed = true)
     }
 }
 
