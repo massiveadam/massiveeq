@@ -18,6 +18,7 @@
   boosts stop at +10 dB, and WIDTH sets the new band's Q. The tone needs the
   Shizuku engine and stops when you leave the app. **CURVES** moves onto the
   graph beside it.
+- **Android:** double-tap a band on the graph to return it to 0 dB.
 - **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
   mode, or when Shizuku needs attention, it opens the app instead.
 
@@ -32,6 +33,8 @@
 
 ### Fixed
 
+- **Android:** after you picked another band on the graph, the band's knobs
+  could keep editing the band picked before, so they seemed not to move.
 - **Android:** turning EQ off from the app or the notification no longer
   leaves a "Starting EQ…" notification behind.
 

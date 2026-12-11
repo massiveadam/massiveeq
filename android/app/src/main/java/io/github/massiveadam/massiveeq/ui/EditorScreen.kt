@@ -227,6 +227,11 @@ private fun GraphEditor(
             override fun pinch(index: Int, factor: Double) =
                 model.updateBand(index) { it.copy(q = pinchedQ(it.q, factor), bandwidth = null) }
             override fun add(frequency: Double, gainDb: Double) = model.addBand(frequency, gainDb)
+            override fun resetGain(index: Int) {
+                model.checkpoint()
+                model.updateBand(index) { it.copy(gainDb = 0.0) }
+                model.checkpoint()
+            }
         }
     }
     var impulseOpen by remember { mutableStateOf(false) }
