@@ -38,7 +38,7 @@ def aur_shared(text, stable):
     text = re.sub(r"(?m)^(pkgname|pkgver|pkgrel|makedepends|provides|conflicts|source|sha256sums)=.*\n", "", text)
     if stable:
         text = text.replace('"$pkgname-$pkgver"', '"$pkgname"')
-        text = re.sub(r"(?m)^  # The editor checks GitHub releases.*\n", "", text)
+        text = re.sub(r"(?m)^  # The editor checks GitHub releases.*\n(  # that runs your AUR helper.*\n)?", "", text)
         text = re.sub(r"(?m)^  export MASSIVEEQ_UPDATE_CHANNEL=release\n", "", text)
     return text
 
