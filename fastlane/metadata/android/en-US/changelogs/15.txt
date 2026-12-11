@@ -1,0 +1,1 @@
+New listening tools in the editor: TONE plays a sine tone or sweep through your EQ, with -3/-1/+1/+3 buttons to cut or boost at the tone. CURVES shows a measurement and target from squig.link, AutoEQ or REW text, with the predicted result. IR loads an impulse response. Double-tap a band to return it to 0 dB. Fixed band knobs that could edit the previously selected band.
