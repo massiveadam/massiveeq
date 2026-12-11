@@ -121,7 +121,10 @@ The hosted service is public and free, within fair-use limits set in
 When a limit is reached the apps keep working locally and can retry later.
 A daily job removes unreferenced files after a day, expired codes, old rate
 counters, expired sessions, and tombstones older than 90 days. Devices should
-sync within that deletion retention period to receive remote deletions.
+sync within that deletion retention period to receive remote deletions. A
+device away for longer keeps those profiles, and uploads any it edits again
+as new profiles. A profile the server refuses, such as one over these limits,
+is skipped and reported in the sync status; the others still sync.
 Deleted-account file prefixes are swept for 90 days so delayed storage writes
 are removed too. What the service stores is listed on the
 [privacy page](https://massiveeq.org/privacy).

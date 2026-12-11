@@ -9,20 +9,34 @@ pub struct LocalProfile {
     pub content: Content,
 }
 
+/// What [`Local::delete`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deleted {
+    Deleted,
+    /// The device's last profile, which must stay.
+    LastProfile,
+    /// Edited since sync read it: left alone.
+    Changed,
+}
+
 /// What sync needs from a device. The daemon implements it over its locked
 /// state; Android and tests use [`StorageLocal`].
 pub trait Local {
     fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError>;
     fn read_file(&mut self, id: &str, path: &str) -> Result<Vec<u8>, StorageError>;
-    /// Create or replace a profile with exactly this content.
+    /// Create or replace a profile with exactly this content, but only if its
+    /// content hash is still `expected` (None: the profile does not exist).
+    /// Returns the stored content's hash, or None when the profile changed
+    /// since sync read it and nothing was written.
     fn write(
         &mut self,
         id: &str,
+        expected: Option<&str>,
         content: &Content,
         files: &[(String, Vec<u8>)],
-    ) -> Result<(), StorageError>;
-    /// Remove a profile; Ok(false) when it is the last one and must stay.
-    fn delete(&mut self, id: &str) -> Result<bool, StorageError>;
+    ) -> Result<Option<String>, StorageError>;
+    /// Remove a profile whose content hash is still `expected`.
+    fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError>;
     /// The names already in use, for naming conflict copies.
     fn names(&mut self) -> Result<Vec<String>, StorageError>;
 }
@@ -81,36 +95,52 @@ pub fn read_all(storage: &Storage, library: &Library) -> Result<Vec<LocalProfile
     Ok(out)
 }
 
+fn current_hash(
+    storage: &Storage,
+    library: &Library,
+    id: &str,
+) -> Result<Option<String>, StorageError> {
+    Ok(read_profile(storage, library, id)?.map(|p| p.content.hash()))
+}
+
+/// [`Local::write`]: call it with the library locked against other writers.
 pub fn write_profile(
     storage: &Storage,
     library: &mut Library,
     id: &str,
+    expected: Option<&str>,
     content: &Content,
     files: &[(String, Vec<u8>)],
-) -> Result<(), StorageError> {
-    storage
-        .write_synced_profile(
-            library,
-            id,
-            &content.name,
-            content.trim_db,
-            &content.text,
-            files,
-        )
-        .map(|_| ())
+) -> Result<Option<String>, StorageError> {
+    if current_hash(storage, library, id)?.as_deref() != expected {
+        return Ok(None);
+    }
+    storage.write_synced_profile(
+        library,
+        id,
+        &content.name,
+        content.trim_db,
+        &content.text,
+        files,
+    )?;
+    current_hash(storage, library, id)
 }
 
+/// [`Local::delete`]: call it with the library locked against other writers.
 pub fn delete_profile(
     storage: &Storage,
     library: &mut Library,
     id: &str,
-) -> Result<bool, StorageError> {
-    if !library.profiles.contains_key(id) {
-        return Ok(true);
+    expected: &str,
+) -> Result<Deleted, StorageError> {
+    match current_hash(storage, library, id)? {
+        None => return Ok(Deleted::Deleted),
+        Some(hash) if hash != expected => return Ok(Deleted::Changed),
+        Some(_) => {}
     }
     match storage.delete_profile(library, id) {
-        Ok(()) => Ok(true),
-        Err(StorageError::LastProfile) => Ok(false),
+        Ok(()) => Ok(Deleted::Deleted),
+        Err(StorageError::LastProfile) => Ok(Deleted::LastProfile),
         Err(error) => Err(error),
     }
 }
@@ -127,16 +157,17 @@ impl Local for StorageLocal<'_> {
     fn write(
         &mut self,
         id: &str,
+        expected: Option<&str>,
         content: &Content,
         files: &[(String, Vec<u8>)],
-    ) -> Result<(), StorageError> {
+    ) -> Result<Option<String>, StorageError> {
         let mut library = self.library()?;
-        write_profile(self.storage, &mut library, id, content, files)
+        write_profile(self.storage, &mut library, id, expected, content, files)
     }
 
-    fn delete(&mut self, id: &str) -> Result<bool, StorageError> {
+    fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError> {
         let mut library = self.library()?;
-        delete_profile(self.storage, &mut library, id)
+        delete_profile(self.storage, &mut library, id, expected)
     }
 
     fn names(&mut self) -> Result<Vec<String>, StorageError> {

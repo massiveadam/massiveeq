@@ -1,8 +1,9 @@
 //! One sync pass: pull remote changes, push local ones (docs/sync.md).
-use crate::local::{Local, LocalProfile};
+use crate::local::{Deleted, Local, LocalProfile};
 use crate::protocol::{Content, PutProfile, RemoteProfile, sha256_hex};
 use crate::remote::{PutOutcome, Remote, RemoteError};
 use crate::state::{Known, SyncState};
+use massiveeq_core::StorageError;
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, thiserror::Error)]
@@ -10,11 +11,26 @@ pub enum SyncError {
     #[error(transparent)]
     Remote(#[from] RemoteError),
     #[error("profile storage: {0}")]
-    Storage(#[from] massiveeq_core::StorageError),
+    Storage(#[from] StorageError),
     #[error("not signed in")]
     SignedOut,
     #[error("downloaded file {0} did not match its hash")]
     Corrupt(String),
+    #[error("profiles kept changing during sync; it will try again")]
+    Unsettled,
+}
+
+impl SyncError {
+    /// A problem with one profile only (too large for the server, invalid
+    /// here, or a damaged file): sync skips that profile and carries on.
+    fn is_per_profile(&self) -> bool {
+        matches!(
+            self,
+            Self::Remote(RemoteError::Refused(_))
+                | Self::Storage(StorageError::InvalidProfile(_))
+                | Self::Corrupt(_)
+        )
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
@@ -25,11 +41,29 @@ pub struct Report {
     pub pushed: usize,
     /// Profiles edited on both sides; the other side's version was kept as a copy.
     pub conflicts: usize,
+    /// Profiles that could not sync, by id, with the reason. They are tried
+    /// again next time; the rest sync as usual.
+    pub skipped: BTreeMap<String, String>,
 }
 
 impl Report {
     pub fn changed_local(&self) -> bool {
         self.pulled > 0 || self.conflicts > 0
+    }
+
+    /// A message for the sync status when some profiles were skipped.
+    pub fn problem(&self) -> Option<String> {
+        let mut reasons = self.skipped.values();
+        let first = reasons.next()?;
+        Some(match reasons.len() {
+            0 => format!("could not sync {first}"),
+            more => format!("could not sync {first} (and {more} more)"),
+        })
+    }
+
+    fn skip(&mut self, id: &str, name: &str, error: &SyncError) {
+        self.skipped
+            .insert(id.to_owned(), format!("\"{}\": {error}", name.trim()));
     }
 }
 
@@ -51,7 +85,7 @@ pub fn sync(
             return Ok(report);
         }
     }
-    Ok(report)
+    Err(SyncError::Unsettled)
 }
 
 fn pull(
@@ -60,13 +94,25 @@ fn pull(
     remote: &mut dyn Remote,
     report: &mut Report,
 ) -> Result<(), SyncError> {
+    // A skipped profile is fetched again next time: the cursor stays before it.
+    let mut retry_from: Option<u64> = None;
     loop {
         let page = remote.changes(state.cursor)?;
         for profile in &page.profiles {
-            apply_remote(state, local, remote, profile, report)?;
+            match apply_remote(state, local, remote, profile, report) {
+                Err(error) if error.is_per_profile() => {
+                    report.skip(&profile.id, &profile.name, &error);
+                    let before = profile.revision.saturating_sub(1);
+                    retry_from = Some(retry_from.map_or(before, |r| r.min(before)));
+                }
+                result => result?,
+            }
         }
         state.cursor = state.cursor.max(page.cursor);
         if !page.more || page.profiles.is_empty() {
+            if let Some(retry_from) = retry_from {
+                state.cursor = state.cursor.min(retry_from);
+            }
             return Ok(());
         }
     }
@@ -80,12 +126,29 @@ fn apply_remote(
     profile: &RemoteProfile,
     report: &mut Report,
 ) -> Result<(), SyncError> {
+    // A local edit can land while files download; then decide again with it.
+    for _ in 0..3 {
+        if apply_remote_once(state, local, remote, profile, report)? {
+            return Ok(());
+        }
+    }
+    Err(SyncError::Unsettled)
+}
+
+/// Ok(false) when the local profile changed meanwhile and nothing was done.
+fn apply_remote_once(
+    state: &mut SyncState,
+    local: &mut dyn Local,
+    remote: &mut dyn Remote,
+    profile: &RemoteProfile,
+    report: &mut Report,
+) -> Result<bool, SyncError> {
     let known = state.profiles.get(&profile.id).cloned();
     if known
         .as_ref()
         .is_some_and(|k| k.revision >= profile.revision)
     {
-        return Ok(());
+        return Ok(true);
     }
     let here = local.profiles()?.into_iter().find(|p| p.id == profile.id);
     let local_hash = here.as_ref().map(|p| p.content.hash());
@@ -97,7 +160,7 @@ fn apply_remote(
     };
 
     if profile.deleted {
-        if changed_here {
+        if let (true, Some(_)) = (changed_here, &local_hash) {
             // Edited here, deleted there: keep the edit; push will restore it.
             let hash = known.and_then(|k| k.hash);
             state.profiles.insert(
@@ -107,21 +170,16 @@ fn apply_remote(
                     hash,
                 },
             );
-            return Ok(());
+            return Ok(true);
         }
-        if here.is_some() && !local.delete(&profile.id)? {
-            // The device's last profile stays; push it back as a new revision.
-            state.profiles.insert(
-                profile.id.clone(),
-                Known {
-                    revision: profile.revision,
-                    hash: None,
-                },
-            );
-            return Ok(());
-        }
-        if here.is_some() {
-            report.pulled += 1;
+        // Deleted on both sides needs nothing more. A device's last profile
+        // stays (Known.hash None makes push send it back as a new revision).
+        if let Some(hash) = &local_hash {
+            match local.delete(&profile.id, hash)? {
+                Deleted::Changed => return Ok(false),
+                Deleted::LastProfile => {}
+                Deleted::Deleted => report.pulled += 1,
+            }
         }
         state.profiles.insert(
             profile.id.clone(),
@@ -130,7 +188,7 @@ fn apply_remote(
                 hash: None,
             },
         );
-        return Ok(());
+        return Ok(true);
     }
 
     let remote_content = profile.content();
@@ -144,7 +202,7 @@ fn apply_remote(
                     hash: Some(hash.clone()),
                 },
             );
-            return Ok(());
+            return Ok(true);
         }
         // Both sides changed: this device's version keeps the id (and its
         // output assignments); the other version becomes a copy.
@@ -153,7 +211,7 @@ fn apply_remote(
             name: copy_name(local, &profile.name, &profile.device)?,
             ..remote_content
         };
-        local.write(&uuid::Uuid::new_v4().to_string(), &copy, &files)?;
+        local.write(&uuid::Uuid::new_v4().to_string(), None, &copy, &files)?;
         let old_hash = known.and_then(|k| k.hash);
         state.profiles.insert(
             profile.id.clone(),
@@ -163,23 +221,25 @@ fn apply_remote(
             },
         );
         report.conflicts += 1;
-        return Ok(());
+        return Ok(true);
     }
 
-    // Unchanged here, or deleted here while edited there: take the remote version.
+    // Unchanged here, or deleted here while edited there: take the remote
+    // version, unless the profile was edited while its files downloaded.
     let files = download(local, remote, here.as_ref(), profile)?;
-    local.write(&profile.id, &remote_content, &files)?;
-    let written = local.profiles()?.into_iter().find(|p| p.id == profile.id);
-    let hash = written.map(|p| p.content.hash());
+    let Some(hash) = local.write(&profile.id, local_hash.as_deref(), &remote_content, &files)?
+    else {
+        return Ok(false);
+    };
     state.profiles.insert(
         profile.id.clone(),
         Known {
             revision: profile.revision,
-            hash,
+            hash: Some(hash),
         },
     );
     report.pulled += 1;
-    Ok(())
+    Ok(true)
 }
 
 /// Fetches a remote profile's files, reusing identical local ones.
@@ -244,33 +304,14 @@ fn push(
         if known.and_then(|k| k.hash.as_ref()) == Some(&hash) {
             continue;
         }
-        upload_files(local, remote, profile)?;
-        let base = known.map_or(0, |k| k.revision);
-        let body = PutProfile {
-            base_revision: base,
-            deleted: false,
-            name: &profile.content.name,
-            trim_db: profile.content.trim_db,
-            text: &profile.content.text,
-            files: &profile.content.files,
-        };
-        match remote.put(&profile.id, &body)? {
-            PutOutcome::Written(written) => {
-                state.profiles.insert(
-                    profile.id.clone(),
-                    Known {
-                        revision: written.revision,
-                        hash: Some(hash),
-                    },
-                );
-                report.pushed += 1;
+        // One profile the server refuses (too large, say) must not hold up
+        // the others: report it and carry on.
+        match push_profile(state, local, remote, profile, hash, report) {
+            Ok(done) => clean &= done,
+            Err(error) if error.is_per_profile() => {
+                report.skip(&profile.id, &profile.content.name, &error);
             }
-            PutOutcome::Conflict(current) => {
-                clean = false;
-                if let Some(current) = current {
-                    apply_remote(state, local, remote, &current, report)?;
-                }
-            }
+            Err(error) => return Err(error),
         }
     }
 
@@ -302,16 +343,69 @@ fn push(
                 );
                 report.pushed += 1;
             }
-            PutOutcome::Conflict(current) => {
-                clean = false;
-                if let Some(current) = current {
-                    // Edited elsewhere after this device last saw it: the edit wins.
-                    apply_remote(state, local, remote, &current, report)?;
+            PutOutcome::Conflict(Some(current)) => {
+                // Edited elsewhere after this device last saw it: the edit wins.
+                match apply_remote(state, local, remote, &current, report) {
+                    Ok(()) => clean = false,
+                    Err(error) if error.is_per_profile() => {
+                        report.skip(&id, &current.name, &error);
+                    }
+                    Err(error) => return Err(error),
                 }
+            }
+            PutOutcome::Conflict(None) => {
+                // The server no longer has it (its tombstone expired after a
+                // long time offline): nothing left to delete.
+                state.profiles.remove(&id);
             }
         }
     }
     Ok(clean)
+}
+
+/// Sends one changed profile. Ok(false) when a conflict needs another pull.
+fn push_profile(
+    state: &mut SyncState,
+    local: &mut dyn Local,
+    remote: &mut dyn Remote,
+    profile: &LocalProfile,
+    hash: String,
+    report: &mut Report,
+) -> Result<bool, SyncError> {
+    upload_files(local, remote, profile)?;
+    let base = state.profiles.get(&profile.id).map_or(0, |k| k.revision);
+    let body = PutProfile {
+        base_revision: base,
+        deleted: false,
+        name: &profile.content.name,
+        trim_db: profile.content.trim_db,
+        text: &profile.content.text,
+        files: &profile.content.files,
+    };
+    match remote.put(&profile.id, &body)? {
+        PutOutcome::Written(written) => {
+            state.profiles.insert(
+                profile.id.clone(),
+                Known {
+                    revision: written.revision,
+                    hash: Some(hash),
+                },
+            );
+            report.pushed += 1;
+        }
+        PutOutcome::Conflict(Some(current)) => {
+            apply_remote(state, local, remote, &current, report)?;
+            return Ok(false);
+        }
+        PutOutcome::Conflict(None) if base > 0 => {
+            // The server has no record of it: deleted elsewhere so long ago
+            // that the tombstone expired. Keep the edit, sent as a new profile.
+            state.profiles.remove(&profile.id);
+            return Ok(false);
+        }
+        PutOutcome::Conflict(None) => return Ok(false),
+    }
+    Ok(true)
 }
 
 fn upload_files(
@@ -377,6 +471,9 @@ mod tests {
 
         fn put(&mut self, id: &str, body: &PutProfile<'_>) -> Result<PutOutcome, RemoteError> {
             let mut server = self.server.borrow_mut();
+            if body.text.len() > 256 * 1024 {
+                return Err(RemoteError::Refused("profile text is too large".into()));
+            }
             let current = server.profiles.get(id).cloned();
             let current_revision = current.as_ref().map_or(0, |p| p.revision);
             if current_revision != body.base_revision {
@@ -459,6 +556,26 @@ mod tests {
             sync(&mut self.state, &mut local, &mut client).unwrap()
         }
 
+        /// Syncs with `race` run once just before sync first changes a
+        /// local profile, as if the user saved an edit while files downloaded.
+        fn sync_racing(
+            &mut self,
+            server: &std::cell::RefCell<Server>,
+            race: impl FnOnce(&Storage) + 'static,
+        ) -> Report {
+            let mut client = Client {
+                server,
+                device: self.name,
+            };
+            let mut local = Racing {
+                inner: StorageLocal {
+                    storage: &self.storage,
+                },
+                race: Some(Box::new(race)),
+            };
+            sync(&mut self.state, &mut local, &mut client).unwrap()
+        }
+
         fn create(&self, name: &str, text: &str) -> String {
             let mut library = self.storage.load_library().unwrap();
             let id = self.storage.create_profile(&mut library, name).unwrap().id;
@@ -517,8 +634,7 @@ mod tests {
             pc.sync(&server),
             Report {
                 pulled: 1,
-                pushed: 0,
-                conflicts: 0
+                ..Report::default()
             }
         );
         assert_eq!(pc.texts()["HD 600"], B);
@@ -625,6 +741,206 @@ mod tests {
         pc.sync(&server);
         assert_eq!(pc.texts().len(), 2);
         assert_eq!(pc.texts(), phone.texts());
+    }
+
+    type Race = Box<dyn FnOnce(&Storage)>;
+
+    struct Racing<'a> {
+        inner: StorageLocal<'a>,
+        race: Option<Race>,
+    }
+
+    impl Racing<'_> {
+        fn race(&mut self) {
+            if let Some(race) = self.race.take() {
+                race(self.inner.storage);
+            }
+        }
+    }
+
+    impl Local for Racing<'_> {
+        fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError> {
+            self.inner.profiles()
+        }
+        fn read_file(&mut self, id: &str, path: &str) -> Result<Vec<u8>, StorageError> {
+            self.inner.read_file(id, path)
+        }
+        fn write(
+            &mut self,
+            id: &str,
+            expected: Option<&str>,
+            content: &Content,
+            files: &[(String, Vec<u8>)],
+        ) -> Result<Option<String>, StorageError> {
+            self.race();
+            self.inner.write(id, expected, content, files)
+        }
+        fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError> {
+            self.race();
+            self.inner.delete(id, expected)
+        }
+        fn names(&mut self) -> Result<Vec<String>, StorageError> {
+            self.inner.names()
+        }
+    }
+
+    fn edit_in(storage: &Storage, id: &str, text: &str) {
+        let mut library = storage.load_library().unwrap();
+        let name = library.profiles[id].name.clone();
+        storage
+            .put_profile(&mut library, id, &name, text, 0.0)
+            .unwrap();
+    }
+
+    #[test]
+    fn an_edit_saved_during_sync_is_never_overwritten() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let mut phone = Device::new("Phone");
+        let id = pc.create("HD 600", A);
+        pc.create("Other", A);
+        pc.sync(&server);
+        phone.sync(&server);
+
+        // The phone's edit arrives while the PC saves its own: both are kept.
+        phone.edit(&id, B);
+        phone.sync(&server);
+        let race_id = id.clone();
+        let report = pc.sync_racing(&server, move |storage| edit_in(storage, &race_id, C));
+        assert_eq!(report.conflicts, 1);
+        assert_eq!(pc.texts()["HD 600"], C);
+        assert_eq!(pc.texts()["HD 600 (Phone)"], B);
+        phone.sync(&server);
+        assert_eq!(phone.texts(), pc.texts());
+
+        // Deleted on the phone while edited on the PC mid-sync: the edit stays.
+        let mut library = phone.storage.load_library().unwrap();
+        phone.storage.delete_profile(&mut library, &id).unwrap();
+        phone.sync(&server);
+        let race_id = id.clone();
+        pc.sync_racing(&server, move |storage| edit_in(storage, &race_id, A));
+        assert_eq!(pc.texts()["HD 600"], A);
+        phone.sync(&server);
+        assert_eq!(phone.texts()["HD 600"], A);
+    }
+
+    #[test]
+    fn an_expired_tombstone_does_not_block_sync() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let edited = pc.create("Edited", A);
+        let deleted = pc.create("Deleted", A);
+        pc.create("Other", A);
+        pc.sync(&server);
+
+        // Deleted elsewhere long ago; the server has since forgotten both.
+        server.borrow_mut().profiles.remove(&edited);
+        server.borrow_mut().profiles.remove(&deleted);
+        pc.edit(&edited, B);
+        let mut library = pc.storage.load_library().unwrap();
+        pc.storage.delete_profile(&mut library, &deleted).unwrap();
+
+        let report = pc.sync(&server);
+        assert_eq!(report.pushed, 1);
+        assert_eq!(server.borrow().profiles[&edited].text, B);
+        assert!(!server.borrow().profiles.contains_key(&deleted));
+        assert!(!pc.state.profiles.contains_key(&deleted));
+        assert_eq!(pc.sync(&server), Report::default());
+    }
+
+    #[test]
+    fn sync_that_never_settles_is_an_error() {
+        struct Stubborn<'a>(Client<'a>);
+        impl Remote for Stubborn<'_> {
+            fn changes(&mut self, since: u64) -> Result<ChangesPage, RemoteError> {
+                self.0.changes(since)
+            }
+            fn put(&mut self, _: &str, _: &PutProfile<'_>) -> Result<PutOutcome, RemoteError> {
+                Ok(PutOutcome::Conflict(None))
+            }
+            fn missing(&mut self, hashes: &[String]) -> Result<Vec<String>, RemoteError> {
+                self.0.missing(hashes)
+            }
+            fn upload(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), RemoteError> {
+                self.0.upload(sha256, bytes)
+            }
+            fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError> {
+                self.0.download(sha256)
+            }
+        }
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        pc.create("HD 600", A);
+        let mut remote = Stubborn(Client {
+            server: &server,
+            device: "PC",
+        });
+        let mut local = StorageLocal {
+            storage: &pc.storage,
+        };
+        assert!(matches!(
+            sync(&mut pc.state, &mut local, &mut remote),
+            Err(SyncError::Unsettled)
+        ));
+    }
+
+    #[test]
+    fn one_bad_profile_does_not_stop_the_others() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let mut phone = Device::new("Phone");
+        let big = pc.create("Big", &format!("{A}{}", "# padding\n".repeat(30_000)));
+        pc.create("Small", A);
+        let report = pc.sync(&server);
+        assert_eq!(report.pushed, 1);
+        assert_eq!(report.skipped.keys().collect::<Vec<_>>(), [&big]);
+        assert_eq!(
+            report.problem().unwrap(),
+            "could not sync \"Big\": profile text is too large"
+        );
+
+        // A profile this device can't store is skipped too, and tried again.
+        let bad = "0b9a3b8e-0000-4000-8000-000000000001";
+        let empty = BTreeMap::new();
+        let body = PutProfile {
+            base_revision: 0,
+            deleted: false,
+            name: "Bad",
+            trim_db: 0.0,
+            text: "Include: elsewhere.txt\n",
+            files: &empty,
+        };
+        Client {
+            server: &server,
+            device: "Web",
+        }
+        .put(bad, &body)
+        .unwrap();
+        phone.create("Phone EQ", B);
+        let report = phone.sync(&server);
+        assert_eq!(report.skipped.keys().collect::<Vec<_>>(), [bad]);
+        assert_eq!(report.pushed, 1);
+        assert!(phone.texts().contains_key("Small"));
+        assert_eq!(phone.sync(&server).skipped.len(), 1);
+    }
+
+    #[test]
+    fn a_delete_made_on_both_sides_is_not_sent_again() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let mut phone = Device::new("Phone");
+        let gone = pc.create("Gone", A);
+        pc.create("Keep", A);
+        pc.sync(&server);
+        phone.sync(&server);
+        let mut library = pc.storage.load_library().unwrap();
+        pc.storage.delete_profile(&mut library, &gone).unwrap();
+        let mut library = phone.storage.load_library().unwrap();
+        phone.storage.delete_profile(&mut library, &gone).unwrap();
+        pc.sync(&server);
+        let revision = server.borrow().profiles[&gone].revision;
+        assert_eq!(phone.sync(&server).pushed, 0);
+        assert_eq!(server.borrow().profiles[&gone].revision, revision);
     }
 
     #[test]

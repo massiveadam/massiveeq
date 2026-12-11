@@ -397,7 +397,7 @@ async function putProfile(request: Request, env: Env, session: Session, id: stri
   // Every referenced file must already be uploaded by this account.
   const hashes = [...new Set(Object.values(files).map((f) => f.sha256))];
   if (hashes.length > 0) {
-    const known = await knownFiles(env, session.userId, hashes);
+    const known = await knownFiles(env, session.userId, hashes, true);
     const missing = hashes.filter((h) => !known.has(h));
     if (missing.length > 0) throw new HttpError(409, "files missing", { error: "files missing", missing });
   }
@@ -458,15 +458,22 @@ function validateFiles(value: unknown): Record<string, FileRef> {
 
 // --- files ----------------------------------------------------------------
 
-async function knownFiles(env: Env, userId: string, hashes: string[]): Promise<Set<string>> {
+/**
+ * The hashes this account has stored. With `touch`, each one found counts as
+ * freshly used, so cleanUp leaves it for a day while a profile that relies on
+ * it is written.
+ */
+async function knownFiles(env: Env, userId: string, hashes: string[], touch = false): Promise<Set<string>> {
   const known = new Set<string>();
   for (let i = 0; i < hashes.length; i += 50) {
     const chunk = hashes.slice(i, i + 50);
-    const rows = await env.DB.prepare(
-      `SELECT sha256 FROM files WHERE user_id = ? AND ready = 1 AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-    )
-      .bind(userId, ...chunk)
-      .all<{ sha256: string }>();
+    const marks = chunk.map(() => "?").join(",");
+    const query = touch
+      ? env.DB.prepare(`UPDATE files SET created_at = ? WHERE user_id = ? AND ready = 1 AND sha256 IN (${marks}) RETURNING sha256`)
+        .bind(Date.now(), userId, ...chunk)
+      : env.DB.prepare(`SELECT sha256 FROM files WHERE user_id = ? AND ready = 1 AND sha256 IN (${marks})`)
+        .bind(userId, ...chunk);
+    const rows = await query.all<{ sha256: string }>();
     rows.results.forEach((r) => known.add(r.sha256));
   }
   return known;
@@ -476,7 +483,8 @@ async function missingFiles(request: Request, env: Env, session: Session): Promi
   const body = await readJson(request);
   const hashes = Array.isArray(body.sha256) ? body.sha256.filter((h): h is string => typeof h === "string" && SHA256.test(h)) : [];
   if (hashes.length > 1000) throw new HttpError(413, "too many hashes");
-  const known = await knownFiles(env, session.userId, hashes);
+  // A file reported as present will be referenced soon: keep it from cleanUp.
+  const known = await knownFiles(env, session.userId, hashes, true);
   return json({ missing: hashes.filter((h: string) => !known.has(h)) });
 }
 
@@ -489,7 +497,7 @@ async function putFile(request: Request, env: Env, session: Session, sha256: str
   const bytes = await readBounded(request, Math.min(declared, LIMITS.fileBytes));
   if (bytes.length !== declared) throw new HttpError(400, "Content-Length does not match file");
   if ((await sha256Hex(bytes)) !== sha256) throw new HttpError(400, "file does not match its hash");
-  if ((await knownFiles(env, session.userId, [sha256])).has(sha256)) return json({ ok: true });
+  if ((await knownFiles(env, session.userId, [sha256], true)).has(sha256)) return json({ ok: true });
   await rateLimit(env, `uploads:${session.userId}`, LIMITS.uploadsPerDay, DAY, "daily file upload limit reached");
   if (!env.BLOBS) await rateLimit(env, "service:uploads", 800, DAY, "file storage is busy today; try again tomorrow");
   const billed = Math.max(bytes.length, LIMITS.minimumFileBytes);
@@ -562,10 +570,17 @@ export async function cleanUp(env: Env, now = Date.now()): Promise<{ files: numb
       .all<{ user_id: string; sha256: string }>();
     if (orphans.results.length === 0) break;
     for (const file of orphans.results) {
+      // Check again while deleting the row: the file may have been used since
+      // the list was read. Only then remove the stored object.
+      const gone = await env.DB.prepare(
+        `DELETE FROM files WHERE user_id = ?1 AND sha256 = ?2 AND created_at < ?3 AND NOT EXISTS (
+           SELECT 1 FROM profiles p WHERE p.user_id = ?1 AND p.deleted = 0 AND instr(p.files, ?2) > 0)
+         RETURNING sha256`,
+      )
+        .bind(file.user_id, file.sha256, now - DAY)
+        .first();
+      if (!gone) continue;
       await blobDelete(env, `${file.user_id}/${file.sha256}`);
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM files WHERE user_id = ? AND sha256 = ?").bind(file.user_id, file.sha256),
-      ]);
       removed++;
     }
   }
