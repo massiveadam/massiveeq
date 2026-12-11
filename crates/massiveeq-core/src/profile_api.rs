@@ -826,7 +826,7 @@ mod tests {
     fn a_tone_correction_can_allow_a_higher_boost() {
         let dir = tempfile::tempdir().unwrap();
         let mut document = call(&dir, json!({"op": "parse", "name": "", "text": ""}))["ok"].clone();
-        let mut boost = |document: &Value, cap: Option<f64>| {
+        let boost = |document: &Value, cap: Option<f64>| {
             call(
                 &dir,
                 json!({"op": "tone_correction", "document": document, "frequency": 4_000.0,
