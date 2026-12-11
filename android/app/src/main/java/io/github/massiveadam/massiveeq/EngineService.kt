@@ -277,6 +277,8 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
 
     @SuppressLint("MissingPermission")
     private fun startLocked() {
+        // A pump that failed may have left its policy registered; release it first.
+        if (policy != null) stopLocked()
         worker?.let { old ->
             if (old.isAlive) old.join(JOIN_TIMEOUT_MS)
             check(!old.isAlive) { "previous audio thread is still stopping" }
@@ -389,7 +391,9 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         framesProcessed = 0
         playersActive = true
         audioManager.registerAudioPlaybackCallback(playbackCallback, callbackHandler)
-        onPlayersChanged(audioManager.activePlaybackConfigurations)
+        // Check on the callback thread, after any callbacks still queued from before,
+        // so a stale snapshot cannot idle the engine while something plays.
+        callbackHandler.post { if (running) onPlayersChanged(audioManager.activePlaybackConfigurations) }
         worker = Thread({ pump(record, track) }, "massiveeq-pump").also { it.start() }
     }
 
@@ -483,7 +487,10 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
                 if (!running) break
                 for (i in 0 until written) blockPeak = maxOf(blockPeak, abs(floats.get(i)))
                 output.position(0).limit(written * 4)
-                track.write(output, written * 4, AudioTrack.WRITE_BLOCKING)
+                while (output.hasRemaining() && running) {
+                    val result = track.write(output, output.remaining(), AudioTrack.WRITE_BLOCKING)
+                    check(result >= 0) { "AudioTrack.write returned $result" }
+                }
                 output.clear()
                 framesProcessed += written / CHANNELS
                 if (++blocks % 200 == 0) {
@@ -498,6 +505,9 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
                 lastError = "${t.javaClass.simpleName}: ${t.message}"
                 running = false
                 runCatching { listener?.onStopped(lastError) }
+                // Unregister the policy now: left in place, it keeps sending other
+                // apps' media to a mix nobody reads, which silences them.
+                callbackHandler.post { synchronized(lock) { if (!running) stopLocked() } }
             }
         } finally {
             if (currentRecord === record) currentRecord = null
@@ -612,8 +622,10 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         private fun clientUid(config: AudioPlaybackConfiguration): Int =
             runCatching { config.javaClass.getMethod("getClientUid").invoke(config) as Int }.getOrDefault(-1)
 
+        /** Assumes started if the state can't be read, so the engine stays awake rather than idling. */
         private fun playerState(config: AudioPlaybackConfiguration): Int =
-            runCatching { config.javaClass.getMethod("getPlayerState").invoke(config) as Int }.getOrDefault(-1)
+            runCatching { config.javaClass.getMethod("getPlayerState").invoke(config) as Int }
+                .getOrDefault(PLAYER_STATE_STARTED)
 
         private fun usageName(usage: Int): String = when (usage) {
             AudioAttributes.USAGE_MEDIA -> "media"
