@@ -172,6 +172,8 @@ internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifie
             } else if (updates.status == ApkUpdates.Status.Finished) {
                 Note("You're up to date.")
             }
+        } else if (!BuildConfig.DEBUG) {
+            Note("Updates come from the app or store that installed MassiveEQ.")
         }
         SettingsSection("ABOUT")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

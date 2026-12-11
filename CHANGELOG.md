@@ -10,6 +10,24 @@
   and F-Droid installs leave updates to the store. Turn automatic checks off in
   Settings.
 
+## 1.2.2 — 2026-12-10
+
+### Changed
+
+- **macOS:** the selected band's controls sit in a horizontal strip like the
+  Linux editor's, with filter type, channel, enable and remove in one row. At
+  narrow widths the band chips scroll, and the selected band scrolls into view.
+- Updated dependencies.
+
+### Fixed
+
+- **macOS:** sync checks for changes every 45 minutes, like Linux and Android,
+  and backs off after errors. It was checking every minute.
+- **Android:** with Shizuku, the engine pauses about 10 seconds after nothing
+  is playing and resumes when an app starts playing. It used to keep recording
+  and playing silence, which stopped the phone from sleeping and drained the
+  battery (Android 0.1.9).
+
 ## 1.2.1 — 2026-12-10
 
 ### Added
