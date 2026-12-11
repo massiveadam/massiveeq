@@ -439,6 +439,9 @@ internal class ProjectionEngine(
 
     override fun destroy() = stop()
 
+    /** The capture pump idles when nothing plays, so a tone alone would never sound. */
+    override fun tone(settings: String?): String = "The tone needs the Shizuku engine."
+
     override fun loadOff(): String = synchronized(nativeLock) {
         check(!closed) { "Playback capture engine is closed." }
         Native.engineLoad(nativeHandle, null, null, 0.0, false)

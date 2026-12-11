@@ -165,3 +165,14 @@ data class CurveOverlay(
 
 @Serializable
 data class ListeningPreview(val analysis: ProfileAnalysis, val overlay: CurveOverlay)
+
+/** What a tone-panel press did; see `tone_correction` in the core. */
+@Serializable
+data class ToneCorrection(
+    /** The edited profile, or null when nothing changed. */
+    val document: ProfileDocument? = null,
+    /** A boost was held back at the +3 dB limit. */
+    val capped: Boolean = false,
+    /** The band added or adjusted. */
+    val index: Int? = null,
+)

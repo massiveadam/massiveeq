@@ -353,6 +353,15 @@ class Controller(private val context: Context) {
         applyNow()
     }
 
+    /**
+     * Plays or renews the listening tone (ToneSettings JSON) through the
+     * Shizuku engine, or with null fades it out. The engine stops a tone that
+     * isn't renewed within five seconds.
+     */
+    fun tone(settings: String?) = scope.launch {
+        runCatching { engine?.tone(settings) }
+    }
+
     fun endPreview() = scope.launch {
         if (draft != null) {
             draft = null
@@ -587,6 +596,6 @@ class Controller(private val context: Context) {
         private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
-        private const val ENGINE_VERSION = 8
+        private const val ENGINE_VERSION = 9
     }
 }

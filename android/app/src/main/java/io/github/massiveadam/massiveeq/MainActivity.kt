@@ -235,6 +235,13 @@ private fun Main(controller: Controller, requestPlaybackCapture: () -> Unit) {
                         onUseHere = { output?.let { o -> editing.profileId?.let { controller.assign(o.key, it) } } },
                         onMenu = openMenu,
                         textEditing = settings.textEditor,
+                        toneBlocked = when {
+                            engine.mode != PlaybackMode.Shizuku -> "THE TONE NEEDS THE SHIZUKU ENGINE"
+                            !engine.running -> "TURN ON MASSIVEEQ TO PLAY THE TONE"
+                            output != null && library.assignments[output.key] != editing.profileId ->
+                                "USE THIS PROFILE HERE TO HEAR THE TONE THROUGH IT"
+                            else -> null
+                        },
                     )
                 }
                 else -> Column(modifier) {

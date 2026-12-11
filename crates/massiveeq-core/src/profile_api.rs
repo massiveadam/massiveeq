@@ -123,6 +123,10 @@ pub enum Request {
         channels: crate::ChannelSelection,
         octave: bool,
         delta_db: f64,
+        /// Width of a new band as a Q; overrides `octave` and the default
+        /// width for the frequency.
+        #[serde(default)]
+        q: Option<f64>,
     },
     /// Frequency response and gain staging for the graph.
     Analyze {
@@ -294,14 +298,19 @@ fn run(
             channels,
             octave,
             delta_db,
+            q,
         } => {
-            if !(20.0..=20_000.0).contains(frequency) || ![-3.0, -1.0, 1.0, 3.0].contains(delta_db)
+            if !(20.0..=20_000.0).contains(frequency)
+                || ![-3.0, -1.0, 1.0, 3.0].contains(delta_db)
+                || q.is_some_and(|q| !(0.1..=30.0).contains(&q))
             {
                 return Err("Invalid tone correction.".into());
             }
             use editing::tone_fix;
             let mut edited = document.clone();
-            let width = if *octave {
+            let width = if let Some(q) = q {
+                tone_fix::octaves_for_q(*q)
+            } else if *octave {
                 1.0
             } else {
                 tone_fix::octaves_for_q(tone_fix::q_at(*frequency))
@@ -325,6 +334,7 @@ fn run(
             return Ok(json!({
                 "document": (edited != *document).then_some(edited),
                 "capped": outcome.capped,
+                "index": outcome.index,
             }));
         }
         Request::Analyze {
@@ -779,6 +789,30 @@ mod tests {
         assert!(response["error"].is_string());
         let listed = call(&dir, json!({"op": "list"}));
         assert_eq!(listed["ok"]["profiles"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_tone_correction_takes_a_chosen_width_and_names_its_band() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "Filter 1: ON PK Fc 100 Hz Gain -2 dB Q 1\n";
+        let document = call(&dir, json!({"op": "parse", "name": "", "text": text}))["ok"].clone();
+        let correct = |document: &Value, frequency: f64, q: Option<f64>| {
+            call(
+                &dir,
+                json!({"op": "tone_correction", "document": document, "frequency": frequency,
+                       "channels": "All", "octave": false, "delta_db": -3.0, "q": q}),
+            )
+        };
+        let added = correct(&document, 2_000.0, Some(6.0));
+        assert_eq!(added["ok"]["index"], 1);
+        let band = &added["ok"]["document"]["filters"][1];
+        assert!((band["q"].as_f64().unwrap() - 6.0).abs() < 0.01, "{band}");
+        assert_eq!(band["gain_db"], -3.0);
+        // Within a twelfth of an octave, the press adjusts the existing band.
+        let adjusted = correct(&document, 102.0, None);
+        assert_eq!(adjusted["ok"]["index"], 0);
+        assert_eq!(adjusted["ok"]["document"]["filters"][0]["gain_db"], -5.0);
+        assert!(correct(&document, 2_000.0, Some(0.0))["error"].is_string());
     }
 
     fn has_null(value: &Value) -> bool {

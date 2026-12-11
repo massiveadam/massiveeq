@@ -104,6 +104,8 @@ fun ResponseGraph(
     modifier: Modifier = Modifier,
     /** Measurement, target and predicted traces, drawn under the EQ curve. */
     overlay: CurveOverlay? = null,
+    /** The listening tone's frequency, marked with a line; brighter while it plays. */
+    marker: Pair<Double, Boolean>? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val currentFilters by rememberUpdatedState(filters)
@@ -206,6 +208,15 @@ fun ResponseGraph(
     ) {
         drawGrid(measurer)
         overlay?.let { drawOverlay(it) }
+        marker?.let { (frequency, playing) ->
+            val x = freqToX(frequency, size.width)
+            drawLine(
+                Palette.accent.copy(alpha = if (playing) 0.9f else 0.4f),
+                Offset(x, 0f),
+                Offset(x, size.height),
+                1.5.dp.toPx(),
+            )
+        }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
             val right = a.right.response.map { it.frequency to it.gainDb }

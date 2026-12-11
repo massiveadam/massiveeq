@@ -74,6 +74,8 @@ fun EditorScreen(
     onMenu: (() -> Unit)? = null,
     /** Whether the TEXT button shows; text editing is opt-in from Settings. */
     textEditing: Boolean = false,
+    /** Why the listening tone can't play now, or null when it can. */
+    toneBlocked: String? = null,
 ) {
     val state by model.state.collectAsState()
     var textMode by remember { mutableStateOf(false) }
@@ -189,7 +191,7 @@ fun EditorScreen(
         if (textMode) {
             TextEditor(model, Modifier.weight(1f), onShowGraph = { textMode = false })
         } else {
-            GraphEditor(model, state, Modifier.weight(1f), onShowText = if (textEditing) ({ textMode = true }) else null)
+            GraphEditor(model, state, Modifier.weight(1f), onShowText = if (textEditing) ({ textMode = true }) else null, toneBlocked = toneBlocked)
         }
     }
 
@@ -207,7 +209,13 @@ fun EditorScreen(
 }
 
 @Composable
-private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier, onShowText: (() -> Unit)?) {
+private fun GraphEditor(
+    model: EditorModel,
+    state: EditorState,
+    modifier: Modifier,
+    onShowText: (() -> Unit)?,
+    toneBlocked: String?,
+) {
     val filters = state.document.filters
     val callbacks = remember(model) {
         object : GraphCallbacks {
@@ -223,6 +231,9 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
     }
     var impulseOpen by remember { mutableStateOf(false) }
     var curvesOpen by remember { mutableStateOf(false) }
+    var toneOpen by remember { mutableStateOf(false) }
+    val tone = remember(state.profileId) { ToneState() }
+    androidx.activity.compose.BackHandler(enabled = toneOpen) { toneOpen = false }
     val impulse = state.document.convolutions.firstOrNull()
     // Graph, then the selected band's controls in a fixed place, then the band
     // list filling the rest: nothing here scrolls but the list.
@@ -233,6 +244,7 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
             selected = state.selected,
             callbacks = callbacks,
             overlay = state.overlay?.takeIf { state.curves.any },
+            marker = if (toneOpen) tone.frequency to tone.playing else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
@@ -242,16 +254,13 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
         )
         if (state.curves.any) CurveLegend(state.curves)
         state.analysis?.let { a -> Readout(a) }
-        BandDock(model, state.selected, filters)
+        if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
         EditorActions {
-            Text(
-                "BANDS ${filters.size}",
-                style = Type.interfaceLabel.copy(color = Palette.muted),
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
+            // The band list numbers the bands; the row needs the room for its pills.
+            Spacer(Modifier.weight(1f))
+            Pill("TONE", active = toneOpen) { toneOpen = !toneOpen }
             Pill("IR", active = impulse != null) { impulseOpen = true }
             Pill("CURVES", active = state.curves.any) { curvesOpen = true }
             onShowText?.let { Pill("TEXT", onClick = it) }
@@ -259,7 +268,11 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
             Pill("+ BAND") { model.addBand(1000.0, 0.0) }
         }
-        BandList(model, filters, state.selected, Modifier.weight(1f))
+        if (toneOpen) {
+            TonePanel(model, tone, toneBlocked, Modifier.weight(1f))
+        } else {
+            BandList(model, filters, state.selected, Modifier.weight(1f))
+        }
     }
     if (impulseOpen) {
         ImpulseDialog(model, impulse, onDismiss = { impulseOpen = false })
@@ -547,7 +560,7 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
 }
 
 @Composable
-private fun BandChannels(selected: ChannelSelection, compact: Boolean, onSelect: (ChannelSelection) -> Unit) {
+internal fun BandChannels(selected: ChannelSelection, compact: Boolean, onSelect: (ChannelSelection) -> Unit) {
     val options = listOf(
         ChannelSelection.Left to if (compact) "L" else "LEFT",
         ChannelSelection.All to if (compact) "L+R" else "L + R",
