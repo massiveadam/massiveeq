@@ -562,6 +562,17 @@ fn decimal(value: f64) -> String {
     }
 }
 
+/// A frequency as written to profile text. A value with exactly three
+/// decimals (`31.623`) would read back as a thousands separator
+/// (`frequency_after`), so it gets a fourth digit (`31.6230`).
+fn frequency_text(value: f64) -> String {
+    let text = decimal(value);
+    match text.split_once('.') {
+        Some((_, fraction)) if fraction.len() == 3 => format!("{text}0"),
+        _ => text,
+    }
+}
+
 fn first_number(text: &str) -> Option<f64> {
     let re = Regex::new(r"[-+]?(?:\d+(?:[\.,]\d*)?|[\.,]\d+)").expect("valid regex");
     re.find(text)
@@ -678,7 +689,7 @@ pub fn serialize_profile(profile: &ProfileDocument) -> String {
             index + 1,
             if filter.enabled { "ON" } else { "OFF" },
             filter.kind.apo_name(),
-            decimal(filter.frequency),
+            frequency_text(filter.frequency),
             decimal(filter.gain_db),
         ));
     }
@@ -695,7 +706,7 @@ pub fn serialize_profile(profile: &ProfileDocument) -> String {
         out.push_str(&format!(
             "Filter: ON {} Fc {} Hz Gain {} dB Q {}\n",
             filter.kind.apo_name(),
-            decimal(filter.frequency),
+            frequency_text(filter.frequency),
             decimal(filter.gain_db),
             decimal(filter.q)
         ));
@@ -720,6 +731,29 @@ pub fn serialize_profile(profile: &ProfileDocument) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn three_decimal_frequencies_survive_saving() {
+        for frequency in [31.623, 12.345, 8.125, 1500.0, 31.62] {
+            let text = format!(
+                "Filter: ON PK Fc {} Hz Gain 6 dB Q 1",
+                frequency_text(frequency)
+            );
+            let first = parse_text("test", &text);
+            assert!(
+                (first.filters[0].frequency - frequency).abs() < 1e-9,
+                "{text}"
+            );
+            let again = parse_text("test", &serialize_profile(&first));
+            assert!(
+                (again.filters[0].frequency - frequency).abs() < 1e-9,
+                "{frequency}"
+            );
+        }
+        // Room EQ Wizard's dot thousands separator still reads as before.
+        let rew = parse_text("test", "Filter: ON PK Fc 1.500 Hz Gain 6 dB Q 1");
+        assert_eq!(rew.filters[0].frequency, 1500.0);
+    }
 
     #[test]
     fn stored_text_rejects_includes_without_reading_them() {

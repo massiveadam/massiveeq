@@ -12,6 +12,9 @@
 
 ### Fixed
 
+- Saving a profile with a frequency that has exactly three decimals (such as
+  31.623 Hz) no longer turns it into 31,623 Hz when the profile loads again.
+
 - **Android:** playback-capture mode also pauses about 10 seconds after nothing
   is playing and resumes when an app starts, so the phone can sleep. When it
   resumes, about a second of unprocessed audio plays before the EQ takes over.
