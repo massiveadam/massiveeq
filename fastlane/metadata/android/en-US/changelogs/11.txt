@@ -1,0 +1,1 @@
+Playback-capture mode also pauses when nothing is playing, saving battery. Settings has an Updates section: APKs installed from GitHub can check for new releases. App stores and F-Droid handle their own updates.
