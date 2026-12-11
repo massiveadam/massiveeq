@@ -131,7 +131,9 @@ for MassiveEQ's response to the seven-filter preset.
    panel (type, frequency, gain, Q, ear, on/off), preamp, Bass, Tilt, Output,
    undo/redo, APO text view with validation, measurement and target curves,
    bypass.
-4. **Listening tools.** Tone generator, A/B comparison banks, convolution IRs.
+4. **Listening tools.** Done in 0.2.0: convolution IRs (**IR**), a sine tone
+   and sweep with one-press cuts and boosts (**TONE**), and measurement and
+   target curves (**CURVES**). A/B comparison banks are still to come.
 5. **Daily use.** Notification and Quick Settings controls, reconnect after
    Shizuku restarts, guided Shizuku setup after reboot.
 6. **Sync.** Done: optional email-code account in Settings; profiles and

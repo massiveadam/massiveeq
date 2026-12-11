@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -74,6 +75,8 @@ fun EditorScreen(
     onMenu: (() -> Unit)? = null,
     /** Whether the TEXT button shows; text editing is opt-in from Settings. */
     textEditing: Boolean = false,
+    /** Why the listening tone can't play now, or null when it can. */
+    toneBlocked: String? = null,
 ) {
     val state by model.state.collectAsState()
     var textMode by remember { mutableStateOf(false) }
@@ -189,7 +192,7 @@ fun EditorScreen(
         if (textMode) {
             TextEditor(model, Modifier.weight(1f), onShowGraph = { textMode = false })
         } else {
-            GraphEditor(model, state, Modifier.weight(1f), onShowText = if (textEditing) ({ textMode = true }) else null)
+            GraphEditor(model, state, Modifier.weight(1f), onShowText = if (textEditing) ({ textMode = true }) else null, toneBlocked = toneBlocked)
         }
     }
 
@@ -207,7 +210,13 @@ fun EditorScreen(
 }
 
 @Composable
-private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifier, onShowText: (() -> Unit)?) {
+private fun GraphEditor(
+    model: EditorModel,
+    state: EditorState,
+    modifier: Modifier,
+    onShowText: (() -> Unit)?,
+    toneBlocked: String?,
+) {
     val filters = state.document.filters
     val callbacks = remember(model) {
         object : GraphCallbacks {
@@ -219,30 +228,48 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
             override fun pinch(index: Int, factor: Double) =
                 model.updateBand(index) { it.copy(q = pinchedQ(it.q, factor), bandwidth = null) }
             override fun add(frequency: Double, gainDb: Double) = model.addBand(frequency, gainDb)
+            override fun resetGain(index: Int) {
+                model.checkpoint()
+                model.updateBand(index) { it.copy(gainDb = 0.0) }
+                model.checkpoint()
+            }
         }
     }
     var impulseOpen by remember { mutableStateOf(false) }
     var curvesOpen by remember { mutableStateOf(false) }
+    var toneOpen by remember { mutableStateOf(false) }
+    val tone = remember(state.profileId) { ToneState() }
+    androidx.activity.compose.BackHandler(enabled = toneOpen) { toneOpen = false }
     val impulse = state.document.convolutions.firstOrNull()
     // Graph, then the selected band's controls in a fixed place, then the band
     // list filling the rest: nothing here scrolls but the list.
     Column(modifier) {
-        ResponseGraph(
-            filters = filters,
-            analysis = state.analysis,
-            selected = state.selected,
-            callbacks = callbacks,
-            overlay = state.overlay?.takeIf { state.curves.any },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .padding(horizontal = Gutter)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Palette.background),
-        )
+        // Curves and the tone are about what you hear against a target, so
+        // they float on the graph; the sound sources stay in the action row.
+        Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = Gutter)) {
+            ResponseGraph(
+                filters = filters,
+                analysis = state.analysis,
+                selected = state.selected,
+                callbacks = callbacks,
+                overlay = state.overlay?.takeIf { state.curves.any },
+                marker = if (toneOpen) tone.frequency to tone.playing else null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Palette.background),
+            )
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Pill("CURVES", active = state.curves.any) { curvesOpen = true }
+                Pill("TONE", active = toneOpen) { toneOpen = !toneOpen }
+            }
+        }
         if (state.curves.any) CurveLegend(state.curves)
         state.analysis?.let { a -> Readout(a) }
-        BandDock(model, state.selected, filters)
+        if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
         EditorActions {
@@ -252,14 +279,18 @@ private fun GraphEditor(model: EditorModel, state: EditorState, modifier: Modifi
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            Pill("IR", active = impulse != null) { impulseOpen = true }
-            Pill("CURVES", active = state.curves.any) { curvesOpen = true }
             onShowText?.let { Pill("TEXT", onClick = it) }
             IconAction(Glyph.Undo, "Undo", enabled = state.canUndo, onClick = model::undo)
             IconAction(Glyph.Redo, "Redo", enabled = state.canRedo, onClick = model::redo)
-            Pill("+ BAND") { model.addBand(1000.0, 0.0) }
+            Pill("IR", active = impulse != null) { impulseOpen = true }
+            // The main action, set apart from the sound source beside it.
+            Pill("+ BAND", outline = Palette.accent) { model.addBand(1000.0, 0.0) }
         }
-        BandList(model, filters, state.selected, Modifier.weight(1f))
+        if (toneOpen) {
+            TonePanel(model, tone, toneBlocked, Modifier.weight(1f))
+        } else {
+            BandList(model, filters, state.selected, Modifier.weight(1f))
+        }
     }
     if (impulseOpen) {
         ImpulseDialog(model, impulse, onDismiss = { impulseOpen = false })
@@ -410,7 +441,21 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
                 BandPanel(model, selected!!, filter)
             } else {
                 // Measure the panel so selecting a band keeps the editor in place.
-                Box(Modifier.alpha(0f).clearAndSetSemantics {}) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
+                // It's invisible, so it must not take touches: its knobs
+                // would edit band 1.
+                Box(
+                    Modifier
+                        .alpha(0f)
+                        .clearAndSetSemantics {}
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        .changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                ) { BandPanel(model, 0, io.github.massiveadam.massiveeq.Filter()) }
                 Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
                     Text("SELECT A BAND TO EDIT IT", style = Type.label)
                 }
@@ -547,7 +592,7 @@ private fun BandPanel(model: EditorModel, index: Int, filter: io.github.massivea
 }
 
 @Composable
-private fun BandChannels(selected: ChannelSelection, compact: Boolean, onSelect: (ChannelSelection) -> Unit) {
+internal fun BandChannels(selected: ChannelSelection, compact: Boolean, onSelect: (ChannelSelection) -> Unit) {
     val options = listOf(
         ChannelSelection.Left to if (compact) "L" else "LEFT",
         ChannelSelection.All to if (compact) "L+R" else "L + R",
@@ -719,6 +764,8 @@ fun Pill(
     activeColor: Color? = null,
     /** Shown after the label and kept when a long label is cut short, e.g. a menu's ▾. */
     trailing: String? = null,
+    /** Border and label colour while inactive, to set a pill apart. */
+    outline: Color? = null,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
@@ -729,6 +776,7 @@ fun Pill(
         active && activeColor != null -> Palette.background
         active -> Palette.onAccent
         dim -> Palette.muted
+        outline != null -> outline
         else -> Palette.text
     }
     val style = Type.label.copy(color = color, fontSize = 12.sp)
@@ -736,7 +784,7 @@ fun Pill(
         modifier
             .clip(shape)
             .background(background)
-            .border(1.dp, if (active) fill else Palette.border, shape)
+            .border(1.dp, if (active) fill else outline ?: Palette.border, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

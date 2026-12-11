@@ -172,6 +172,38 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineLoad(
     })
 }
 
+/// Plays, updates or renews the listening tone from `ToneSettings` JSON, or
+/// with a null `settings` fades it out. Returns "" or the error message.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineTone(
+    mut env: EnvUnowned,
+    _class: JClass,
+    handle: jlong,
+    settings: JString,
+) -> jstring {
+    with_env(&mut env, std::ptr::null_mut(), |env| {
+        let settings = string(env, &settings);
+        let message = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let Some(engine) = engine_ref(handle) else {
+                return "engine not created".to_owned();
+            };
+            match settings.as_deref().map(serde_json::from_str) {
+                None => {
+                    engine.set_tone(None);
+                    String::new()
+                }
+                Some(Ok(settings)) => {
+                    engine.set_tone(Some(settings));
+                    String::new()
+                }
+                Some(Err(error)) => format!("invalid tone settings: {error}"),
+            }
+        }))
+        .unwrap_or_else(|_| "internal error".to_owned());
+        output(env, &message)
+    })
+}
+
 /// Audio thread: `input` holds `samples` interleaved stereo i16 values,
 /// `output` receives float samples. Both are direct, native-order buffers.
 /// Returns the float samples written, or -1 on error.

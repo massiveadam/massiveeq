@@ -36,6 +36,8 @@ object Native {
         bypassed: Boolean,
     ): String
     @JvmStatic external fun engineProcess(handle: Long, input: ByteBuffer, output: ByteBuffer, samples: Int): Int
+    /** ToneSettings JSON (crates/massiveeq-dsp/src/tone.rs) to play or renew the tone; null fades it out. */
+    @JvmStatic external fun engineTone(handle: Long, settings: String?): String
     @JvmStatic external fun engineLatency(handle: Long): Int
     @JvmStatic external fun engineDestroy(handle: Long)
 }

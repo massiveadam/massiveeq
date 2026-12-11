@@ -19,6 +19,7 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -92,6 +93,9 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
     @Volatile private var idle = false
     private val idleLock = Object()
     private val goIdle = Runnable { setPlayersActive(false) }
+    /** Uptime until which a listening tone keeps the engine awake with nothing else playing. */
+    @Volatile private var toneUntil = 0L
+    private val recheckPlayers = Runnable { if (running) onPlayersChanged(currentPlayers()) }
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
             onPlayersChanged(configs.orEmpty())
@@ -140,6 +144,18 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
             Binder.restoreCallingIdentity(identity)
         }
     }
+
+    override fun tone(settings: String?): String {
+        val error = Native.engineTone(engine, settings)
+        if (error.isEmpty()) {
+            toneUntil = if (settings != null) SystemClock.uptimeMillis() + TONE_KEEPALIVE_MS else 0L
+            callbackHandler.post(recheckPlayers)
+        }
+        return error
+    }
+
+    private fun currentPlayers(): List<AudioPlaybackConfiguration> =
+        context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
 
     override fun loadOff(): String = Native.engineLoad(engine, null, null, 0.0, false)
 
@@ -400,12 +416,16 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
     /** Runs on callbackHandler. Wakes at once; goes idle only after a quiet spell. */
     private fun onPlayersChanged(configs: List<AudioPlaybackConfiguration>) {
         val usages = capturedUsages
-        val active = configs.any {
+        val toneLeft = toneUntil - SystemClock.uptimeMillis()
+        val active = toneLeft > 0 || configs.any {
             clientUid(it) != Process.myUid() &&
                 playerState(it) == PLAYER_STATE_STARTED &&
                 it.audioAttributes.usage in usages
         }
         callbackHandler.removeCallbacks(goIdle)
+        callbackHandler.removeCallbacks(recheckPlayers)
+        // A tone that isn't renewed lets the engine idle once it has faded.
+        if (toneLeft > 0) callbackHandler.postDelayed(recheckPlayers, toneLeft + 100)
         if (active) setPlayersActive(true) else callbackHandler.postDelayed(goIdle, IDLE_DELAY_MS)
     }
 
@@ -618,6 +638,8 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         private const val PLAYER_STATE_STARTED = 2
         /** How long nothing must play before the engine idles. Short pauses and track changes stay seamless. */
         private const val IDLE_DELAY_MS = 10_000L
+        /** As TONE_KEEPALIVE in crates/massiveeq-android/src/engine.rs. */
+        private const val TONE_KEEPALIVE_MS = 5_000L
 
         private fun clientUid(config: AudioPlaybackConfiguration): Int =
             runCatching { config.javaClass.getMethod("getClientUid").invoke(config) as Int }.getOrDefault(-1)

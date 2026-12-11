@@ -314,6 +314,28 @@ pub mod tone_fix {
         delta_db: f64,
         can_add: impl Fn(&ProfileDocument) -> bool,
     ) -> Option<Outcome> {
+        apply_with_cap(
+            document,
+            frequency,
+            octaves,
+            channels,
+            delta_db,
+            BOOST_CAP_DB,
+            can_add,
+        )
+    }
+
+    /// [`apply`] with boosts stopping at `boost_cap_db` instead of
+    /// [`BOOST_CAP_DB`].
+    pub fn apply_with_cap(
+        document: &mut ProfileDocument,
+        frequency: f64,
+        octaves: f64,
+        channels: ChannelSelection,
+        delta_db: f64,
+        boost_cap_db: f64,
+        can_add: impl Fn(&ProfileDocument) -> bool,
+    ) -> Option<Outcome> {
         let distance = |filter: &Filter| (filter.frequency / frequency).log2().abs();
         let existing = document
             .filters
@@ -354,7 +376,7 @@ pub mod tone_fix {
         let wanted = old + delta_db;
         let gain = if delta_db > 0.0 {
             // Never lower a band someone raised by hand; just stop adding.
-            let ceiling = BOOST_CAP_DB.min(BOOST_CAP_DB - others);
+            let ceiling = boost_cap_db.min(boost_cap_db - others);
             wanted.min(ceiling).max(old)
         } else {
             wanted

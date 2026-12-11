@@ -11,6 +11,14 @@
   from a file or pasted text, as squig.link, AutoEQ and REW export. The graph
   shows the measurement, the target, and the measurement with your EQ, and the
   curves sync with the profile.
+- **Android:** the **TONE** button on the graph plays a sine tone through the
+  profile, with a frequency slider, a 30-second sweep, a level slider (−60 to
+  −12 dBFS) and L / L+R / R. The −3, −1, +1 and +3 buttons cut or boost at the
+  tone, adjusting the nearest band or adding one as on the desktop; repeated
+  boosts stop at +10 dB, and WIDTH sets the new band's Q. The tone needs the
+  Shizuku engine and stops when you leave the app. **CURVES** moves onto the
+  graph beside it.
+- **Android:** double-tap a band on the graph to return it to 0 dB.
 - **Android:** a Quick Settings tile turns EQ on and off. In Playback capture
   mode, or when Shizuku needs attention, it opens the app instead.
 
@@ -25,6 +33,10 @@
 
 ### Fixed
 
+- **Android:** after you picked another band on the graph, the band's knobs
+  could keep editing the band picked before, so they seemed not to move.
+- **Android:** with no band selected, dragging where the band knobs sit no
+  longer changes band 1.
 - **Android:** turning EQ off from the app or the notification no longer
   leaves a "Starting EQ…" notification behind.
 

@@ -6,7 +6,9 @@ use massiveeq_core::{Channel, ChannelSelection, ProfileDocument, parse_text, val
 use massiveeq_dsp::{
     AudioEngine, BiquadCoefficients, CompileError, CompileOptions, CompiledProfile,
     ConvolutionKernel, LatestProcessor, MatrixRoute, ProfileProcessor, compile_bypass_with_gain,
-    compile_profile, design_graphic_eq, perceived_output_level_db, widen_input,
+    compile_profile, design_graphic_eq, perceived_output_level_db,
+    tone::{Generator, Shared, ToneSettings},
+    widen_input,
 };
 use rtrb::{Consumer, RingBuffer};
 use std::{
@@ -16,8 +18,9 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 use thiserror::Error;
 
@@ -64,11 +67,22 @@ pub struct Engine {
     control: Mutex<Control>,
     processing: AtomicBool,
     audio: UnsafeCell<AudioSide>,
+    /// The listening tone, mixed in before the EQ as on the desktop.
+    tone: Shared,
+    /// Milliseconds after `epoch` when the tone stops unless renewed, so it
+    /// cannot outlive an editor that crashed or went away.
+    tone_deadline: AtomicU64,
+    epoch: Instant,
 }
+
+/// A tone stops unless the editor renews it within this time.
+pub const TONE_KEEPALIVE: Duration = Duration::from_secs(5);
 
 struct AudioSide {
     engine: AudioEngine,
     input: Vec<f32>,
+    generator: Generator,
+    tone: Vec<f32>,
 }
 
 struct ProcessGuard<'a>(&'a AtomicBool);
@@ -110,8 +124,40 @@ impl Engine {
             audio: UnsafeCell::new(AudioSide {
                 engine,
                 input: vec![0.0; capacity],
+                generator: Generator::new(sample_rate),
+                tone: vec![0.0; capacity],
             }),
+            tone: {
+                let tone = Shared::new(ToneSettings {
+                    signal: massiveeq_dsp::tone::Signal::Sine,
+                    band: massiveeq_dsp::tone::Band::Full,
+                    ears: massiveeq_dsp::tone::Ears::Both,
+                    frequency: 1_000.0,
+                    level_db: massiveeq_dsp::tone::MIN_LEVEL_DB,
+                    sweep: None,
+                });
+                tone.muted.store(true, Ordering::Relaxed);
+                tone
+            },
+            tone_deadline: AtomicU64::new(0),
+            epoch: Instant::now(),
         })
+    }
+
+    /// Control thread: play, update or renew the tone, or with `None` fade it
+    /// out. A tone fades out by itself unless renewed within
+    /// [`TONE_KEEPALIVE`].
+    pub fn set_tone(&self, settings: Option<ToneSettings>) {
+        match settings {
+            Some(settings) => {
+                self.tone.store(settings.clamped());
+                let deadline = self.epoch.elapsed() + TONE_KEEPALIVE;
+                self.tone_deadline
+                    .store(deadline.as_millis() as u64, Ordering::Relaxed);
+                self.tone.muted.store(false, Ordering::Release);
+            }
+            None => self.tone.muted.store(true, Ordering::Release),
+        }
     }
 
     /// Control thread: compile `program` and crossfade to it.
@@ -214,6 +260,17 @@ impl Engine {
         let samples = samples - samples % self.channels as usize;
         for (target, source) in audio.input[..samples].iter_mut().zip(input) {
             *target = *source as f32 * (1.0 / 32768.0);
+        }
+        let muted = self.tone.muted.load(Ordering::Acquire)
+            || self.epoch.elapsed().as_millis() as u64 > self.tone_deadline.load(Ordering::Relaxed);
+        if !muted || audio.generator.audible() {
+            let tone = &mut audio.tone[..samples];
+            audio
+                .generator
+                .fill(self.tone.load(), self.tone.sweep(), muted, tone);
+            for (sample, tone) in audio.input[..samples].iter_mut().zip(tone.iter()) {
+                *sample += tone;
+            }
         }
         let processed = audio.engine.process(&audio.input[..samples]);
         let written = processed.len().min(output.len());
@@ -774,6 +831,62 @@ mod tests {
         let input = vec![8192_i16; 512];
         let output = run(&engine, &input, 2);
         assert!(output.iter().all(|sample| (*sample - 0.25).abs() < 1e-6));
+    }
+
+    fn tone(ears: massiveeq_dsp::tone::Ears) -> ToneSettings {
+        ToneSettings {
+            signal: massiveeq_dsp::tone::Signal::Sine,
+            band: massiveeq_dsp::tone::Band::Full,
+            ears,
+            frequency: 1_000.0,
+            level_db: -20.0,
+            sweep: None,
+        }
+    }
+
+    fn peak(samples: &[f32], channel: usize) -> f32 {
+        samples
+            .iter()
+            .skip(channel)
+            .step_by(2)
+            .fold(0.0, |peak, sample| peak.max(sample.abs()))
+    }
+
+    #[test]
+    fn the_tone_mixes_into_the_chosen_ear_and_fades_out() {
+        let engine = Engine::new(48_000, 256).unwrap();
+        let silence = vec![0_i16; 512];
+        assert_eq!(peak(&run(&engine, &silence, 4), 0), 0.0);
+
+        engine.set_tone(Some(tone(massiveeq_dsp::tone::Ears::Right)));
+        let playing = run(&engine, &silence, 40);
+        let level = 10.0_f32.powf(-20.0 / 20.0);
+        assert!(
+            (peak(&playing, 1) - level).abs() < 0.01,
+            "{}",
+            peak(&playing, 1)
+        );
+        assert_eq!(peak(&playing, 0), 0.0);
+
+        engine.set_tone(None);
+        assert!(peak(&run(&engine, &silence, 40), 1) < 1e-4);
+    }
+
+    #[test]
+    fn the_tone_is_capped_and_stops_without_renewal() {
+        let engine = Engine::new(48_000, 256).unwrap();
+        let silence = vec![0_i16; 512];
+        engine.set_tone(Some(ToneSettings {
+            level_db: 0.0,
+            ..tone(massiveeq_dsp::tone::Ears::Both)
+        }));
+        let ceiling = 10.0_f32.powf(massiveeq_dsp::tone::MAX_LEVEL_DB / 20.0);
+        assert!(peak(&run(&engine, &silence, 40), 0) <= ceiling + 1e-6);
+
+        // As if the editor stopped renewing it a keepalive ago.
+        engine.tone_deadline.store(0, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(2));
+        assert!(peak(&run(&engine, &silence, 40), 0) < 1e-4);
     }
 
     #[test]

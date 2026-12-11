@@ -25,6 +25,12 @@ interface IEngine {
     String players() = 7;
     /** JSON {games, unlabeled}: extra audio types to process. */
     String configure(String options) = 8;
+    /**
+     * ToneSettings JSON: plays a listening tone through the EQ, or updates
+     * and renews it. It fades out unless renewed within five seconds; null
+     * fades it out now.
+     */
+    String tone(String settings) = 9;
 
     /** Shizuku calls this transaction to destroy the user service. */
     void destroy() = 16777114;

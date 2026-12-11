@@ -56,6 +56,15 @@ fun Knob(
     compact: Boolean = false,
 ) {
     val current by rememberUpdatedState(value)
+    // The gesture handlers live as long as the dial, which Compose reuses when
+    // the same panel shows another band; read the latest callbacks so a drag
+    // edits the band shown now, not the first one this knob was built for.
+    val change by rememberUpdatedState(onChange)
+    val toValue by rememberUpdatedState(fromPosition)
+    val toPosition by rememberUpdatedState(position)
+    val start by rememberUpdatedState(onGestureStart)
+    val end by rememberUpdatedState(onGestureEnd)
+    val reset by rememberUpdatedState(resetTo)
     var dragPosition by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -64,22 +73,22 @@ fun Knob(
             Modifier
                 .size(size)
                 .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { resetTo?.let { onGestureStart(); onChange(it); onGestureEnd() } })
+                    detectTapGestures(onDoubleTap = { reset?.let { start(); change(it); end() } })
                 }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {
-                            dragPosition = position(current).toFloat()
+                            dragPosition = toPosition(current).toFloat()
                             dragging = true
-                            onGestureStart()
+                            start()
                         },
-                        onDragEnd = { dragging = false; onGestureEnd() },
-                        onDragCancel = { dragging = false; onGestureEnd() },
+                        onDragEnd = { dragging = false; end() },
+                        onDragCancel = { dragging = false; end() },
                     ) { change, amount ->
                         change.consume()
                         // A full turn over 200 dp; sideways counts too.
                         dragPosition = (dragPosition + (amount.x - amount.y) / (200.dp.toPx())).coerceIn(0f, 1f)
-                        onChange(fromPosition(dragPosition.toDouble()))
+                        change(toValue(dragPosition.toDouble()))
                     }
                 },
         ) {

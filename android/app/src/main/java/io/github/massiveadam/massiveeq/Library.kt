@@ -136,6 +136,24 @@ class Library(context: Context) {
             put("value", value)
         })
 
+    /** A by-ear correction at [frequency]; [q] sets a new band's width, or null for the default; boosts stop at [boostCapDb]. */
+    fun toneCorrection(
+        document: ProfileDocument,
+        frequency: Double,
+        channels: ChannelSelection,
+        deltaDb: Double,
+        q: Double?,
+        boostCapDb: Double,
+    ): ToneCorrection = call(op("tone_correction") {
+        put("document", json.encodeToJsonElement(document))
+        put("frequency", frequency)
+        put("channels", channels.name)
+        put("octave", false)
+        put("delta_db", deltaDb)
+        q?.let { put("q", it) }
+        put("boost_cap_db", boostCapDb)
+    })
+
     private inline fun <reified T> call(request: JsonObject): T =
         json.decodeFromJsonElement(callRaw(request))
 

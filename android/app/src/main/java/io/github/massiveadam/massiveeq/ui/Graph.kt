@@ -89,11 +89,14 @@ interface GraphCallbacks {
     fun dragEnd()
     fun pinch(index: Int, factor: Double)
     fun add(frequency: Double, gainDb: Double)
+    /** Double-tap on a band: back to 0 dB. */
+    fun resetGain(index: Int)
 }
 
 /**
  * The response graph shows enabled bands as faint dots until selected.
- * Drag a band to move it, pinch to change its Q, or double-tap empty space to add a band.
+ * Drag a band to move it, pinch to change its Q, double-tap it to return it to 0 dB, or double-tap
+ * empty space to add a band.
  */
 @Composable
 fun ResponseGraph(
@@ -104,6 +107,8 @@ fun ResponseGraph(
     modifier: Modifier = Modifier,
     /** Measurement, target and predicted traces, drawn under the EQ curve. */
     overlay: CurveOverlay? = null,
+    /** The listening tone's frequency, marked with a line; brighter while it plays. */
+    marker: Pair<Double, Boolean>? = null,
 ) {
     val measurer = rememberTextMeasurer()
     val currentFilters by rememberUpdatedState(filters)
@@ -119,6 +124,7 @@ fun ResponseGraph(
             val hitRadius = 28.dp.toPx()
             var lastTapTime = 0L
             var lastTapPos = Offset.Zero
+            var lastTapBand: Int? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val w = size.width.toFloat()
@@ -191,6 +197,12 @@ fun ResponseGraph(
                     val now = System.currentTimeMillis()
                     if (hit != null) {
                         cb.select(hit)
+                        if (now - lastTapTime < 300 && lastTapBand == hit) {
+                            cb.resetGain(hit)
+                            lastTapTime = 0L
+                            lastTapBand = null
+                            return@awaitEachGesture
+                        }
                     } else if (now - lastTapTime < 300 && (start - lastTapPos).getDistance() < hitRadius) {
                         cb.add(xToFreq(start.x, w), yToDb(start.y, h).coerceIn(-GRAPH_DB, GRAPH_DB))
                         lastTapTime = 0L
@@ -200,12 +212,22 @@ fun ResponseGraph(
                     }
                     lastTapTime = now
                     lastTapPos = start
+                    lastTapBand = hit
                 }
             }
         },
     ) {
         drawGrid(measurer)
         overlay?.let { drawOverlay(it) }
+        marker?.let { (frequency, playing) ->
+            val x = freqToX(frequency, size.width)
+            drawLine(
+                Palette.accent.copy(alpha = if (playing) 0.9f else 0.4f),
+                Offset(x, 0f),
+                Offset(x, size.height),
+                1.5.dp.toPx(),
+            )
+        }
         analysis?.let { a ->
             val left = a.left.response.map { it.frequency to it.gainDb }
             val right = a.right.response.map { it.frequency to it.gainDb }

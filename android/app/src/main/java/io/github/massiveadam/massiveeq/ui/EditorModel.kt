@@ -14,6 +14,7 @@ import io.github.massiveadam.massiveeq.ProfileAnalysis
 import io.github.massiveadam.massiveeq.ProfileDocument
 import io.github.massiveadam.massiveeq.ProfileInfo
 import io.github.massiveadam.massiveeq.Tone
+import io.github.massiveadam.massiveeq.ToneCorrection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -262,6 +263,33 @@ class EditorModel(private val controller: Controller) : ViewModel() {
 
 
     fun setTilt(value: Double) = toneEdit { library.setTilt(it, value) }
+
+    /** Plays, renews or (null) stops the listening tone; see [Controller.tone]. */
+    fun tone(settings: String?) = controller.tone(settings)
+
+    /**
+     * A tone-panel press: [deltaDb] at [frequency] for [channels], adjusting the
+     * nearest band within a twelfth of an octave or adding one [q] wide. Each
+     * press is its own undo step; the band it touched becomes selected.
+     */
+    fun toneCorrection(
+        frequency: Double,
+        channels: ChannelSelection,
+        deltaDb: Double,
+        q: Double?,
+        boostCapDb: Double,
+    ): ToneCorrection? {
+        val result = runCatching { library.toneCorrection(_state.value.document, frequency, channels, deltaDb, q, boostCapDb) }
+            .onFailure { e -> _state.update { it.copy(error = e.message) } }
+            .getOrNull() ?: return null
+        result.document?.let {
+            checkpoint()
+            edit(document = it)
+            checkpoint()
+        }
+        result.index?.let { index -> _state.update { it.copy(selected = index) } }
+        return result
+    }
 
     private fun toneEdit(apply: (ProfileDocument) -> ProfileDocument) {
         val document = runCatching { apply(_state.value.document) }
