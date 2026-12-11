@@ -1,0 +1,1 @@
+Saves battery: with Shizuku, the EQ engine now pauses when nothing is playing and resumes when an app starts. Before, it kept running and stopped the phone from sleeping.
