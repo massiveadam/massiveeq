@@ -60,6 +60,16 @@ internal class ProjectionEngine(
     @Volatile private var peak = 0f
     @Volatile private var captureStatus = "Start music or a video to check capture."
 
+    /**
+     * True while nothing plays. The pump then stops capture and playback so
+     * audioserver releases its wake locks; route polling stops too. A started
+     * player wakes it through playbackCallback. Only the handler thread enters
+     * idle; the callback (also on the handler thread) or stop() leave it.
+     */
+    @Volatile private var idle = false
+    private val idleLock = Object()
+    private var quietSince = 0L
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             synchronized(mutingLock) {
@@ -72,6 +82,10 @@ internal class ProjectionEngine(
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+            if (idle) {
+                if (configs.orEmpty().any(::isCapturablePlayer)) wake()
+                return
+            }
             handler.removeCallbacks(checkRoutes)
             handler.post(checkRoutes)
         }
@@ -80,7 +94,7 @@ internal class ProjectionEngine(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val checkRoutes = object : Runnable {
         override fun run() {
-            if (!running) return
+            if (!running || idle) return
             val currentRecord = record ?: return
             val currentTrack = track ?: return
             val routes = runCatching {
@@ -98,6 +112,18 @@ internal class ProjectionEngine(
                 val wasActive = mutedIds.isNotEmpty()
                 reconcile(routes, currentTrack)
                 if (captureStatus != oldStatus || wasActive != mutedIds.isNotEmpty()) announceCapture()
+                // Nothing playing on any output (not only nothing captured).
+                val now = SystemClock.elapsedRealtime()
+                if (routes == null || sessions.isNotEmpty()) {
+                    quietSince = 0L
+                } else if (quietSince == 0L) {
+                    quietSince = now
+                } else if (now - quietSince >= IDLE_DELAY_MS && mutedIds.isEmpty()) {
+                    quietSince = 0L
+                    idle = true
+                    Log.i(TAG, "No players; capture idle")
+                    return
+                }
             }
             handler.postDelayed(this, POLL_MS)
         }
@@ -120,7 +146,7 @@ internal class ProjectionEngine(
         return runCatching {
             check(!closed)
             check(canReadRoutes(context)) { "ADB setup is required for Playback capture." }
-            HiddenApiBypass.addHiddenApiExemptions("Landroid/os/ServiceManager;")
+            HiddenApiBypass.addHiddenApiExemptions("Landroid/os/ServiceManager;", "Landroid/media/AudioPlaybackConfiguration;")
             projection.registerCallback(projectionCallback, Handler(context.mainLooper))
             val capture = AudioPlaybackCaptureConfiguration.Builder(projection).apply {
                 usages.forEach { addMatchingUsage(it) }
@@ -264,6 +290,42 @@ internal class ProjectionEngine(
 
     private fun announceCapture() = captureChanged(captureStatus, mutedIds.isNotEmpty())
 
+    private fun isCapturablePlayer(config: android.media.AudioPlaybackConfiguration): Boolean {
+        val state = runCatching {
+            config.javaClass.getMethod("getPlayerState").invoke(config) as Int
+        }.getOrDefault(PLAYER_STATE_STARTED)
+        val attributes = config.audioAttributes
+        return state == PLAYER_STATE_STARTED &&
+            attributes.usage in usages &&
+            attributes.allowedCapturePolicy != AudioAttributes.ALLOW_CAPTURE_BY_NONE
+    }
+
+    private fun wake() {
+        synchronized(idleLock) {
+            if (!idle) return
+            idle = false
+            idleLock.notifyAll()
+        }
+    }
+
+    /** Pump thread. Returns false if the engine stopped while idle. */
+    private fun waitWhileIdle(input: AudioRecord, output: AudioTrack): Boolean {
+        input.stop()
+        output.pause()
+        output.flush()
+        peak = 0f
+        synchronized(idleLock) {
+            while (idle && running && !closed) idleLock.wait()
+        }
+        if (!running || closed) return false
+        Log.i(TAG, "Player started; capture resumed")
+        input.startRecording()
+        check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Android denied playback capture." }
+        output.play()
+        handler.post(checkRoutes)
+        return true
+    }
+
     /** Caller holds mutingLock. Silence our copy before returning the original. */
     private fun restoreOriginal(output: AudioTrack?) {
         runCatching { output?.setVolume(0f) }
@@ -294,6 +356,7 @@ internal class ProjectionEngine(
             var blockPeak = 0f
             var blocks = 0
             while (running && !closed) {
+                if (idle && !waitWhileIdle(input, output)) break
                 val bytes = input.read(source, source.capacity(), AudioRecord.READ_BLOCKING)
                 if (!running || closed) break
                 check(bytes >= 0) { "AudioRecord.read returned $bytes." }
@@ -343,6 +406,7 @@ internal class ProjectionEngine(
             }
             handler.removeCallbacksAndMessages(null)
             runCatching { audio.unregisterAudioPlaybackCallback(playbackCallback) }
+            synchronized(idleLock) { idleLock.notifyAll() }
             runCatching { projection.unregisterCallback(projectionCallback) }
             runCatching { record?.stop() }
             runCatching { track?.pause() }
@@ -415,6 +479,7 @@ internal class ProjectionEngine(
         }
         return JSONObject()
             .put("running", running)
+            .put("idle", idle)
             .put("sample_rate", if (running) RATE else 0)
             .put("latency_frames", latency)
             .put("underruns", underruns)
@@ -457,6 +522,9 @@ internal class ProjectionEngine(
         private const val QUANTUM = 256
         private const val POLL_MS = 350L
         private const val SIGNAL_TIMEOUT_MS = 1_500L
+        /** Nothing must play this long before capture idles. */
+        private const val IDLE_DELAY_MS = 10_000L
+        private const val PLAYER_STATE_STARTED = 2
         const val DUMP_PERMISSION = "android.permission.DUMP"
 
         fun canReadRoutes(context: Context): Boolean =
