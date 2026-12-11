@@ -135,6 +135,16 @@ the new version and verify signature copying before publishing.
   speaker and test a fresh EQ start with Bluetooth already connected.
   Check that the capture queue settles after switching and watch for new
   underruns or dropouts.
+- Check power with EQ on in each playback mode. With nothing playing for
+  20 seconds, the engine should log that it is idle, and
+  `adb shell dumpsys power | grep -E 'AudioMix|AudioIn'` should show no wake
+  locks. The engine should use no CPU (`adb shell top -b -n1 | grep massiveeq`).
+  Play again and confirm that EQ resumes. For a longer check, run
+  `adb shell dumpsys batterystats --reset`, leave the phone unplugged overnight
+  with EQ on, then read `adb shell dumpsys batterystats --charged`. UID 2000
+  (the Shizuku engine) should not hold audio or wake locks for hours, and
+  time awake should be well below time on battery. In 0.1.8 and earlier the
+  engine kept the phone awake whenever EQ was on.
 - Record the APK or commit, Android version, observed routes, and checks
   completed on hardware. `adb shell dumpsys media.audio_flinger` shows queue
   depth and underruns. Check lip-sync by listening or measuring audio against
