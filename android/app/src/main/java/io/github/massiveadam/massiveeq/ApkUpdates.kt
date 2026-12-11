@@ -22,7 +22,9 @@ internal class ApkUpdates(context: Context) : ViewModel() {
     val canCheck = !BuildConfig.DEBUG && installed != null && source != InstallSource.Managed
 
     var automatic by mutableStateOf(
-        canCheck && preferences.getBoolean("automatic", source == InstallSource.File),
+        // Off until the user turns it on: F-Droid and other stores ship this same
+        // APK, and an update check should never run unasked.
+        canCheck && preferences.getBoolean("automatic", false),
     )
         private set
 

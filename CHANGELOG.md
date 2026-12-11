@@ -6,6 +6,10 @@
 
 - **Android:** the release APK is built with R8, which shrinks it from about
   35 MB to 12 MB.
+- **Android:** automatic update checks are off until you turn them on in
+  Settings → Updates. If you already turned them on, they stay on.
+- **Android:** the app includes the licences of libsndfile and libsamplerate,
+  and Settings links to them.
 
 ## 1.2.3 — 2026-12-11
 

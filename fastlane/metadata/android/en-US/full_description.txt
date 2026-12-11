@@ -5,6 +5,11 @@ MassiveEQ is a free, open-source parametric equalizer for audio playback on Andr
 • Import and edit Equalizer APO filter text, and load your own measurement and target curves.
 • See the active EQ and toggle filters from the notification.
 
-MassiveEQ requires Android 13 or later and a running Shizuku service. Shizuku can run without root. The desktop microphone processing tools are available on Linux.
+MassiveEQ requires Android 13 or later. It has two ways to process sound:
+
+• Shizuku (recommended): equalizes every app's playback through a Shizuku service. Shizuku is a separate app that runs without root.
+• Playback capture (experimental): no Shizuku needed after a one-time ADB setup. Android asks for capture consent each time, and only apps that allow playback capture are equalized.
+
+The desktop microphone processing tools are available on Linux.
 
 Local equalization works without an account. Optional profile sync shares profiles between supported devices and can connect to a self-hosted server.

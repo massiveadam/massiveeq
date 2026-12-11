@@ -1,1 +1,1 @@
-Smaller download: the app is now built with R8, which shrinks it from about 35 MB to 12 MB. No other changes.
+Smaller download: the app is now built with R8, shrinking it from about 35 MB to 12 MB. Automatic update checks are now off until you turn them on in Settings. If you already turned them on, they stay on. The app now includes the licences of its audio libraries.

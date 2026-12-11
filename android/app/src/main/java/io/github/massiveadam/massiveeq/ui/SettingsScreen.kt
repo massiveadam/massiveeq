@@ -153,7 +153,7 @@ internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifie
         SettingsSection("UPDATES")
         Note("Installed version ${BuildConfig.VERSION_NAME}")
         if (updates.canCheck) {
-            Toggle("Check automatically", "Check GitHub for a new APK when MassiveEQ opens.", updates.automatic) {
+            Toggle("Check automatically", "Off unless you turn it on. Checks GitHub for a new APK at most once a day when MassiveEQ opens.", updates.automatic) {
                 updates.setAutomaticChecks(it)
             }
             val checking = updates.status == ApkUpdates.Status.Checking
@@ -185,6 +185,7 @@ internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifie
                 Link("WEBSITE", Links.WEBSITE)
                 Link("PRIVACY", Links.PRIVACY)
                 Link("SOURCE", Links.SOURCE)
+                Link("LICENSES", Links.LICENSES)
             }
         }
         BottomSafeSpace()
