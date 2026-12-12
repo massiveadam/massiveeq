@@ -36,6 +36,8 @@ struct ActiveFilter {
     /// The physical output's node, which takes the volume back when a DSP
     /// volume sink goes away.
     device_node_name: String,
+    // Retain the original level across partial command or routing failures.
+    handoff_ceiling: Option<f64>,
 }
 
 impl FilterHost {
@@ -57,11 +59,20 @@ impl FilterHost {
     /// device volumes to raise them back to when MassiveEQ returns.
     pub async fn stop_all(&mut self) -> Vec<(String, f64)> {
         let mut ceilings = Vec::new();
-        for (key, active) in self.filters.drain() {
-            if let Some(volume) = volume_to_hand_back(&active)
-                && let Some(ceiling) = hand_back_volume(volume).await
-            {
-                ceilings.push((key, ceiling));
+        for (key, mut active) in self.filters.drain() {
+            if active.filter.volume.is_some() {
+                // A transient registry failure must not immediately retire the sink.
+                for attempt in 0..3 {
+                    if let Some(ceiling) = hand_back_volume(&mut active).await {
+                        ceilings.push((key.clone(), ceiling));
+                        break;
+                    }
+                    if attempt == 2 {
+                        eprintln!("massiveeqd: could not verify volume handoff for {key}");
+                    } else {
+                        sleep(Duration::from_millis(100)).await;
+                    }
+                }
             }
             active.filter.stop();
         }
@@ -104,18 +115,12 @@ impl FilterHost {
             .cloned()
             .collect::<Vec<_>>();
         for key in stale {
-            if let Some(active) = self.filters.remove(&key) {
+            if let Some(mut active) = self.filters.remove(&key) {
                 if active.visible
                     && let Some(device) = devices
                         .iter()
                         .find(|device| device.connected && device.key.as_storage_key() == key)
-                    && let Err(error) = release_sink(
-                        volume_to_hand_back(&active),
-                        &active.filter.node_name,
-                        &device.node_name,
-                        true,
-                    )
-                    .await
+                    && let Err(error) = release_sink(&mut active, &device.node_name, true).await
                 {
                     self.filters.insert(key.clone(), active);
                     self.errors.insert(key, error.to_string());
@@ -252,16 +257,10 @@ impl FilterHost {
                     continue;
                 }
             };
-            if let Some(old) = self.filters.remove(&key) {
+            if let Some(mut old) = self.filters.remove(&key) {
                 if !volume_in_dsp
                     && old.visible
-                    && let Err(error) = release_sink(
-                        volume_to_hand_back(&old),
-                        &old.filter.node_name,
-                        &device.node_name,
-                        !visible,
-                    )
-                    .await
+                    && let Err(error) = release_sink(&mut old, &device.node_name, !visible).await
                 {
                     replacement.stop();
                     self.filters.insert(key.clone(), old);
@@ -282,6 +281,7 @@ impl FilterHost {
                     visible,
                     volume_in_dsp,
                     device_node_name: device.node_name.clone(),
+                    handoff_ceiling: None,
                 },
             );
             self.errors.remove(&key);
@@ -981,19 +981,14 @@ async fn restore_physical_default_if_needed(
     Ok(())
 }
 
-async fn release_sink(
-    volume: Option<(String, f64, bool)>,
-    sink: &str,
-    target: &str,
-    route: bool,
-) -> Result<()> {
-    if let Some(volume) = volume {
-        hand_back_volume(volume)
+async fn release_sink(active: &mut ActiveFilter, target: &str, route: bool) -> Result<()> {
+    if active.filter.volume.is_some() {
+        hand_back_volume(active)
             .await
             .context("could not restore device volume")?;
     }
     if route {
-        restore_physical_default_if_needed(sink, target).await?;
+        restore_physical_default_if_needed(&active.filter.node_name, target).await?;
     }
     Ok(())
 }
@@ -1109,30 +1104,35 @@ async fn set_node_volume(node_name: &str, volume: &NodeVolume) -> Result<()> {
     Ok(())
 }
 
-/// Make a MassiveEQ sink the system output.
-/// Before a DSP volume sink goes away, turn its device down by the sink's
-/// volume, so audio playing on is no louder. Returns the device's volume
-/// before, which is where MassiveEQ's volume scale starts.
-fn volume_to_hand_back(active: &ActiveFilter) -> Option<(String, f64, bool)> {
-    Some((
-        active.device_node_name.clone(),
-        active.filter.volume.as_ref()?.level(),
-        active.filter.volume.as_ref()?.muted(),
-    ))
+/// Repeating a partial handoff must neither compound the attenuation nor
+/// override a further manual reduction made while the command was pending.
+fn handoff_target(
+    ceiling: f64,
+    current: f64,
+    level: f64,
+    muted: bool,
+    hardware_muted: bool,
+) -> NodeVolume {
+    NodeVolume {
+        volume: format!("{:.4}", handed_back_level(ceiling, level).min(current)),
+        muted: muted || hardware_muted,
+    }
 }
 
-async fn hand_back_volume((device, level, muted): (String, f64, bool)) -> Option<f64> {
-    let hardware = node_volume(&device).await?;
-    let ceiling = hardware.volume.parse::<f64>().ok()?;
-    set_node_volume(
-        &device,
-        &NodeVolume {
-            volume: format!("{:.4}", handed_back_level(ceiling, level)),
-            muted: muted || hardware.muted,
-        },
-    )
-    .await
-    .ok()?;
+async fn hand_back_volume(active: &mut ActiveFilter) -> Option<f64> {
+    let device = &active.device_node_name;
+    let hardware = node_volume(device).await?;
+    let current = hardware.volume.parse::<f64>().ok()?;
+    let ceiling = *active.handoff_ceiling.get_or_insert(current);
+    let volume = active.filter.volume.as_ref()?;
+    let target = handoff_target(
+        ceiling,
+        current,
+        volume.level(),
+        volume.muted(),
+        hardware.muted,
+    );
+    set_node_volume(device, &target).await.ok()?;
     Some(ceiling)
 }
 
@@ -1485,6 +1485,19 @@ mod tests {
             dry.channels
                 .iter()
                 .all(|channel| { channel.biquads.is_empty() && channel.convolutions.is_empty() })
+        );
+    }
+
+    #[test]
+    fn handoff_retry_preserves_mute_and_never_raises_a_turn_down() {
+        let first = super::handoff_target(1., 1., 0.2, true, false);
+        assert!(first.muted);
+        let applied = first.volume.parse::<f64>().unwrap();
+        assert!((applied.powi(3) - 0.01).abs() < 0.0001);
+        assert_eq!(first, super::handoff_target(1., applied, 0.2, false, true));
+        assert_eq!(
+            super::handoff_target(1., 0.1, 0.2, false, false).volume,
+            "0.1000"
         );
     }
 
