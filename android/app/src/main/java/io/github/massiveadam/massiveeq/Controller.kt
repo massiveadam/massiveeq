@@ -515,6 +515,9 @@ class Controller(private val context: Context) {
         }
     }
 
+    private data class AssetStamp(val path: String, val inode: Long, val size: Long, val modified: Long)
+    private var loadedAssets: Pair<IEngine, List<AssetStamp>>? = null
+
     private fun applyNow(): Boolean {
         val engine = engine
         return runCatching {
@@ -522,12 +525,13 @@ class Controller(private val context: Context) {
             val resolved = library.resolve(output.key)
             val error = if (engine == null) "" else
             if (resolved.engineOff) {
+                loadedAssets = null
                 engine.loadOff()
             } else {
                 val draft = draft?.takeIf { it.profileId == resolved.profileId }
                 val text = draft?.text ?: resolved.text.orEmpty()
                 val trim = draft?.trimDb ?: resolved.trimDb
-                val (names, descriptors) = assets(resolved.profileDir, text)
+                val (names, descriptors) = assets(engine, resolved.profileDir, text)
                 try {
                     engine.loadProfile(text, trim, resolved.bypassed, names, descriptors)
                 } finally {
@@ -539,6 +543,7 @@ class Controller(private val context: Context) {
                 filtersOff = resolved.bypassed, globalBypass = _library.value.globalBypass, error = null) }
             true
         }.getOrElse { failure ->
+            loadedAssets = null
             runCatching { engine?.stop() }
             _state.update { it.copy(running = false, profileName = null, error = failure.message ?: "Profile load failed") }
             false
@@ -546,7 +551,9 @@ class Controller(private val context: Context) {
     }
 
     /** Decodes the impulse responses [text] uses; other files in assets/ stay behind. */
-    private fun assets(profileDir: String?, text: String): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+    private fun assets(owner: IEngine, profileDir: String?, text: String): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+        val previous = loadedAssets
+        loadedAssets = null
         if (profileDir == null) return emptyArray<String>() to emptyArray()
         val used = library.parse("", text).convolutions
             .map { File(profileDir, it.path).normalize() }
@@ -555,6 +562,13 @@ class Controller(private val context: Context) {
             ?.filter { it.isFile && it.normalize() in used }
             .orEmpty()
         if (files.isEmpty()) return emptyArray<String>() to emptyArray()
+        val stamps = files.sortedBy { it.path }.map {
+            val stat = android.system.Os.stat(it.path)
+            AssetStamp(it.path, stat.st_ino, stat.st_size, it.lastModified())
+        }
+        loadedAssets = owner to stamps
+        // A slash cannot occur in a real asset name. An empty list still clears the directory.
+        if (previous?.first === owner && previous.second == stamps) return arrayOf("/reuse") to emptyArray()
         val decodedDir = File(context.cacheDir, "decoded-ir").apply {
             deleteRecursively()
             mkdirs()

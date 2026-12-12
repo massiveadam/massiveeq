@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -74,7 +76,8 @@ private fun Filter.curveAt(analysis: ProfileAnalysis?): Double? {
 
 private fun List<io.github.massiveadam.massiveeq.ResponsePoint>.interpolate(frequency: Double): Double? {
     if (isEmpty()) return null
-    val i = indexOfFirst { it.frequency >= frequency }
+    val i = binarySearchBy(frequency) { it.frequency }.let { if (it < 0) -it - 1 else it }
+    if (i == size) return last().gainDb
     if (i <= 0) return (if (i == 0) first() else last()).gainDb
     val a = this[i - 1]
     val b = this[i]
@@ -119,8 +122,45 @@ fun ResponseGraph(
     var active by remember { mutableStateOf<Int?>(null) }
     val cb by rememberUpdatedState(callbacks)
 
+    val grid = remember(measurer) {
+        Modifier.drawWithCache {
+            val layer = obtainGraphicsLayer()
+            layer.record { drawGrid(measurer) }
+            onDrawBehind { drawLayer(layer) }
+        }
+    }
+    val traces = remember(overlay, marker, analysis) {
+        Modifier.drawWithCache {
+            val layer = obtainGraphicsLayer()
+            layer.record {
+                overlay?.let { drawOverlay(it) }
+                marker?.let { (frequency, playing) ->
+                    val x = freqToX(frequency, size.width)
+                    drawLine(
+                        Palette.accent.copy(alpha = if (playing) 0.9f else 0.4f),
+                        Offset(x, 0f),
+                        Offset(x, size.height),
+                        1.5.dp.toPx(),
+                    )
+                }
+                analysis?.let { a ->
+                    val left = a.left.response.map { it.frequency to it.gainDb }
+                    val right = a.right.response.map { it.frequency to it.gainDb }
+                    val differs = a.left.response.zip(a.right.response).any { (l, r) -> abs(l.gainDb - r.gainDb) > 0.05 }
+                    drawFill(left.zip(right) { l, r -> l.first to (l.second + r.second) / 2 })
+                    if (differs) {
+                        drawResponse(left, Palette.blue)
+                        drawResponse(right, Palette.red)
+                    } else {
+                        drawResponse(left, Palette.text)
+                    }
+                }
+            }
+            onDrawBehind { drawLayer(layer) }
+        }
+    }
     Canvas(
-        modifier.pointerInput(Unit) {
+        modifier.then(grid).then(traces).pointerInput(Unit) {
             val hitRadius = 28.dp.toPx()
             var lastTapTime = 0L
             var lastTapPos = Offset.Zero
@@ -217,29 +257,6 @@ fun ResponseGraph(
             }
         },
     ) {
-        drawGrid(measurer)
-        overlay?.let { drawOverlay(it) }
-        marker?.let { (frequency, playing) ->
-            val x = freqToX(frequency, size.width)
-            drawLine(
-                Palette.accent.copy(alpha = if (playing) 0.9f else 0.4f),
-                Offset(x, 0f),
-                Offset(x, size.height),
-                1.5.dp.toPx(),
-            )
-        }
-        analysis?.let { a ->
-            val left = a.left.response.map { it.frequency to it.gainDb }
-            val right = a.right.response.map { it.frequency to it.gainDb }
-            val differs = a.left.response.zip(a.right.response).any { (l, r) -> abs(l.gainDb - r.gainDb) > 0.05 }
-            drawFill(left.zip(right) { l, r -> l.first to (l.second + r.second) / 2 })
-            if (differs) {
-                drawResponse(left, Palette.blue)
-                drawResponse(right, Palette.red)
-            } else {
-                drawResponse(left, Palette.text)
-            }
-        }
         // Unselected bands are small rings on the curve, hollowed out so the line reads through.
         val ghostStroke = Stroke(1.dp.toPx())
         filters.forEachIndexed { index, filter ->
@@ -434,8 +451,10 @@ private fun DrawScope.drawSelectedHandle(measurer: TextMeasurer, index: Int, cen
 /** Q change for a pinch: keep it within the editor's range. */
 fun pinchedQ(q: Double, factor: Double): Double = (q * factor).coerceIn(0.1, 20.0)
 
+private val trailingZeros = Regex("\\.?0+k$")
+
 fun formatFrequency(hz: Double): String =
-    if (hz >= 1000) String.format(Locale.ROOT, "%.2fk", hz / 1000).replace(Regex("\\.?0+k$"), "k") else String.format(Locale.ROOT, "%.0f", hz)
+    if (hz >= 1000) String.format(Locale.ROOT, "%.2fk", hz / 1000).replace(trailingZeros, "k") else String.format(Locale.ROOT, "%.0f", hz)
 
 fun formatDb(db: Double): String = String.format(Locale.ROOT, "%+.1f", db)
 

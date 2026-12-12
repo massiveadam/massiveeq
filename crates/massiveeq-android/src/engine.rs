@@ -284,6 +284,58 @@ impl Engine {
     }
 }
 
+// Only the control thread uses this cache. Replacing the service directory
+// changes inode/ctime even when a replacement has the same name and size.
+fn planar_asset(path: &Path, rate: u32) -> Result<Arc<Vec<Vec<f32>>>, EngineError> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(unix)]
+    struct Cached {
+        stamp: (PathBuf, u32, u64, u64, i64, i64),
+        data: Arc<Vec<Vec<f32>>>,
+    }
+    #[cfg(unix)]
+    static CACHE: Mutex<Vec<Cached>> = Mutex::new(Vec::new());
+    #[cfg(unix)]
+    let stamp = fs::metadata(path).ok().map(|m| {
+        (
+            path.to_owned(),
+            rate,
+            m.dev(),
+            m.ino(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    });
+    #[cfg(unix)]
+    if let Some(key) = &stamp
+        && let Ok(cache) = CACHE.lock()
+        && let Some(hit) = cache.iter().find(|entry| &entry.stamp == key)
+    {
+        return Ok(hit.data.clone());
+    }
+    let data = Arc::new(resample_and_deinterleave(&read_decoded_ir(path)?, rate)?);
+    #[cfg(unix)]
+    if let Some(stamp) = stamp
+        && let Ok(mut cache) = CACHE.lock()
+    {
+        cache.retain(|entry| entry.stamp.0 != path);
+        cache.push(Cached {
+            stamp,
+            data: data.clone(),
+        });
+        let mut samples = 0;
+        for index in (0..cache.len()).rev() {
+            samples += cache[index].data.iter().map(Vec::len).sum::<usize>();
+            if samples > 16 * 1024 * 1024 || cache.len() - index > 32 {
+                cache.drain(..=index);
+                break;
+            }
+        }
+    }
+    Ok(data)
+}
+
 fn compile_with_decoded_irs(
     profile: &ProfileDocument,
     options: &CompileOptions,
@@ -312,8 +364,7 @@ fn compile_with_decoded_irs(
     let mut impulses = Vec::with_capacity(profile.convolutions.len());
     for convolution in &profile.convolutions {
         let asset_path = resolve_asset(&profile_root, &convolution.path)?;
-        let decoded = read_decoded_ir(&asset_path)?;
-        let planar = resample_and_deinterleave(&decoded, options.sample_rate)?;
+        let planar = planar_asset(&asset_path, options.sample_rate)?;
         let layout = validate_impulse(
             planar.len(),
             convolution.channels,

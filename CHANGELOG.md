@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android reuses unchanged impulse files during edits and checks stable playback routes less often.
+
 - Android response graphs, gain and predicted measurements now include the active impulse response.
 
 - Mac sync checks the account and server against Keychain. Existing Mac users with an unbound credential must sign in again.
