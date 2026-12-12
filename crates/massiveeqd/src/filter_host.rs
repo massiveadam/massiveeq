@@ -109,19 +109,17 @@ impl FilterHost {
                     && let Some(device) = devices
                         .iter()
                         .find(|device| device.connected && device.key.as_storage_key() == key)
-                {
-                    if let Err(error) = release_sink(
+                    && let Err(error) = release_sink(
                         volume_to_hand_back(&active),
                         &active.filter.node_name,
                         &device.node_name,
                         true,
                     )
                     .await
-                    {
-                        self.filters.insert(key.clone(), active);
-                        self.errors.insert(key, error.to_string());
-                        continue;
-                    }
+                {
+                    self.filters.insert(key.clone(), active);
+                    self.errors.insert(key, error.to_string());
+                    continue;
                 }
                 active.filter.stop();
             }
@@ -145,15 +143,13 @@ impl FilterHost {
             {
                 settings = device::settings_at_rate(graph, rate);
             }
-            let (compiled, revision) =
-                match compile_output_with_edits(storage, library, device, settings, edits) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        self.errors.insert(key.clone(), error.to_string());
-                        // The engine holds silence at a mismatched rate.
-                        continue;
-                    }
-                };
+            let revision = match playback_revision(storage, library, device, settings, edits) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.errors.insert(key, e.to_string());
+                    continue;
+                }
+            };
             if !force_update
                 && self.filters.get(&key).is_some_and(|active| {
                     active.filter.volume.as_ref().is_none_or(|v| v.armed())
@@ -169,6 +165,15 @@ impl FilterHost {
                 continue;
             }
 
+            let (compiled, _) =
+                match compile_output_with_edits(storage, library, device, settings, edits) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.errors.insert(key.clone(), error.to_string());
+                        // The engine holds silence at a mismatched rate.
+                        continue;
+                    }
+                };
             let latency_frames = compiled.latency_frames;
             let processor = match ProfileProcessor::new(&compiled) {
                 Ok(processor) => Box::new(processor),
@@ -485,6 +490,45 @@ fn compile_reference(
     let compiled = compile_for_rate(profile, options)?;
     cache.insert(key, compiled.clone());
     Ok(compiled)
+}
+
+fn playback_revision(
+    storage: &Storage,
+    library: &Library,
+    device: &DeviceInfo,
+    settings: device::GraphSettings,
+    edits: &crate::live_edit::Sessions,
+) -> Result<u64> {
+    let key = device.key.as_storage_key();
+    let bank = library.comparison_sets.get(&key).filter(|b| b.enabled);
+    let mut signature = format!(
+        "{settings:?}|{}|{}|{}|{bank:?}",
+        device.channels, device.bypassed, library.global_bypass
+    );
+    if !library.global_bypass {
+        let ids = bank
+            .map(|b| b.profile_ids.as_slice())
+            .or_else(|| library.assignments.get(&key).map(std::slice::from_ref))
+            .context("missing assignment")?;
+        for id in ids.iter().filter(|id| id.as_str() != COMPARISON_BYPASS_ID) {
+            let (profile, trim) = storage.parsed_profile(library, id)?;
+            signature.push_str(&format!("{id}|{trim}|{profile:?}"));
+            let root = storage.profile_dir(id);
+            for ir in &profile.convolutions {
+                signature.push_str(&format!("{:?}", std::fs::metadata(root.join(&ir.path))?));
+            }
+            if let Some(e) = edits
+                .get(id)
+                .filter(|e| !e.expired(std::time::Instant::now()))
+            {
+                signature.push_str(&format!(
+                    "{:?}|{}|{:?}|{}|{:?}",
+                    e.draft, e.trim, e.reference, e.hear_reference, e.hold_gain_db
+                ));
+            }
+        }
+    }
+    Ok(stable_hash(&signature))
 }
 
 fn compile_output_with_edits(

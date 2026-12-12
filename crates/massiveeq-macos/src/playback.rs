@@ -23,6 +23,58 @@ struct Playback {
     matched: bool,
 }
 
+// Preview and playback arrive on different queues. Serialize cache misses,
+// sharing the exact IR gain analysis rather than approximating it in Swift.
+fn compiled_source(
+    document: &ProfileDocument,
+    options: &CompileOptions,
+) -> Result<massiveeq_dsp::CompiledProfile, String> {
+    use std::sync::Mutex;
+    type Entry = (
+        ProfileDocument,
+        std::path::PathBuf,
+        Vec<String>,
+        massiveeq_dsp::CompiledProfile,
+    );
+    static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let stamps = document
+        .convolutions
+        .iter()
+        .map(|ir| {
+            std::fs::metadata(options.profile_dir.join(&ir.path))
+                .map(|m| format!("{m:?}"))
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if (1..=65536).contains(&options.quantum)
+        && let Some(i) = cache.iter().position(|(doc, dir, assets, p)| {
+            doc == document
+                && *dir == options.profile_dir
+                && *assets == stamps
+                && p.sample_rate == options.sample_rate
+                && p.analysis.manual_trim_db == options.manual_trim_db
+        })
+    {
+        let entry = cache.remove(i);
+        let mut profile = entry.3.clone();
+        cache.push(entry);
+        profile.quantum = options.quantum;
+        return Ok(profile);
+    }
+    let profile = compile_profile(document, options).map_err(|e| e.to_string())?;
+    if cache.len() >= massiveeq_core::MAX_COMPARISON_PROFILES {
+        cache.remove(0);
+    }
+    cache.push((
+        document.clone(),
+        options.profile_dir.clone(),
+        stamps,
+        profile.clone(),
+    ));
+    Ok(profile)
+}
+
 pub(crate) fn processor(
     request: &str,
     sample_rate: u32,
@@ -51,7 +103,7 @@ pub(crate) fn processor(
         fit_to_sample_rate(&mut document, f64::from(sample_rate));
         let mut options = CompileOptions::stereo(sample_rate, quantum, &source.directory);
         options.manual_trim_db = source.trim;
-        let profile = compile_profile(&document, &options).map_err(|error| error.to_string())?;
+        let profile = compiled_source(&document, &options)?;
         if profile.input_channels != 2 || profile.output_channels != 2 {
             return Err("This output requires a stereo EQ profile.".into());
         }
@@ -103,6 +155,7 @@ pub(crate) fn analyze(
     preview: bool,
 ) -> Result<ProfileAnalysis, String> {
     let mut document = document.clone();
+    document.name.clear();
     fit_to_sample_rate(&mut document, sample_rate);
     let Some(directory) = directory.filter(|_| !document.convolutions.is_empty()) else {
         return Ok(if preview {
@@ -113,7 +166,7 @@ pub(crate) fn analyze(
     };
     let mut options = CompileOptions::stereo(sample_rate.round() as u32, 512, directory);
     options.manual_trim_db = trim;
-    let compiled = compile_profile(&document, &options).map_err(|error| error.to_string())?;
+    let compiled = compiled_source(&document, &options)?;
     let summary = compiled.analysis;
     let channel = |channel: &massiveeq_dsp::ChannelResponse| massiveeq_core::ChannelAnalysis {
         preamp_db: channel.source_preamp_db,

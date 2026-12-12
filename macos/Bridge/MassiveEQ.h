@@ -24,6 +24,8 @@ char *meq_engine_update(
 );
 char *meq_engine_validate(const char *request, uint32_t sample_rate, uint32_t quantum);
 char *meq_engine_tone(MEQControl *control, const char *settings, const char *playback);
+bool meq_engine_process_planar(MEQAudio *audio, const float *left, const float *right,
+                               float *out_left, float *out_right, uint32_t frames);
 bool meq_engine_process(MEQAudio *audio, const float *input, float *output, uint32_t frames);
 void meq_engine_audio_free(MEQAudio *audio);
 void meq_engine_control_free(MEQControl *control);

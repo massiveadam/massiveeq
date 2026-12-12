@@ -4,7 +4,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResponsePoint {
     pub frequency: f64,
     pub gain_db: f64,
@@ -26,14 +26,14 @@ pub fn response_at(response: &[ResponsePoint], frequency: f64) -> f64 {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChannelAnalysis {
     pub preamp_db: f64,
     pub peak_db: f64,
     pub response: Vec<ResponsePoint>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileAnalysis {
     pub left: ChannelAnalysis,
     pub right: ChannelAnalysis,

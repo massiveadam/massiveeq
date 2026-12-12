@@ -88,16 +88,15 @@ static OSStatus render(
     if (output == NULL) {
         return noErr;
     }
-    clear_output(output);
     if (input == NULL || renderer->input_index >= input->mNumberBuffers
         || output->mNumberBuffers == 0) {
-        return noErr;
+        goto silence;
     }
 
     const AudioBuffer *source = &input->mBuffers[renderer->input_index];
     AudioBuffer *target = &output->mBuffers[0];
     if (source->mData == NULL || target->mData == NULL) {
-        return noErr;
+        goto silence;
     }
     const bool planar_input = stereo_pair(input, renderer->input_index);
     const bool planar_output = stereo_pair(output, 0);
@@ -105,7 +104,7 @@ static OSStatus render(
     const uint32_t out_channels = target->mNumberChannels;
     if (!(in_channels == 2 || planar_input) || !(out_channels == 1 || out_channels == 2)) {
         report_fault(renderer);
-        return noErr;
+        goto silence;
     }
 
     uint32_t frames = source->mDataByteSize / (in_channels * sizeof(float));
@@ -116,7 +115,7 @@ static OSStatus render(
     if (planar_input) {
         const AudioBuffer *right = &input->mBuffers[renderer->input_index + 1];
         if (right->mData == NULL) {
-            return noErr;
+            goto silence;
         }
         available = right->mDataByteSize / sizeof(float);
         if (frames > available) {
@@ -126,7 +125,7 @@ static OSStatus render(
     if (planar_output) {
         const AudioBuffer *right = &output->mBuffers[1];
         if (right->mData == NULL) {
-            return noErr;
+            goto silence;
         }
         available = right->mDataByteSize / sizeof(float);
         if (frames > available) {
@@ -134,13 +133,32 @@ static OSStatus render(
         }
     }
     if (frames == 0) {
-        return noErr;
+        goto silence;
     }
     if (frames > renderer->capacity) {
         report_fault(renderer);
-        return noErr;
+        goto silence;
     }
 
+    if (atomic_load_explicit(&renderer->failed, memory_order_relaxed)) {
+        goto silence;
+    }
+    // Clear spare channels or a short callback's tail, not fully written buffers.
+    if (output->mNumberBuffers != (planar_output ? 2u : 1u)
+        || target->mDataByteSize != frames * out_channels * sizeof(float)
+        || (planar_output && output->mBuffers[1].mDataByteSize != frames * sizeof(float))) {
+        clear_output(output);
+    }
+    if (planar_input && planar_output) {
+        if (!meq_engine_process_planar(renderer->audio, source->mData,
+                input->mBuffers[renderer->input_index + 1].mData, target->mData,
+                output->mBuffers[1].mData, frames)) {
+            report_fault(renderer);
+            goto silence;
+        }
+        atomic_fetch_add_explicit(&renderer->cycles, 1, memory_order_relaxed);
+        return noErr;
+    }
     const float *samples = source->mData;
     if (planar_input) {
         const float *right = input->mBuffers[renderer->input_index + 1].mData;
@@ -154,9 +172,7 @@ static OSStatus render(
     float *scratch = renderer->samples + 2 * renderer->capacity;
     float *destination = out_channels == 2 ? target->mData : scratch;
     const float *processed = destination;
-    if (atomic_load_explicit(&renderer->failed, memory_order_relaxed)) {
-        return noErr;
-    } else if (!meq_engine_process(renderer->audio, samples, destination, frames)) {
+    if (!meq_engine_process(renderer->audio, samples, destination, frames)) {
         clear_output(output);
         report_fault(renderer);
         return noErr;
@@ -176,6 +192,9 @@ static OSStatus render(
         memcpy(target->mData, processed, frames * 2 * sizeof(float));
     }
     atomic_fetch_add_explicit(&renderer->cycles, 1, memory_order_relaxed);
+    return noErr;
+silence:
+    clear_output(output);
     return noErr;
 }
 
@@ -263,10 +282,16 @@ bool meq_renderer_check(const char *request) {
     dispatch_sync(faults, ^{});
     const bool only_once = dispatch_semaphore_wait(notified, DISPATCH_TIME_NOW) != 0;
     const bool faulted = meq_renderer_failed(renderer);
+    memcpy(output, input, sizeof(input));
+    render(0, NULL, &input_buffers, NULL, &output_buffers, NULL, renderer);
+    bool silent = true;
+    for (uint32_t i = 0; i < 2 * frames; ++i) {
+        silent = silent && output[i] == 0.0f;
+    }
     meq_renderer_free(renderer);
     dispatch_sync(faults, ^{});
     dispatch_release(notified);
     dispatch_release(faults);
     meq_engine_control_free(control);
-    return passed && received && only_once && faulted;
+    return passed && received && only_once && faulted && silent;
 }

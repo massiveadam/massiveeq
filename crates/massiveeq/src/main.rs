@@ -61,6 +61,7 @@ struct Model {
     syncing_text: Cell<bool>,
     last_submitted: RefCell<Option<String>>,
     bank_names_dirty: Cell<bool>,
+    saved_canonical: RefCell<(String, String)>,
     unsaved: Cell<bool>,
     hear_reference: Cell<bool>,
     /// Output gain held while the tone generator plays, taken when it
@@ -276,6 +277,7 @@ fn build_ui(app: &adw::Application) {
         syncing_text: Cell::new(false),
         last_submitted: RefCell::new(None),
         bank_names_dirty: Cell::new(false),
+        saved_canonical: RefCell::default(),
         unsaved: Cell::new(false),
         save_ui: RefCell::new(None),
         close_confirmed: Cell::new(false),
@@ -4736,9 +4738,16 @@ fn is_dirty(model: &Model) -> bool {
     let Some(saved) = profiles.iter().find(|profile| profile.id == id) else {
         return false;
     };
+    let mut canonical = model.saved_canonical.borrow_mut();
+    if canonical.0 != saved.text || canonical.1.is_empty() {
+        *canonical = (
+            saved.text.clone(),
+            serialize_profile(&parse_text(&saved.name, &saved.text)),
+        );
+    }
     document.name != saved.name
         || (model.manual_trim.get() - saved.manual_trim_db).abs() > 1e-9
-        || serialize_profile(document) != serialize_profile(&parse_text(&saved.name, &saved.text))
+        || serialize_profile(document) != canonical.1
 }
 
 fn refresh_dirty(model: &Model) {

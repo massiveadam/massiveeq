@@ -145,7 +145,12 @@ fn run_monitor(
                                     {
                                         info_names.borrow_mut().insert(id, name.to_owned());
                                     }
-                                    let _ = update_events.try_send(());
+                                    // Stream creation/removal still refreshes source rates.
+                                    if info.props().and_then(|p| p.get("media.class"))
+                                        == Some("Audio/Sink")
+                                    {
+                                        let _ = update_events.try_send(());
+                                    }
                                 })
                                 // Volume changes, as they happen: an app or a
                                 // Bluetooth device raising a guarded output's
