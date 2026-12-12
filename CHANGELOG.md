@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Simultaneous sync saves now acknowledge the exact version written by each device.
+- Sync file cleanup no longer removes a replacement upload. A missing file can be uploaded again.
+
 - The Linux and Android editors warn instead of overwriting a newer synced profile.
 - Android keeps unsaved edits open after a save failure, including when changing an impulse response.
 - On Android, a slow sync no longer holds up Stop or a change of headphones.

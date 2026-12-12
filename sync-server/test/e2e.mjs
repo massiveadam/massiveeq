@@ -259,9 +259,20 @@ try {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM profiles WHERE deleted = 1").get().n, 1);
   assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === orphanKey));
   assert.ok(fileRow(reused));
-  assert.ok((await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(reused)}`));
+  assert.ok((await kvKeys(`${userId}/`)).some(k => k.name.startsWith(`${userId}/${sha(reused)}/`)));
   assert.ok(!fileRow(dropped));
-  assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(dropped)}`));
+  assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name.startsWith(`${userId}/${sha(dropped)}/`)));
+
+  // Recreate the same hash after cleanup, then repair missing bytes.
+  assert.equal((await call("PUT", `/v1/files/${sha(dropped)}`, { token: pc, raw: dropped })).status, 200);
+  const generation = () => db.prepare("SELECT generation FROM files WHERE user_id = ? AND sha256 = ?").get(userId, sha(dropped)).generation;
+  const previous = generation();
+  await localKv("delete", `${userId}/${sha(dropped)}/${previous}`);
+  assert.equal((await call("GET", `/v1/files/${sha(dropped)}`, { token: pc })).status, 404);
+  assert.deepEqual((await call("POST", "/v1/files/missing", { token: pc, body: { sha256: [sha(dropped)] } })).body.missing, [sha(dropped)]);
+  assert.equal((await call("PUT", `/v1/files/${sha(dropped)}`, { token: pc, raw: dropped })).status, 200);
+  assert.notEqual(generation(), previous);
+  assert.equal((await call("GET", `/v1/files/${sha(dropped)}`, { token: pc })).status, 200);
 
   // Session listing, individual revocation, other sessions, and absolute expiry.
   const listed = await call("GET", "/v1/sessions", { token: pc });
