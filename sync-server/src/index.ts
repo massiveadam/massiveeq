@@ -153,7 +153,8 @@ async function authStart(request: Request, env: Env): Promise<Response> {
   const email = normalizeEmail(body.email);
   // Without a mail provider the code would only reach the server log: refuse
   // rather than pretend, except for local development.
-  if ((env.EMAIL_PROVIDER ?? "log") === "log" && !isLocal(request)) {
+  const localLog = env.EMAIL_PROVIDER === "log" && isLocal(request);
+  if (!localLog && env.EMAIL_PROVIDER !== "cloudflare" && env.EMAIL_PROVIDER !== "resend") {
     throw new HttpError(503, "sign-in email is not set up on this server");
   }
   await rateLimit(env, `start-ip:${ipPrefix(request)}`, LIMITS.codesPerIpPerHour, HOUR, "too many codes requested; try again in an hour");
@@ -180,7 +181,7 @@ async function authStart(request: Request, env: Env): Promise<Response> {
   )
     .bind(email, await keyedHash(env, "code", `${email}:${code}`), Date.now() + LIMITS.codeTtlMs)
     .run();
-  await sendCode(env, email, code);
+  await sendCode(env, email, code, localLog);
 
   const echo = env.DEV_ECHO_CODE === "1" && isLocal(request);
   return json(echo ? { ok: true, code } : { ok: true });
@@ -243,13 +244,13 @@ async function authenticate(request: Request, env: Env): Promise<Session> {
   return { userId: row.user_id, email: row.email, device: row.device, tokenHash };
 }
 
-async function sendCode(env: Env, email: string, code: string): Promise<void> {
+async function sendCode(env: Env, email: string, code: string, localLog: boolean): Promise<void> {
   const from = env.EMAIL_FROM ?? "MassiveEQ <noreply@example.com>";
   const subject = `${code} is your MassiveEQ code`;
   const text =
     `Your MassiveEQ sign-in code is ${code}\n\n` +
     "It works for 10 minutes. If you didn't ask for it, ignore this email; nobody can sign in without the code.\n";
-  switch (env.EMAIL_PROVIDER ?? "log") {
+  switch (env.EMAIL_PROVIDER) {
     case "cloudflare": {
       if (!env.EMAIL) throw new HttpError(500, "email is not configured");
       try {
@@ -272,9 +273,13 @@ async function sendCode(env: Env, email: string, code: string): Promise<void> {
       }
       return;
     }
-    default:
-      console.log(`sign-in code for ${email}: ${code}`);
+    case "log":
+      if (localLog) {
+        console.log(`sign-in code for ${email}: ${code}`);
+        return;
+      }
   }
+  throw new HttpError(503, "sign-in email is not set up on this server");
 }
 
 // --- account --------------------------------------------------------------

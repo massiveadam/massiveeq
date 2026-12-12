@@ -48,11 +48,11 @@ writeFileSync(r2Config, readFileSync("wrangler.jsonc", "utf8")
   .replace('"migrations_dir": "migrations"', `"migrations_dir": ${JSON.stringify(resolve("migrations"))}`)
   .replace('// "r2_buckets":', '"r2_buckets":'));
 let log = "";
-function startDev(signups = "open", r2 = false) {
+function startDev(signups = "open", r2 = false, provider = "log") {
   const child = spawn("npx", [
     "wrangler", "dev", ...(r2 ? ["--config", r2Config] : []), "--port", String(PORT), "--ip", "127.0.0.1",
     "--no-infer-origin-from-routes", "--persist-to", state,
-    "--var", "EMAIL_PROVIDER:log",
+    "--var", `EMAIL_PROVIDER:${provider}`,
     "--var", `SIGNUPS:${signups}`,
     "--var", "DEV_ECHO_CODE:1",
     "--var", "NEW_ACCOUNTS_PER_DAY:2",
@@ -394,6 +394,15 @@ try {
   assert.equal((await call("DELETE", "/v1/account", { token: r2Token })).status, 200);
   assert.equal((await fetch(`${BASE}/__scheduled?cron=17+4+*+*+*`)).status, 200);
 
+  const r2Exited = new Promise(resolve => dev.once("exit", resolve));
+  stop();
+  await r2Exited;
+  dev = startDev("open", false, "invalid");
+  await waitReady();
+  const invalid = "invalid-provider@example.com";
+  assert.equal((await call("POST", "/v1/auth/start", { body: { email: invalid } })).status, 503);
+  assert.equal(db.prepare("SELECT 1 FROM codes WHERE email = ?").get(invalid), undefined);
+  assert.ok(!log.includes(`sign-in code for ${invalid}`));
   console.log("sync server e2e: all checks passed");
   process.exitCode = 0;
 } catch (error) {

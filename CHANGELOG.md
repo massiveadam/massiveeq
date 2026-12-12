@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mac sync checks the account and server against Keychain. Existing Mac users with an unbound credential must sign in again.
+- Importing an APO file only copies impulse responses from its own folder or subfolders.
+- Sync servers reject unknown email providers before creating a sign-in code.
+
 - Simultaneous sync saves now acknowledge the exact version written by each device.
 - Sync file cleanup no longer removes a replacement upload. A missing file can be uploaded again.
 

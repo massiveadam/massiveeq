@@ -59,12 +59,32 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+#[derive(Deserialize, serde::Serialize)]
+struct Credential {
+    server: String,
+    email: String,
+    token: String,
+}
+
 fn save(
     state: &SyncState,
     path: &Path,
     store_token: &mut impl FnMut(Option<&str>) -> Result<(), String>,
 ) -> Result<(), String> {
-    store_token(state.token.as_deref())?;
+    let credential = state
+        .token
+        .as_ref()
+        .zip(state.email.as_ref())
+        .map(|(token, email)| {
+            serde_json::to_string(&Credential {
+                server: state.server.clone(),
+                email: email.clone(),
+                token: token.clone(),
+            })
+        })
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    store_token(credential.as_deref())?;
     let mut metadata = state.clone();
     metadata.token = None;
     metadata.save(path).map_err(|error| error.to_string())
@@ -78,7 +98,23 @@ fn run(
 ) -> Result<Value, String> {
     let mut state = SyncState::load(path, "Mac");
     let legacy = state.token.take();
-    state.token = token.map(str::to_owned).or(legacy.clone());
+    // The complete configured service URL (including any path prefix) and
+    // account must match. A bare Keychain secret has no trustworthy binding.
+    state.token = token
+        .and_then(|value| serde_json::from_str::<Credential>(value).ok())
+        .filter(|c| {
+            c.server == state.server
+                && Some(&c.email) == state.email.as_ref()
+                && !c.email.is_empty()
+                && !c.token.is_empty()
+        })
+        .map(|c| c.token);
+    if token.is_none() && state.email.is_some() {
+        state.token = legacy.clone();
+    }
+    if massiveeq_sync::validate_server_url(&state.server).is_err() {
+        state.sign_out();
+    }
     if legacy.is_some() {
         save(&state, path, store_token)?;
     }
@@ -86,7 +122,9 @@ fn run(
         Request::Status => Ok(status(&state)),
         Request::SetServer { server } => {
             let server = server.trim().trim_end_matches('/').to_owned();
-            if !server.starts_with("https://") {
+            if !server.starts_with("https://")
+                || massiveeq_sync::validate_server_url(&server).is_err()
+            {
                 return Err("the server address must start with https://".into());
             }
             if server != state.server {
@@ -206,6 +244,7 @@ mod tests {
     fn migrates_legacy_token_before_removing_it_from_disk() {
         let directory = Directory::new();
         let mut state = SyncState::new("Mac");
+        state.email = Some("user@example.com".into());
         state.token = Some("legacy-credential".into());
         state.save(&directory.0).unwrap();
         let mut credential = None;
@@ -222,7 +261,12 @@ mod tests {
                 .as_bool()
                 .unwrap()
         );
-        assert_eq!(credential.as_deref(), Some("legacy-credential"));
+        assert_eq!(
+            serde_json::from_str::<Credential>(&credential.unwrap())
+                .unwrap()
+                .token,
+            "legacy-credential"
+        );
         assert!(SyncState::load(&directory.0, "Mac").token.is_none());
         assert!(
             !fs::read_to_string(SyncState::path(&directory.0))
@@ -235,6 +279,7 @@ mod tests {
     fn failed_keychain_migration_preserves_the_existing_credential() {
         let directory = Directory::new();
         let mut state = SyncState::new("Mac");
+        state.email = Some("user@example.com".into());
         state.token = Some("legacy-credential".into());
         state.save(&directory.0).unwrap();
         let response = handle(directory.path(), r#"{"op":"status"}"#, None, |_| {
@@ -247,12 +292,34 @@ mod tests {
     #[test]
     fn loads_keychain_token_and_clears_it_on_server_change() {
         let directory = Directory::new();
-        let status = handle(
-            directory.path(),
-            r#"{"op":"status"}"#,
-            Some("credential"),
-            |_| panic!("status must not write credentials"),
-        );
+        let mut state = SyncState::new("Mac");
+        state.email = Some("user@example.com".into());
+        let bound =
+            json!({"server":state.server,"email":state.email,"token":"credential"}).to_string();
+        let signed_in = |secret: &str| {
+            let response = handle(
+                directory.path(),
+                r#"{"op":"status"}"#,
+                Some(secret),
+                |_| panic!(),
+            );
+            serde_json::from_str::<Value>(&response).unwrap()["ok"]["signed_in"] == true
+        };
+        assert!(!signed_in(&bound));
+        state.save(&directory.0).unwrap();
+        assert!(!signed_in("credential"));
+        let mut other = state.clone();
+        other.email = Some("other@example.com".into());
+        other.save(&directory.0).unwrap();
+        assert!(!signed_in(&bound));
+        other.email = state.email.clone();
+        other.server = "https://self.example.com".into();
+        other.save(&directory.0).unwrap();
+        assert!(!signed_in(&bound));
+        state.save(&directory.0).unwrap();
+        let status = handle(directory.path(), r#"{"op":"status"}"#, Some(&bound), |_| {
+            panic!("status must not write credentials")
+        });
         assert_eq!(
             serde_json::from_str::<Value>(&status).unwrap()["ok"]["signed_in"],
             true
@@ -261,7 +328,7 @@ mod tests {
         let response = handle(
             directory.path(),
             r#"{"op":"set_server","server":"https://example.org"}"#,
-            Some("credential"),
+            Some(&bound),
             |token| {
                 assert!(token.is_none());
                 cleared = true;

@@ -365,7 +365,11 @@ impl Storage {
         library: &mut Library,
         source: &Path,
     ) -> Result<ProfileInfo, StorageError> {
-        let mut parsed = parse_file(source)?;
+        let source = source.canonicalize()?;
+        let root = source
+            .parent()
+            .ok_or_else(|| StorageError::InvalidProfile("Missing import folder".into()))?;
+        let mut parsed = parse_file(&source)?;
         if !parsed.is_activatable() {
             let message = parsed
                 .diagnostics
@@ -388,6 +392,12 @@ impl Storage {
         create_private_dirs(&asset_dir)?;
         let convolution_count = parsed.convolutions.len();
         for convolution in &mut parsed.convolutions {
+            convolution.path = convolution.path.canonicalize()?;
+            if !convolution.path.starts_with(root) {
+                return Err(StorageError::InvalidProfile(
+                    "Impulse responses must be inside the imported profile folder".into(),
+                ));
+            }
             crate::file_io::open_regular(&convolution.path, MAX_IMPORT_BYTES)?;
             let Some((frames, sample_rate, ir_channels)) =
                 crate::pipewire::audio_file_info(&convolution.path)
@@ -1871,6 +1881,23 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn imports_confine_impulses_to_the_source_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Storage::new(dir.path().join("data"), dir.path().join("config")).unwrap();
+        let mut lib = store.load_library().unwrap();
+        let root = dir.path().join("import");
+        fs::create_dir(&root).unwrap();
+        let wav = dir.path().join("other.wav");
+        write_test_wav(&wav);
+        std::os::unix::fs::symlink(&wav, root.join("link.wav")).unwrap();
+        let text = root.join("input.txt");
+        for path in ["../other.wav", "link.wav", wav.to_str().unwrap()] {
+            fs::write(&text, format!("Convolution: {path}")).unwrap();
+            assert!(store.import_profile(&mut lib, &text).is_err());
+        }
+        assert!(lib.profiles.is_empty());
+    }
     #[test]
     fn failed_manifest_preserves_text_assets_and_records() {
         let dir = tempfile::tempdir().unwrap();
