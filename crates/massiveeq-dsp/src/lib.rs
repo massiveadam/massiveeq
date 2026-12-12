@@ -8,6 +8,7 @@ mod convolution;
 mod dsp_volume;
 mod graphic;
 mod latest_processor;
+mod matrix;
 mod runtime;
 pub mod tone;
 

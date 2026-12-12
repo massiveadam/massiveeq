@@ -1,5 +1,6 @@
+use crate::matrix::MatrixConvolver;
 use crate::{Biquad, compiler::CompiledChannel, compiler::CompiledProfile};
-use fft_convolver::{FFTConvolver, FFTConvolverError, TwoStageFFTConvolver};
+use fft_convolver::{FFTConvolverError, TwoStageFFTConvolver};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -152,14 +153,6 @@ impl OutputLimiter {
     }
 }
 
-/// One input channel convolved into one output channel.
-#[derive(Debug, Clone)]
-struct RouteProcessor {
-    input: usize,
-    output: usize,
-    convolver: FFTConvolver<f32>,
-}
-
 #[derive(Debug, Clone)]
 pub struct ProfileProcessor {
     /// Per-output gain and filters.
@@ -168,12 +161,11 @@ pub struct ProfileProcessor {
     input_channels: usize,
     /// `[profile input][sink channel]` gains when the sink is wider than the profile.
     downmix: Option<Vec<Vec<f32>>>,
-    routes: Vec<RouteProcessor>,
+    matrix: Option<MatrixConvolver>,
     /// The profile's own inputs after downmixing.
     mixed: Vec<Vec<f32>>,
     /// Matrix-convolution sums per output.
     summed: Vec<Vec<f32>>,
-    route_output: Vec<f32>,
     limiter: Option<OutputLimiter>,
     sample_rate: u32,
 }
@@ -181,16 +173,9 @@ pub struct ProfileProcessor {
 impl ProfileProcessor {
     pub fn new(profile: &CompiledProfile) -> Result<Self, ProcessError> {
         let capacity = profile.quantum as usize;
-        let mut routes = Vec::with_capacity(profile.routes.len());
-        for route in &profile.routes {
-            let mut convolver = FFTConvolver::<f32>::default();
-            convolver.init(capacity, &route.kernel.impulse)?;
-            routes.push(RouteProcessor {
-                input: route.input,
-                output: route.output,
-                convolver,
-            });
-        }
+        let matrix = (!profile.routes.is_empty())
+            .then(|| MatrixConvolver::new(profile))
+            .transpose()?;
         let outputs = profile.channels.len();
         let mixed = profile.downmix.as_ref().map_or(0, |downmix| downmix.len());
         Ok(Self {
@@ -202,7 +187,7 @@ impl ProfileProcessor {
             capacity,
             input_channels: profile.input_channels as usize,
             downmix: profile.downmix.clone(),
-            routes,
+            matrix,
             mixed: vec![vec![0.0; capacity]; mixed],
             summed: vec![
                 vec![
@@ -215,7 +200,6 @@ impl ProfileProcessor {
                 ];
                 outputs
             ],
-            route_output: vec![0.0; capacity],
             limiter: profile
                 .output_limit
                 .then(|| OutputLimiter::new(profile.sample_rate)),
@@ -276,10 +260,9 @@ impl ProfileProcessor {
         let Self {
             channels,
             downmix,
-            routes,
+            matrix,
             mixed,
             summed,
-            route_output,
             ..
         } = self;
         if let Some(downmix) = downmix {
@@ -302,7 +285,7 @@ impl ProfileProcessor {
                 &inputs[index].as_ref()[..frames]
             }
         };
-        if routes.is_empty() {
+        let Some(matrix) = matrix else {
             if let [left, right] = channels.as_mut_slice()
                 && left.convolvers.is_empty()
                 && right.convolvers.is_empty()
@@ -330,21 +313,8 @@ impl ProfileProcessor {
                 processor.process(source(index), &mut output.as_mut()[..frames])?;
             }
             return Ok(());
-        }
-        for sum in summed.iter_mut() {
-            sum[..frames].fill(0.0);
-        }
-        for route in routes.iter_mut() {
-            route
-                .convolver
-                .process(source(route.input), &mut route_output[..frames])?;
-            for (sample, value) in summed[route.output][..frames]
-                .iter_mut()
-                .zip(&route_output[..frames])
-            {
-                *sample += value;
-            }
-        }
+        };
+        matrix.process(source, summed, frames)?;
         for ((processor, sum), output) in channels.iter_mut().zip(summed.iter()).zip(outputs) {
             processor.process(&sum[..frames], &mut output.as_mut()[..frames])?;
         }
@@ -368,8 +338,8 @@ impl ProfileProcessor {
         for channel in &mut self.channels {
             channel.reset();
         }
-        for route in &mut self.routes {
-            route.convolver.reset();
+        if let Some(matrix) = &mut self.matrix {
+            matrix.reset();
         }
         if let Some(limiter) = &mut self.limiter {
             limiter.gain = 1.0;
@@ -591,6 +561,56 @@ mod irregular_blocks {
         profile.channels[1].convolutions.push(kernel(right.clone()));
         run(&profile, |inputs| {
             vec![direct(&inputs[0], &left), direct(&inputs[1], &right)]
+        });
+    }
+
+    #[test]
+    fn matrix_reset_clears_history_overlap_and_partial_input_without_allocating() {
+        let mut profile = compile_bypass(48_000, 37, 2);
+        profile.routes.push(MatrixRoute {
+            input: 0,
+            output: 1,
+            kernel: kernel(vec![0.01; 171]),
+        });
+        let mut processor = super::ProfileProcessor::new(&profile).unwrap();
+        let mut out = [[0.; 37]; 2];
+        crate::allocation_test_support::begin();
+        for _ in 0..3 {
+            processor.process(&[[1.; 37]; 2], &mut out, 37).unwrap();
+        }
+        let active = out[1][0];
+        processor.reset();
+        let mut peak = 0_f32;
+        for _ in 0..6 {
+            processor.process(&[[0.; 37]; 2], &mut out, 37).unwrap();
+            peak = out.iter().flatten().fold(peak, |p, x| p.max(x.abs()));
+        }
+        assert_eq!(crate::allocation_test_support::end(), 0);
+        assert!(active > 0.7);
+        assert_eq!(peak, 0.);
+    }
+
+    #[test]
+    fn surround_71_matrix_with_irregular_blocks() {
+        let mut seed = 13;
+        let mut profile = compile_bypass(48_000, 1024, 2);
+        profile.input_channels = 8;
+        for route in massiveeq_core::ImpulseLayout::Surround71.routes() {
+            profile.routes.push(MatrixRoute {
+                input: route.input,
+                output: route.output,
+                kernel: kernel(impulse(&mut seed, 700 + 175 * route.ir_channel)),
+            });
+        }
+        run(&profile, |inputs| {
+            let mut expected = vec![vec![0.; inputs[0].len()]; 2];
+            for route in &profile.routes {
+                let values = direct(&inputs[route.input], &route.kernel.impulse);
+                for (sum, x) in expected[route.output].iter_mut().zip(values) {
+                    *sum += x;
+                }
+            }
+            expected
         });
     }
 
