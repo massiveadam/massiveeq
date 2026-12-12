@@ -158,9 +158,8 @@ impl SyncHandle {
         .await
         .map_err(|error| error.to_string())?;
 
-        if let Ok(Some(report)) = &result
-            && report.changed_local()
-        {
+        // A later request can fail after earlier local commits.
+        if result.is_err() || matches!(&result,Ok(Some(report)) if report.changed_local()) {
             {
                 let mut state = self.inner.state.lock().await;
                 let _ = refresh_locked(&mut state, false).await;
@@ -214,6 +213,10 @@ struct DaemonLocal {
 }
 
 impl Local for DaemonLocal {
+    fn profile(&mut self, id: &str) -> Result<Option<LocalProfile>, StorageError> {
+        let state = self.state.blocking_lock();
+        massiveeq_sync::local::read_profile(&state.storage, &state.library, id)
+    }
     fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError> {
         let state = self.state.blocking_lock();
         read_all(&state.storage, &state.library)
@@ -231,7 +234,7 @@ impl Local for DaemonLocal {
         id: &str,
         expected: Option<&str>,
         content: &Content,
-        files: &[(String, Vec<u8>)],
+        files: &[massiveeq_sync::local::Blob],
     ) -> Result<Option<String>, StorageError> {
         let mut state = self.state.blocking_lock();
         let state = &mut *state;

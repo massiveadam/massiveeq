@@ -361,6 +361,8 @@ impl From<&DeviceInfo> for RememberedDevice {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileInfo {
+    #[serde(default)]
+    pub sync_base: String,
     pub id: String,
     pub name: String,
     pub text: String,
@@ -460,6 +462,7 @@ mod tests {
     #[test]
     fn profiles_sort_by_name_ignoring_case() {
         let profile = |id: &str, name: &str| ProfileInfo {
+            sync_base: String::new(),
             id: id.into(),
             name: name.into(),
             text: String::new(),

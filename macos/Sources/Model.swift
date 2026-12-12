@@ -131,10 +131,19 @@ final class AppModel: ObservableObject {
     @Published private(set) var overlay: CurveOverlay?
     @Published private(set) var fitSummary: BassFit?
     @Published private(set) var fitting = false
-    private(set) var editingText = ""
+    private var serializedText = ""
+    private var pendingBands = false
+    private(set) var editingText: String {
+        get { flushBands(); return serializedText }
+        set { pendingBands = false; serializedText = newValue }
+    }
     @Published private(set) var tone = ToneControls()
     @Published private(set) var trim = 0.0
-    @Published private(set) var textDraft = ""
+    @Published private var draftText = ""
+    private(set) var textDraft: String {
+        get { flushBands(); return draftText }
+        set { pendingBands = false; draftText = newValue }
+    }
     @Published private(set) var dirty = false
     private var savedCanonicalText = ""
     private var currentCanonicalText = ""
@@ -690,7 +699,7 @@ final class AppModel: ObservableObject {
     private func updateDirty() {
         let changed = selected.map {
             profileName != $0.name || abs(trim - $0.manualTrimDb) > 1e-9
-                || invalidText || currentCanonicalText != savedCanonicalText || curvesEdited
+                || pendingBands || invalidText || currentCanonicalText != savedCanonicalText || curvesEdited
         } ?? false
         let becameClean = dirty && !changed
         if dirty != changed { dirty = changed }
@@ -734,20 +743,30 @@ final class AppModel: ObservableObject {
         updateAnalysis()
     }
 
+    // Text consumers (including undo and export) can run before the debounce.
+    private func flushBands() {
+        guard pendingBands, let document else { return }
+        pendingBands = false
+        perform {
+            let serialized = try library.serializeEdit(document)
+            if tone != serialized.tone { tone = serialized.tone }
+            textDraft = serialized.text
+            editingText = serialized.text
+            currentCanonicalText = serialized.text
+            updateDirty()
+        }
+    }
+
     private func updateBands(group: String?, _ body: (inout [Band]) -> Void) {
         guard !syncingLibrary, !invalidText, var document else { return }
         body(&document.bands)
         guard bands != document.bands else { return }
         recordEdit(group: group)
         clearFit()
-        perform {
-            let serialized = try library.serializeEdit(document)
-            if tone != serialized.tone { tone = serialized.tone }
+        do {
             self.document = document
             bands = document.bands
-            textDraft = serialized.text
-            editingText = serialized.text
-            currentCanonicalText = serialized.text
+            pendingBands = true
             updateDirty()
             curvePreview?.cancel()
             curveRevision += 1
@@ -755,6 +774,7 @@ final class AppModel: ObservableObject {
             let pending = DispatchWorkItem { [weak self] in
                 self?.perform {
                     guard let self else { return }
+                    self.flushBands()
                     self.updateAnalysis()
                     if self.selectedIsPlaying { try self.applyAudio() }
                 }
@@ -765,6 +785,7 @@ final class AppModel: ObservableObject {
     }
 
     private func save() throws {
+        flushBands()
         guard dirty, let selected else { return }
         guard !invalidText else { throw AudioError("Correct the profile text before saving.") }
         let fields: [String: Any] = [
@@ -978,6 +999,7 @@ final class AppModel: ObservableObject {
             text: editing ? editingText : profile.text,
             directory: (editing ? editingLibrary : library).profileDirectory(id).path,
             trim: editing ? trim : profile.manualTrimDb,
+            syncBase: profile.syncBase,
             draftDirectory: editing ? auxiliaryDraft?.draftDirectory : nil
         )
     }

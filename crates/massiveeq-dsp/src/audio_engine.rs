@@ -28,6 +28,7 @@ pub struct AudioEngine {
     inputs: usize,
     outputs: usize,
     capacity: usize,
+    install_first: bool,
     fade_frames: usize,
     fade_position: usize,
     input: Vec<Vec<f32>>,
@@ -63,6 +64,7 @@ impl AudioEngine {
             inputs,
             outputs,
             capacity,
+            install_first: false,
             fade_frames: ((sample_rate as f64 * 0.008).round() as usize).max(1),
             fade_position: 0,
             input: vec![vec![0.0; capacity]; inputs],
@@ -75,9 +77,15 @@ impl AudioEngine {
     /// Apply `volume` to the sink's input, starting at its current gains.
     pub fn with_volume(mut self, volume: Arc<DspVolume>) -> Self {
         for (channel, gain) in self.volume_gains.iter_mut().enumerate() {
-            *gain = volume.gain(channel);
+            *gain = volume.gains(channel).0;
         }
         self.volume = Some(volume);
+        self
+    }
+
+    /// The placeholder chain has never been heard; don't mix it into startup.
+    pub fn install_before_render(mut self) -> Self {
+        self.install_first = true;
         self
     }
 
@@ -90,29 +98,111 @@ impl AudioEngine {
         if frames > self.capacity || interleaved.len() != frames * self.inputs {
             return &[];
         }
-        let output_len = frames * self.outputs;
+        self.prepare(interleaved, frames);
+        self.render(frames);
+        let len = frames * self.outputs;
+        Self::interleave(&self.active_output, &mut self.interleaved_output[..len]);
+        &self.interleaved_output[..len]
+    }
+    fn prepare(&mut self, input: &[f32], frames: usize) {
+        for (i, frame) in input.chunks_exact(self.inputs).take(frames).enumerate() {
+            for (channel, sample) in frame.iter().enumerate() {
+                self.input[channel][i] = *sample;
+            }
+        }
+    }
+    pub fn process_into(&mut self, input: &[f32], output: &mut [f32]) -> bool {
+        let frames = input.len() / self.inputs;
+        if frames > self.capacity
+            || input.len() != frames * self.inputs
+            || output.len() != frames * self.outputs
+        {
+            output.fill(0.);
+            return false;
+        }
+        self.prepare(input, frames);
+        self.render(frames);
+        Self::interleave(&self.active_output, output);
+        true
+    }
+    pub fn process_pcm16_into(&mut self, input: &[i16], output: &mut [f32]) -> bool {
+        let frames = input.len() / self.inputs;
+        if frames > self.capacity
+            || input.len() != frames * self.inputs
+            || output.len() != frames * self.outputs
+        {
+            output.fill(0.);
+            return false;
+        }
+        for (i, frame) in input.chunks_exact(self.inputs).enumerate() {
+            for (channel, sample) in frame.iter().enumerate() {
+                self.input[channel][i] = *sample as f32 * (1. / 32768.);
+            }
+        }
+        self.render(frames);
+        Self::interleave(&self.active_output, output);
+        true
+    }
+    pub fn process_planar_into(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]]) -> bool {
+        let frames = inputs.first().map_or(0, |i| i.len());
+        if frames > self.capacity
+            || inputs.len() != self.inputs
+            || outputs.len() != self.outputs
+            || inputs.iter().any(|i| i.len() != frames)
+            || outputs.iter().any(|o| o.len() != frames)
+        {
+            for o in outputs {
+                o.fill(0.);
+            }
+            return false;
+        }
+        for (dest, src) in self.input.iter_mut().zip(inputs) {
+            dest[..frames].copy_from_slice(src);
+        }
+        self.render(frames);
+        for (dest, src) in outputs.iter_mut().zip(&self.active_output) {
+            dest.copy_from_slice(&src[..frames]);
+        }
+        true
+    }
+    fn render(&mut self, frames: usize) {
         self.return_retired_chain();
         if self.pending.is_none()
             && self.retire_backlog.is_none()
             && let Some(next) = self.updates.take()
         {
-            self.pending = Some(next);
+            if self.install_first {
+                let old = std::mem::replace(&mut self.active, next);
+                self.retire(old);
+            } else {
+                self.pending = Some(next);
+            }
             self.fade_position = 0;
         }
 
-        for (frame_index, frame) in interleaved.chunks_exact(self.inputs).enumerate() {
-            for (channel, sample) in frame.iter().enumerate() {
-                self.input[channel][frame_index] = *sample;
-            }
-        }
+        self.install_first = false;
         if let Some(volume) = &self.volume {
             // Ramp across the cycle so a volume step never clicks.
             for (channel, input) in self.input.iter_mut().enumerate().take(MAX_CHANNELS) {
                 let start = self.volume_gains[channel];
-                let target = volume.gain(channel);
-                let step = (target - start) / frames.max(1) as f32;
-                for (frame, sample) in input[..frames].iter_mut().enumerate() {
-                    *sample *= start + step * (frame + 1) as f32;
+                let (target, scale) = volume.gains(channel);
+                let samples = &mut input[..frames];
+                if target == 0. {
+                    samples.fill(0.);
+                } else if start == target && scale == 1. {
+                    if target != 1. {
+                        for sample in samples {
+                            *sample *= target;
+                        }
+                    }
+                } else {
+                    // A volume event can lead or lag the audio. Never amplify a
+                    // sample beyond full scale at the ramp's current net gain.
+                    let step = (target - start) / frames.max(1) as f32;
+                    for (frame, sample) in samples.iter_mut().enumerate() {
+                        let net = start + step * (frame + 1) as f32;
+                        *sample = (*sample / scale).clamp(-1., 1.) * net;
+                    }
                 }
                 self.volume_gains[channel] = target;
             }
@@ -133,14 +223,10 @@ impl AudioEngine {
             .process(&self.input, &mut self.active_output, frames)
             .is_err()
         {
-            // Preserve the volume already applied to the leading input channels.
-            for frame in 0..frames {
-                for channel in 0..self.outputs {
-                    self.interleaved_output[frame * self.outputs + channel] =
-                        self.input[channel % self.inputs][frame];
-                }
+            for o in &mut self.active_output {
+                o[..frames].fill(0.);
             }
-            return &self.interleaved_output[..output_len];
+            return;
         }
 
         let mut finish_crossfade = false;
@@ -158,36 +244,30 @@ impl AudioEngine {
                 if let Some(failed) = self.pending.take() {
                     self.retire(failed);
                 }
-                self.interleave_active(frames);
-                return &self.interleaved_output[..output_len];
+                return;
             }
             for frame in 0..frames {
                 let amount =
                     ((self.fade_position + frame) as f32 / self.fade_frames as f32).clamp(0.0, 1.0);
                 for channel in 0..self.outputs {
-                    self.interleaved_output[frame * self.outputs + channel] =
-                        self.active_output[channel][frame] * (1.0 - amount)
-                            + self.pending_output[channel][frame] * amount;
+                    self.active_output[channel][frame] = self.active_output[channel][frame]
+                        * (1.0 - amount)
+                        + self.pending_output[channel][frame] * amount;
                 }
             }
             self.fade_position = self.fade_position.saturating_add(frames);
             finish_crossfade = self.fade_position >= self.fade_frames;
-        } else {
-            self.interleave_active(frames);
         }
         if finish_crossfade {
             let next = self.pending.take().expect("pending crossfade processor");
             let old = std::mem::replace(&mut self.active, next);
             self.retire(old);
         }
-        &self.interleaved_output[..output_len]
     }
-
-    fn interleave_active(&mut self, frames: usize) {
-        for frame in 0..frames {
-            for channel in 0..self.outputs {
-                self.interleaved_output[frame * self.outputs + channel] =
-                    self.active_output[channel][frame];
+    fn interleave(inputs: &[Vec<f32>], output: &mut [f32]) {
+        for (i, frame) in output.chunks_exact_mut(inputs.len()).enumerate() {
+            for (sample, input) in frame.iter_mut().zip(inputs) {
+                *sample = input[i];
             }
         }
     }
@@ -220,14 +300,14 @@ mod tests {
     use rtrb::RingBuffer;
 
     #[test]
-    fn processing_error_preserves_volume_and_mute() {
+    fn processing_error_is_silent() {
         for muted in [false, true] {
             let stereo = compile_bypass(48_000, 128, 2);
             let mono = compile_bypass(48_000, 128, 1);
             let (retired, _consumer) = RingBuffer::new(4);
             let volume = Arc::new(DspVolume::new(2, 0.5));
             volume.set_muted(muted);
-            let expected = volume.gain(0);
+            let expected = 0.;
             let mut engine = AudioEngine::new(
                 Box::new(ProfileProcessor::new(&stereo).unwrap()),
                 Arc::new(LatestProcessor::default()),
@@ -366,7 +446,8 @@ mod tests {
         // A 5% key press down: 2.5 dB in all. PipeWire already applied its
         // own 0.95³ to the input, so the DSP adds the rest.
         volume.set_channel_volumes(&[0.95_f32.powi(3), 0.95_f32.powi(3)]);
-        let target = 10.0_f32.powf(-2.5 / 20.0) / 0.95_f32.powi(3);
+        let target = 10.0_f32.powf(-2.5 / 20.0);
+        let input = [0.95_f32.powi(3); 512];
         allocation_test_support::begin();
         let ramp = engine.process(&input);
         let allocations = allocation_test_support::end();
@@ -379,6 +460,14 @@ mod tests {
                 .iter()
                 .all(|sample| (sample - target).abs() < 1e-4)
         );
+        volume.set_channel_volumes(&[0.01_f32.powi(3)]);
+        engine.process(&[1e-6; 512]);
+        for scale in [0.06_f32.powi(3), 1e-6] {
+            let block = [scale; 512];
+            assert!(engine.process(&block).iter().all(|x| x.abs() <= 0.004468));
+            volume.set_channel_volumes(&[scale]);
+            assert!(engine.process(&block).iter().all(|x| x.abs() <= 0.004468));
+        }
         volume.set_muted(true);
         engine.process(&input);
         assert!(engine.process(&input).iter().all(|sample| *sample == 0.0));

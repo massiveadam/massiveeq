@@ -61,22 +61,32 @@ android {
 
 val ndkDir = androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk/$ndkVersionName")
 
+val dependencyScript = projectDir.parentFile.resolve("native/build-deps.sh")
+val nativeArchives = listOf("aarch64-linux-android", "x86_64-linux-android").flatMap { target ->
+    listOf("sndfile", "samplerate").map { lib ->
+        projectDir.parentFile.resolve("native/prefix/$target/lib/lib$lib.a")
+    }
+}
+
 /** libsndfile and libsamplerate for each ABI, built once from pinned sources. */
 val nativeDeps = tasks.register<Exec>("nativeDeps") {
     workingDir = projectDir.parentFile
     commandLine("native/build-deps.sh", "aarch64-linux-android", "x86_64-linux-android")
     environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
     System.getenv("CMAKE")?.let { environment("CMAKE", it) }
-    onlyIf {
-        listOf("aarch64-linux-android", "x86_64-linux-android").any {
-            !projectDir.parentFile.resolve("native/prefix/$it/lib/libsndfile.a").exists()
-        }
-    }
+    inputs.file(dependencyScript)
+    inputs.property("ndkVersion", ndkVersionName)
+    inputs.file(ndkDir.resolve("source.properties"))
+    outputs.files(nativeArchives)
 }
 
 /** The Rust core, DSP and JNI bridge (crates/massiveeq-android). */
 val cargoNdk = tasks.register<Exec>("cargoNdk") {
     dependsOn(nativeDeps)
+    inputs.files(nativeArchives)
+    inputs.file(dependencyScript)
+    inputs.property("ndkVersion", ndkVersionName)
+    inputs.file(ndkDir.resolve("source.properties"))
     workingDir = repoRoot
     environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
     environment("CARGO_ENCODED_RUSTFLAGS", rustFlags)

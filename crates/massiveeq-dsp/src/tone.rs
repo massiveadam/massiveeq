@@ -221,11 +221,10 @@ impl BandPass {
     }
 
     /// Power gain |H|² at `frequency`.
-    fn power_gain(&self, frequency: f32, rate: f32) -> f32 {
-        let w = std::f32::consts::TAU * frequency / rate;
-        let numerator = self.b0 * self.b0 * (2.0 - 2.0 * (2.0 * w).cos());
-        let real = 1.0 + self.a1 * w.cos() + self.a2 * (2.0 * w).cos();
-        let imaginary = self.a1 * w.sin() + self.a2 * (2.0 * w).sin();
+    fn power_gain(&self, [cos, sin, cos2, sin2]: [f32; 4]) -> f32 {
+        let numerator = self.b0 * self.b0 * (2.0 - 2.0 * cos2);
+        let real = 1.0 + self.a1 * cos + self.a2 * cos2;
+        let imaginary = self.a1 * sin + self.a2 * sin2;
         numerator / (real * real + imaginary * imaginary)
     }
 
@@ -244,7 +243,13 @@ const PINK_POWER: f32 = 0.0376;
 const PINK_LOWEST: f32 = 8.7 / 48_000.0;
 
 /// Produces the tone. All state is fixed-size: safe on the real-time thread.
+fn basis(frequency: f32, rate: f32) -> [f32; 4] {
+    let w = std::f32::consts::TAU * frequency / rate;
+    [w.cos(), w.sin(), (2. * w).cos(), (2. * w).sin()]
+}
+
 pub struct Generator {
+    grid: Box<[[f32; 4]]>,
     rate: f32,
     phase: f32,
     seed: u32,
@@ -265,6 +270,14 @@ pub struct Generator {
 impl Generator {
     pub fn new(rate: u32) -> Self {
         Self {
+            grid: {
+                let rate = rate as f32;
+                let low = (PINK_LOWEST * rate).ln();
+                let step = ((0.5 * rate).ln() - low) / 512.;
+                (0..512)
+                    .map(|i| basis((low + (i as f32 + 0.5) * step).exp(), rate))
+                    .collect()
+            },
             rate: rate as f32,
             phase: 0.0,
             seed: 0x1234_5678,
@@ -287,17 +300,11 @@ impl Generator {
     /// Share of pink noise power that passes both band filters: |H|⁴
     /// averaged over log frequency, as pink noise spreads its power.
     fn band_share(&self) -> f32 {
-        const STEPS: usize = 512;
-        let low = (PINK_LOWEST * self.rate).ln();
-        let high = (0.5 * self.rate).ln();
-        let step = (high - low) / STEPS as f32;
-        (0..STEPS)
-            .map(|index| {
-                let frequency = (low + (index as f32 + 0.5) * step).exp();
-                self.filters[0].power_gain(frequency, self.rate).powi(2)
-            })
+        self.grid
+            .iter()
+            .map(|&b| self.filters[0].power_gain(b).powi(2))
             .sum::<f32>()
-            / STEPS as f32
+            / self.grid.len() as f32
     }
 
     fn white(&mut self) -> f32 {
@@ -398,7 +405,7 @@ impl Generator {
             if let (Some(step), Some((_, frequency))) = (sweep_step, self.sweep.as_mut()) {
                 *frequency = (*frequency * step).min(20_000.0);
                 self.frequency = *frequency;
-            } else {
+            } else if self.frequency != target {
                 // Glide in log frequency, as the ear hears pitch.
                 self.frequency *= (target / self.frequency).powf(glide);
             }
@@ -420,6 +427,11 @@ impl Generator {
             let sample = sample.clamp(-ceiling, ceiling);
             frame[0] = sample * self.left;
             frame[1] = sample * self.right;
+        }
+        for value in [&mut self.gain, &mut self.left, &mut self.right] {
+            if value.abs() < f32::MIN_POSITIVE {
+                *value = 0.;
+            }
         }
     }
 
@@ -537,7 +549,8 @@ mod tests {
             let mut filter = BandPass::default();
             filter.design(1_000.0, q, 48_000.0);
             // Both sections: |H|^4, and its -3 dB edges.
-            let gain_db = |frequency: f32| 20.0 * filter.power_gain(frequency, 48_000.0).log10();
+            let gain_db =
+                |frequency: f32| 20.0 * filter.power_gain(basis(frequency, 48_000.0)).log10();
             let edge = |direction: f32| {
                 let mut octave = 0.0_f32;
                 while gain_db(1_000.0 * 2.0_f32.powf(octave)) > -3.0 {

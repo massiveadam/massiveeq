@@ -4,7 +4,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResponsePoint {
     pub frequency: f64,
     pub gain_db: f64,
@@ -26,14 +26,14 @@ pub fn response_at(response: &[ResponsePoint], frequency: f64) -> f64 {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChannelAnalysis {
     pub preamp_db: f64,
     pub peak_db: f64,
     pub response: Vec<ResponsePoint>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileAnalysis {
     pub left: ChannelAnalysis,
     pub right: ChannelAnalysis,
@@ -110,22 +110,31 @@ fn analyze_profile_with_bins(
         .collect::<Vec<_>>();
 
     let left = analyze_channel(profile, Channel::Left, sample_rate, &frequencies);
-    let right = analyze_channel(profile, Channel::Right, sample_rate, &frequencies);
-    let bypass_energy = frequencies
-        .iter()
-        .map(|f| k_weight_power(*f, sample_rate))
-        .sum::<f64>()
-        * 2.0;
+    let right = if profile.preamp_for(Channel::Left) == profile.preamp_for(Channel::Right)
+        && profile.active_filters_for(Channel::Left) == profile.active_filters_for(Channel::Right)
+        && profile
+            .graphic_eqs
+            .iter()
+            .all(|eq| eq.channels.contains(Channel::Left) == eq.channels.contains(Channel::Right))
+    {
+        left.clone()
+    } else {
+        analyze_channel(profile, Channel::Right, sample_rate, &frequencies)
+    };
+    let weights = bs1770_k_weighting_coefficients(sample_rate);
+    let mut bypass_energy = 0.;
     let profile_energy = left
         .response
         .iter()
         .zip(&right.response)
         .zip(&frequencies)
         .map(|((l, r), f)| {
-            let k = k_weight_power(*f, sample_rate);
+            let k = k_weight_power(*f, sample_rate, weights);
+            bypass_energy += k;
             k * (db_to_power(l.gain_db + left.preamp_db) + db_to_power(r.gain_db + right.preamp_db))
         })
         .sum::<f64>();
+    bypass_energy *= 2.;
     let match_gain_db = -10.0 * (profile_energy / bypass_energy).log10();
     let peak = left.peak_db.max(right.peak_db);
     let safety_attenuation_db = (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0);
@@ -149,7 +158,11 @@ fn analyze_channel(
     frequencies: &[f64],
 ) -> ChannelAnalysis {
     let preamp_db = profile.preamp_for(channel);
-    let filters = profile.active_filters_for(channel);
+    let filters: Vec<_> = profile
+        .active_filters_for(channel)
+        .iter()
+        .map(|f| filter_coefficients(f, sample_rate))
+        .collect();
     let response = frequencies
         .iter()
         .map(|frequency| {
@@ -158,8 +171,9 @@ fn analyze_channel(
             // are represented separately and must never move the graph while
             // a filter is being dragged.
             let mut gain = 0.0;
-            for filter in &filters {
-                gain += filter_gain_db(filter, *frequency, sample_rate);
+            let bin = Bin::new(*frequency, sample_rate);
+            for &(b, a) in &filters {
+                gain += bin.gain(b, a);
             }
             for eq in profile
                 .graphic_eqs
@@ -314,22 +328,23 @@ pub fn graphic_gain_db(eq: &GraphicEq, frequency: f64) -> f64 {
     if frequency >= last.frequency {
         return last.gain_db;
     }
-    for pair in eq.points.windows(2) {
-        if frequency >= pair[0].frequency && frequency <= pair[1].frequency {
-            let t =
-                (frequency / pair[0].frequency).ln() / (pair[1].frequency / pair[0].frequency).ln();
-            return pair[0].gain_db + (pair[1].gain_db - pair[0].gain_db) * t;
-        }
-    }
-    eq.points.last().map(|point| point.gain_db).unwrap_or(0.0)
+    let i = eq
+        .points
+        .partition_point(|p| p.frequency < frequency)
+        .clamp(1, eq.points.len() - 1);
+    let (l, r) = (&eq.points[i - 1], &eq.points[i]);
+    l.gain_db
+        + (r.gain_db - l.gain_db) * (frequency / l.frequency).ln()
+            / (r.frequency / l.frequency).ln()
 }
 
-fn k_weight_power(frequency: f64, sample_rate: f64) -> f64 {
-    let (shelf_b, shelf_a, rlb_b, rlb_a) = bs1770_k_weighting_coefficients(sample_rate);
-    db_to_power(
-        coefficient_gain_db(shelf_b, shelf_a, frequency, sample_rate)
-            + coefficient_gain_db(rlb_b, rlb_a, frequency, sample_rate),
-    )
+fn k_weight_power(
+    frequency: f64,
+    sample_rate: f64,
+    (b, a, d, c): ([f64; 3], [f64; 3], [f64; 3], [f64; 3]),
+) -> f64 {
+    let bin = Bin::new(frequency, sample_rate);
+    db_to_power(bin.gain(b, a) + bin.gain(d, c))
 }
 
 fn bs1770_k_weighting_coefficients(sample_rate: f64) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
@@ -366,21 +381,26 @@ fn bs1770_k_weighting_coefficients(sample_rate: f64) -> ([f64; 3], [f64; 3], [f6
     (shelf_b, shelf_a, rlb_b, rlb_a)
 }
 
-fn coefficient_gain_db(b: [f64; 3], a: [f64; 3], frequency: f64, sample_rate: f64) -> f64 {
-    let omega = 2.0 * PI * frequency / sample_rate;
-    let z1 = Complex::new(omega.cos(), -omega.sin());
-    let z2 = z1.mul(z1);
-    let numerator = Complex::new(
-        b[0] + b[1] * z1.re + b[2] * z2.re,
-        b[1] * z1.im + b[2] * z2.im,
-    );
-    let denominator = Complex::new(
-        a[0] + a[1] * z1.re + a[2] * z2.re,
-        a[1] * z1.im + a[2] * z2.im,
-    );
-    10.0 * numerator.div(denominator).abs2().max(1e-30).log10()
+pub(crate) struct Bin(Complex, Complex);
+impl Bin {
+    pub(crate) fn new(frequency: f64, sample_rate: f64) -> Self {
+        let omega = 2.0 * PI * frequency / sample_rate;
+        let z1 = Complex::new(omega.cos(), -omega.sin());
+        Self(z1, z1.mul(z1))
+    }
+    pub(crate) fn gain(&self, b: [f64; 3], a: [f64; 3]) -> f64 {
+        let Self(z1, z2) = *self;
+        let numerator = Complex::new(
+            b[0] + b[1] * z1.re + b[2] * z2.re,
+            b[1] * z1.im + b[2] * z2.im,
+        );
+        let denominator = Complex::new(
+            a[0] + a[1] * z1.re + a[2] * z2.re,
+            a[1] * z1.im + a[2] * z2.im,
+        );
+        10.0 * numerator.div(denominator).abs2().max(1e-30).log10()
+    }
 }
-
 fn db_to_power(db: f64) -> f64 {
     10.0_f64.powf(db / 10.0)
 }

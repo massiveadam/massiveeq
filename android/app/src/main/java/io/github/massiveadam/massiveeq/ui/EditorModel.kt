@@ -18,11 +18,15 @@ import io.github.massiveadam.massiveeq.ToneCorrection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -66,16 +70,17 @@ class EditorModel(private val controller: Controller) : ViewModel() {
     private val edits = MutableStateFlow<Snapshot?>(null)
     /** The saved profile the editor last loaded or wrote, to notice outside changes (sync). */
     private var baseline: ProfileInfo? = null
+    private val saves = Mutex()
     private var loadJob: Job? = null
 
     init {
         // Response curve for the graph, always for the newest edit.
         viewModelScope.launch(Dispatchers.Default) {
-            edits.collectLatest { snapshot ->
+            edits.sample(16).collectLatest { snapshot ->
                 snapshot ?: return@collectLatest
                 val (analysis, overlay) = analyze(snapshot.document, snapshot.trimDb)
                 val tone = runCatching { library.tone(snapshot.document) }.getOrDefault(Tone())
-                _state.update { it.copy(analysis = analysis ?: it.analysis, overlay = overlay ?: it.overlay, tone = tone) }
+                if (edits.value === snapshot) _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
             }
         }
         // Live preview on the engine.
@@ -88,7 +93,7 @@ class EditorModel(private val controller: Controller) : ViewModel() {
             }
         }
         // Autosave after a pause.
-        viewModelScope.launch(Dispatchers.Default) {
+        viewModelScope.launch {
             edits.debounce(600).collectLatest { snapshot ->
                 snapshot ?: return@collectLatest
                 save(snapshot)
@@ -100,7 +105,7 @@ class EditorModel(private val controller: Controller) : ViewModel() {
     fun libraryUpdated(profile: ProfileInfo) {
         val base = baseline ?: return
         if (profile.id != base.id || !_state.value.saved) return
-        if (profile.text == base.text && profile.name == base.name && profile.manualTrimDb == base.manualTrimDb) return
+        if (profile.syncBase == base.syncBase && profile.text == base.text && profile.name == base.name && profile.manualTrimDb == base.manualTrimDb) return
         _state.update { it.copy(profileId = null) }
         open(profile)
     }
@@ -109,13 +114,14 @@ class EditorModel(private val controller: Controller) : ViewModel() {
         if (profile.id == _state.value.profileId) return
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            flushPending()
+            if (!flushPending()) return@launch
             val document = withContext(Dispatchers.Default) {
                 runCatching { library.parse(profile.name, profile.text) }.getOrNull()
             } ?: return@launch
             val curves = withContext(Dispatchers.Default) {
                 runCatching { library.curves(profile.id) }.getOrDefault(CurveOverview())
             }
+            if (!_state.value.saved) return@launch
             past.clear()
             future.clear()
             burstOpen = false
@@ -138,7 +144,9 @@ class EditorModel(private val controller: Controller) : ViewModel() {
         viewModelScope.launch(Dispatchers.Default) {
             val (analysis, overlay) = analyze(s.document, s.trimDb)
             val tone = runCatching { library.tone(s.document) }.getOrDefault(Tone())
-            _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
+            if (_state.value.profileId == s.profileId && _state.value.document == s.document && _state.value.trimDb == s.trimDb) {
+                _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
+            }
         }
     }
 
@@ -155,7 +163,7 @@ class EditorModel(private val controller: Controller) : ViewModel() {
             }.getOrNull()
             if (preview != null) return preview.analysis to preview.overlay
         }
-        return runCatching { library.analyze(document, trimDb) }.getOrNull() to null
+        return runCatching { library.analyze(document, trimDb, id) }.getOrNull() to null
     }
 
     /**
@@ -327,22 +335,27 @@ class EditorModel(private val controller: Controller) : ViewModel() {
 
     // --- saving ---------------------------------------------------------------
 
-    private suspend fun save(snapshot: Snapshot) {
+    private suspend fun save(snapshot: Snapshot): Boolean = saves.withLock {
         val s = _state.value
-        val id = s.profileId ?: return
-        val text = withContext(Dispatchers.Default) { runCatching { library.serialize(snapshot.document) }.getOrNull() }
-            ?: return
-        val result = runCatching { controller.withLibrary { it.put(id, s.name, text, snapshot.trimDb) } }
-        result.onSuccess { baseline = it }
-        _state.update {
-            if (it.profileId != id) it
-            else it.copy(saved = result.isSuccess, error = result.exceptionOrNull()?.message)
-        }
-        if (result.isSuccess) {
-            controller.libraryChanged()
-            if (_state.value.document == snapshot.document && _state.value.trimDb == snapshot.trimDb) {
-                controller.endPreview()
+        val id = s.profileId ?: return@withLock false
+        val base = baseline?.takeIf { it.id == id } ?: return@withLock false
+        if (s.document != snapshot.document || s.trimDb != snapshot.trimDb) return@withLock false
+        if (s.saved) return@withLock true
+        // Cancellation after the disk commit must not skip updating the baseline.
+        withContext(NonCancellable) {
+            val result = runCatching {
+                val text = withContext(Dispatchers.Default) { library.serialize(snapshot.document) }
+                controller.withLibrary { it.put(id, s.name, text, snapshot.trimDb, base.syncBase) }
             }
+            if (_state.value.profileId != id) return@withContext false
+            result.onSuccess { baseline = it }
+            _state.update {
+                val same = it.document == snapshot.document && it.trimDb == snapshot.trimDb && it.name == s.name
+                it.copy(saved = same && result.isSuccess, error = result.exceptionOrNull()?.message)
+            }
+            if (result.isSuccess) controller.libraryChanged()
+            if (_state.value.saved) controller.endPreview()
+            _state.value.saved
         }
     }
 
@@ -354,8 +367,10 @@ class EditorModel(private val controller: Controller) : ViewModel() {
      */
     suspend fun setImpulse(path: String?, channels: ChannelSelection): String? {
         val id = _state.value.profileId ?: return "No profile is open"
-        flushPending()
-        val result = runCatching { controller.withLibrary { it.setConvolution(id, path, channels) } }
+        if (!flushPending() || _state.value.profileId != id) return _state.value.error ?: "Save the current edits first"
+        val base = baseline ?: return "No profile is open"
+        val result = runCatching { controller.withLibrary { it.setConvolution(id, path, channels, base.syncBase) } }
+        if (!_state.value.saved || _state.value.profileId != id) return "The editor changed while updating the impulse response"
         val profile = result.getOrElse { return it.message ?: "Could not change the impulse response" }
         controller.libraryChanged()
         _state.update { it.copy(profileId = null) }
@@ -364,15 +379,15 @@ class EditorModel(private val controller: Controller) : ViewModel() {
     }
 
     /** Saves an edit still waiting for its debounce, e.g. before switching profiles. */
-    suspend fun flushPending() {
+    suspend fun flushPending(): Boolean {
         val s = _state.value
-        if (!s.saved && s.profileId != null) save(Snapshot(s.document, s.trimDb))
+        return s.saved || save(Snapshot(s.document, s.trimDb))
     }
 
     fun rename(name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        _state.update { it.copy(name = trimmed, document = it.document.copy(name = trimmed)) }
+        _state.update { it.copy(saved = false, name = trimmed, document = it.document.copy(name = trimmed)) }
         viewModelScope.launch { save(Snapshot(_state.value.document, _state.value.trimDb)) }
     }
 

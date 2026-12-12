@@ -323,7 +323,7 @@ fn run_filter_pair(
                 };
                 match id {
                     spa::sys::SPA_PROP_channelVolumes => volume.set_channel_volumes(values),
-                    spa::sys::SPA_PROP_mute => {
+                    spa::sys::SPA_PROP_mute if volume.armed() => {
                         volume.set_muted(values.first().is_some_and(|value| *value > 0.5))
                     }
                     _ => {}
@@ -533,13 +533,7 @@ fn run_filter_pair(
 /// Queues a whole block of interleaved audio, or none of it when it does not
 /// fit, so the ring always holds whole frames.
 fn push_block(producer: &mut Producer<f32>, block: &[f32]) -> bool {
-    match producer.write_chunk_uninit(block.len()) {
-        Ok(chunk) => {
-            chunk.fill_from_iter(block.iter().copied());
-            true
-        }
-        Err(_) => false,
-    }
+    producer.push_entire_slice(block).is_ok()
 }
 
 /// Fills `output` with the whole frames queued, up to its length, and the

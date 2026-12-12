@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- Android reuses unchanged impulse files during edits and checks stable playback routes less often.
+
+- Android response graphs, gain and predicted measurements now include the active impulse response.
+
+- Mac sync checks the account and server against Keychain. Existing Mac users with an unbound credential must sign in again.
+- Importing an APO file only copies impulse responses from its own folder or subfolders.
+- Sync servers reject unknown email providers before creating a sign-in code.
+
+- Simultaneous sync saves now acknowledge the exact version written by each device.
+- Sync file cleanup no longer removes a replacement upload. A missing file can be uploaded again.
+
+- The Linux and Android editors warn instead of overwriting a newer synced profile.
+- Android keeps unsaved edits open after a save failure, including when changing an impulse response.
+- On Android, a slow sync no longer holds up Stop or a change of headphones.
+
+- Desktop playback reloads a synced impulse response even when its filename stays the same.
+- Partial sync failures refresh profiles already received, and skipped changes are retried even if the next page failed.
+- Sync checks expanded file sizes before downloading and shares repeated files to limit memory use.
+
+- Failed profile saves, replacements and deletions keep the previous library usable.
+- Impulse responses with accented or unusual filenames now travel with exports and synced profiles. Missing assets produce an error instead of an incomplete copy.
+
+- Linux preserves mute when rebuilding or stopping a DSP volume sink.
+- Linux checks the exact output and restores volume before handing playback back to hardware.
+
+- Linux test tones stop after five seconds without renewal even when device discovery stalls.
+- Linux discards delayed volume corrections after a turn-down and only reports confirmed corrections.
+- Linux responds to playback rate changes at startup and notifies status watchers when outputs change.
+
+- Linux volume steps no longer amplify the previous step’s compensation.
+- Android applies trim from the first sample and skips bands above the playback rate’s frequency limit.
+- Android reports profile load failures instead of showing the wrong EQ.
+- Desktop playback stays silent on processing faults instead of switching to dry audio.
+
 ### Added
 
 - **Android:** add, replace or remove a profile's impulse response from the

@@ -340,14 +340,68 @@ pub unsafe extern "C" fn meq_engine_process(
         } else {
             input
         };
-        let samples = audio.engine.process(input);
-        if samples.len() != count {
+        audio.engine.process_into(input, output)
+    })
+}
+
+/// # Safety
+/// The render callback exclusively owns the audio handle and supplies four
+/// disjoint planes of `frames` floats. The caller clears both outputs on failure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn meq_engine_process_planar(
+    audio: *mut Audio,
+    left: *const f32,
+    right: *const f32,
+    out_left: *mut f32,
+    out_right: *mut f32,
+    frames: u32,
+) -> bool {
+    let n = frames as usize;
+    if n == 0
+        || audio.is_null()
+        || left.is_null()
+        || right.is_null()
+        || out_left.is_null()
+        || out_right.is_null()
+    {
+        return false;
+    }
+    catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: non-null, disjoint buffers and exclusive Audio per contract.
+        let (audio, l, r, x, y) = unsafe {
+            (
+                &mut *audio,
+                std::slice::from_raw_parts(left, n),
+                std::slice::from_raw_parts(right, n),
+                std::slice::from_raw_parts_mut(out_left, n),
+                std::slice::from_raw_parts_mut(out_right, n),
+            )
+        };
+        let muted = audio.tone.muted.load(Ordering::Acquire);
+        if muted && !audio.generator.audible() {
+            return audio.engine.process_planar_into(&[l, r], &mut [x, y]);
+        }
+        let Some(mixed) = audio.mixed.get_mut(..2 * n) else {
+            return false;
+        };
+        audio
+            .generator
+            .fill(audio.tone.load(), audio.tone.sweep(), muted, mixed);
+        for (i, pair) in mixed.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            pair[0] += l[i];
+            pair[1] += r[i];
+        }
+        let result = audio.engine.process(mixed);
+        if result.len() != 2 * n {
             return false;
         }
-        // SAFETY: The output buffer has space for count floats and does not alias.
-        output.copy_from_slice(samples);
+        for (i, pair) in result.as_chunks::<2>().0.iter().enumerate() {
+            x[i] = pair[0];
+            y[i] = pair[1];
+        }
         true
-    })
+    }))
+    .unwrap_or(false)
 }
 
 fn process_or_silence(output: &mut [f32], process: impl FnOnce(&mut [f32]) -> bool) -> bool {

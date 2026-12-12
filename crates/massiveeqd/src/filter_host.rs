@@ -36,6 +36,8 @@ struct ActiveFilter {
     /// The physical output's node, which takes the volume back when a DSP
     /// volume sink goes away.
     device_node_name: String,
+    // Retain the original level across partial command or routing failures.
+    handoff_ceiling: Option<f64>,
 }
 
 impl FilterHost {
@@ -57,11 +59,20 @@ impl FilterHost {
     /// device volumes to raise them back to when MassiveEQ returns.
     pub async fn stop_all(&mut self) -> Vec<(String, f64)> {
         let mut ceilings = Vec::new();
-        for (key, active) in self.filters.drain() {
-            if let Some(volume) = volume_to_hand_back(&active)
-                && let Some(ceiling) = hand_back_volume(volume).await
-            {
-                ceilings.push((key, ceiling));
+        for (key, mut active) in self.filters.drain() {
+            if active.filter.volume.is_some() {
+                // A transient registry failure must not immediately retire the sink.
+                for attempt in 0..3 {
+                    if let Some(ceiling) = hand_back_volume(&mut active).await {
+                        ceilings.push((key.clone(), ceiling));
+                        break;
+                    }
+                    if attempt == 2 {
+                        eprintln!("massiveeqd: could not verify volume handoff for {key}");
+                    } else {
+                        sleep(Duration::from_millis(100)).await;
+                    }
+                }
             }
             active.filter.stop();
         }
@@ -104,21 +115,16 @@ impl FilterHost {
             .cloned()
             .collect::<Vec<_>>();
         for key in stale {
-            if let Some(active) = self.filters.remove(&key) {
+            if let Some(mut active) = self.filters.remove(&key) {
                 if active.visible
                     && let Some(device) = devices
                         .iter()
                         .find(|device| device.connected && device.key.as_storage_key() == key)
+                    && let Err(error) = release_sink(&mut active, &device.node_name, true).await
                 {
-                    // Hand the system output back before the 7.1 sink disappears.
-                    let _ = restore_physical_default_if_needed(
-                        &active.filter.node_name,
-                        &device.node_name,
-                    )
-                    .await;
-                }
-                if let Some(volume) = volume_to_hand_back(&active) {
-                    hand_back_volume(volume).await;
+                    self.filters.insert(key.clone(), active);
+                    self.errors.insert(key, error.to_string());
+                    continue;
                 }
                 active.filter.stop();
             }
@@ -142,30 +148,17 @@ impl FilterHost {
             {
                 settings = device::settings_at_rate(graph, rate);
             }
-            let (compiled, revision) =
-                match compile_output_with_edits(storage, library, device, settings, edits) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        self.errors.insert(key.clone(), error.to_string());
-                        // The running chain was built for the old rate, and
-                        // the engine keeps silent rather than play it at
-                        // another one. Pass the audio through until the
-                        // profile compiles again.
-                        if let Some(active) = self.filters.get_mut(&key)
-                            && active.sample_rate != settings.sample_rate
-                            && let Ok(processor) = pass_through(settings, device.channels, active)
-                            && active.filter.update(processor).is_ok()
-                        {
-                            active.revision = 0;
-                            active.sample_rate = settings.sample_rate;
-                            active.quantum = settings.quantum;
-                        }
-                        continue;
-                    }
-                };
+            let revision = match playback_revision(storage, library, device, settings, edits) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.errors.insert(key, e.to_string());
+                    continue;
+                }
+            };
             if !force_update
                 && self.filters.get(&key).is_some_and(|active| {
-                    active.revision == revision
+                    active.filter.volume.as_ref().is_none_or(|v| v.armed())
+                        && active.revision == revision
                         && active.sample_rate == settings.sample_rate
                         && active.quantum == settings.quantum
                         && active.volume_in_dsp == volume_in_dsp
@@ -177,6 +170,15 @@ impl FilterHost {
                 continue;
             }
 
+            let (compiled, _) =
+                match compile_output_with_edits(storage, library, device, settings, edits) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.errors.insert(key.clone(), error.to_string());
+                        // The engine holds silence at a mismatched rate.
+                        continue;
+                    }
+                };
             let latency_frames = compiled.latency_frames;
             let processor = match ProfileProcessor::new(&compiled) {
                 Ok(processor) => Box::new(processor),
@@ -191,6 +193,7 @@ impl FilterHost {
             // The sink follows the device's rate by itself, so a rate change
             // only needs a new chain, unless the latency it reports changes.
             if let Some(active) = self.filters.get_mut(&key)
+                && active.filter.volume.as_ref().is_none_or(|v| v.armed())
                 && same_latency(
                     (active.latency_frames, active.sample_rate),
                     (latency_frames, settings.sample_rate),
@@ -227,7 +230,17 @@ impl FilterHost {
                     .map(|volume| volume.level())
                     .or_else(|| library.volume.get(&key).map(|volume| volume.level))
                     .unwrap_or(1.0);
-                Arc::new(DspVolume::new(input_channels as usize, level))
+                let volume = Arc::new(DspVolume::new(input_channels as usize, level));
+                volume.set_muted(
+                    self.filters
+                        .get(&key)
+                        .and_then(|a| a.filter.volume.as_ref())
+                        .map_or_else(
+                            || library.volume.get(&key).is_some_and(|v| v.muted),
+                            |v| v.muted(),
+                        ),
+                );
+                volume
             });
             let replacement = match NativeFilter::spawn(
                 device.clone(),
@@ -244,16 +257,15 @@ impl FilterHost {
                     continue;
                 }
             };
-            if let Some(old) = self.filters.remove(&key) {
-                if !volume_in_dsp && let Some(volume) = volume_to_hand_back(&old) {
-                    hand_back_volume(volume).await;
-                }
-                if old.visible && !visible {
-                    let _ = restore_physical_default_if_needed(
-                        &old.filter.node_name,
-                        &device.node_name,
-                    )
-                    .await;
+            if let Some(mut old) = self.filters.remove(&key) {
+                if !volume_in_dsp
+                    && old.visible
+                    && let Err(error) = release_sink(&mut old, &device.node_name, !visible).await
+                {
+                    replacement.stop();
+                    self.filters.insert(key.clone(), old);
+                    self.errors.insert(key, error.to_string());
+                    continue;
                 }
                 old.filter.stop();
             }
@@ -269,6 +281,7 @@ impl FilterHost {
                     visible,
                     volume_in_dsp,
                     device_node_name: device.node_name.clone(),
+                    handoff_ceiling: None,
                 },
             );
             self.errors.remove(&key);
@@ -289,14 +302,18 @@ impl FilterHost {
             let node_name = self.filters[&key].filter.node_name.clone();
             if let Some(volume) = &dsp_volume {
                 // Show the saved level on the new sink, then take changes.
-                let _ = set_node_volume(
+                if let Err(error) = set_node_volume(
                     &node_name,
                     &NodeVolume {
                         volume: format!("{:.4}", volume.level()),
-                        muted: false,
+                        muted: volume.muted(),
                     },
                 )
-                .await;
+                .await
+                {
+                    self.errors.insert(key, error.to_string());
+                    continue;
+                }
                 volume.arm();
             }
             if visible {
@@ -333,10 +350,13 @@ impl FilterHost {
     }
 
     /// The volume of each output whose sink applies it in the DSP.
-    pub fn dsp_volume_levels(&self) -> Vec<(String, f64)> {
+    pub fn dsp_volume_levels(&self) -> Vec<(String, f64, bool)> {
         self.filters
             .iter()
-            .filter_map(|(key, active)| Some((key.clone(), active.filter.volume.as_ref()?.level())))
+            .filter_map(|(key, active)| {
+                let v = active.filter.volume.as_ref()?;
+                v.armed().then(|| (key.clone(), v.level(), v.muted()))
+            })
             .collect()
     }
 
@@ -459,6 +479,7 @@ fn compile_reference(
         options.sample_rate,
         options.quantum,
         options.output_channels,
+        asset_hashes(profile, &options.profile_dir)?,
     );
     let mut cache = edit
         .reference_cache
@@ -470,6 +491,54 @@ fn compile_reference(
     let compiled = compile_for_rate(profile, options)?;
     cache.insert(key, compiled.clone());
     Ok(compiled)
+}
+
+fn asset_hashes(
+    profile: &massiveeq_core::ProfileDocument,
+    root: &std::path::Path,
+) -> Result<Vec<String>> {
+    profile
+        .convolutions
+        .iter()
+        .map(|ir| Ok(massiveeq_sync::local::asset_hash(root, &ir.path)?))
+        .collect()
+}
+
+fn playback_revision(
+    storage: &Storage,
+    library: &Library,
+    device: &DeviceInfo,
+    settings: device::GraphSettings,
+    edits: &crate::live_edit::Sessions,
+) -> Result<u64> {
+    let key = device.key.as_storage_key();
+    let bank = library.comparison_sets.get(&key).filter(|b| b.enabled);
+    let mut signature = format!(
+        "{settings:?}|{}|{}|{}|{bank:?}",
+        device.channels, device.bypassed, library.global_bypass
+    );
+    if !library.global_bypass {
+        let ids = bank
+            .map(|b| b.profile_ids.as_slice())
+            .or_else(|| library.assignments.get(&key).map(std::slice::from_ref))
+            .context("missing assignment")?;
+        for id in ids.iter().filter(|id| id.as_str() != COMPARISON_BYPASS_ID) {
+            let (profile, trim) = storage.parsed_profile(library, id)?;
+            signature.push_str(&format!("{id}|{trim}|{profile:?}"));
+            let root = storage.profile_dir(id);
+            signature.push_str(&format!("{:?}", asset_hashes(&profile, &root)?));
+            if let Some(e) = edits
+                .get(id)
+                .filter(|e| !e.expired(std::time::Instant::now()))
+            {
+                signature.push_str(&format!(
+                    "{:?}|{}|{:?}|{}|{:?}",
+                    e.draft, e.trim, e.reference, e.hear_reference, e.hold_gain_db
+                ));
+            }
+        }
+    }
+    Ok(stable_hash(&signature))
 }
 
 fn compile_output_with_edits(
@@ -807,20 +876,6 @@ fn compile_comparison_with_edits(
     Ok((selected, stable_hash(&signature)))
 }
 
-/// Unprocessed audio at `settings`' rate for a running filter, with its
-/// input channels and reported latency, so it needs no new sink.
-fn pass_through(
-    settings: device::GraphSettings,
-    output_channels: u32,
-    active: &ActiveFilter,
-) -> Result<Box<ProfileProcessor>> {
-    let mut dry =
-        compile_bypass_with_gain(settings.sample_rate, settings.quantum, output_channels, 0.0);
-    widen_input(&mut dry, active.input_channels)?;
-    dry.latency_frames = active.latency_frames;
-    Ok(Box::new(ProfileProcessor::new(&dry)?))
-}
-
 /// Dry audio at `gain_db`, taking the same input channels as `active` so that
 /// switching filters off never rebuilds the sink. A surround sink is downmixed.
 fn compile_level_matched_bypass(active: &CompiledProfile, gain_db: f64) -> Result<CompiledProfile> {
@@ -920,34 +975,21 @@ async fn restore_physical_default_if_needed(
     filter_node_name: &str,
     target_node_name: &str,
 ) -> Result<()> {
-    let output = Command::new("wpctl")
-        .args(["status", "--name"])
-        .output()
-        .await
-        .context("failed to inspect the default audio output")?;
-    anyhow::ensure!(output.status.success(), "failed to inspect audio outputs");
-    let status = String::from_utf8_lossy(&output.stdout);
-    let filter_is_default = status.lines().any(|line| {
-        line.contains(filter_node_name) && line.split_whitespace().any(|token| token == "*")
-    });
-    if !filter_is_default {
-        return Ok(());
+    if device::default_sink_name(&device::registry().await?).as_deref() == Some(filter_node_name) {
+        make_default(target_node_name).await?;
     }
-    let Some(target_id) = status
-        .lines()
-        .find_map(|line| node_id_from_status_line(line, target_node_name))
-    else {
-        return Ok(());
-    };
-    let result = Command::new("wpctl")
-        .args(["set-default", &target_id.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .context("failed to restore the physical default audio output")?;
-    anyhow::ensure!(result.success(), "failed to restore physical output");
+    Ok(())
+}
+
+async fn release_sink(active: &mut ActiveFilter, target: &str, route: bool) -> Result<()> {
+    if active.filter.volume.is_some() {
+        hand_back_volume(active)
+            .await
+            .context("could not restore device volume")?;
+    }
+    if route {
+        restore_physical_default_if_needed(&active.filter.node_name, target).await?;
+    }
     Ok(())
 }
 
@@ -972,14 +1014,36 @@ fn parse_node_volume(text: &str) -> Option<NodeVolume> {
 }
 
 async fn node_id(node_name: &str) -> Option<u32> {
-    let output = Command::new("wpctl")
-        .args(["status", "--name"])
-        .output()
+    registry_id(&device::registry().await.ok()?, node_name)
+}
+fn registry_id(objects: &[serde_json::Value], name: &str) -> Option<u32> {
+    let mut ids = objects
+        .iter()
+        .filter(|obj| {
+            obj["type"] == "PipeWire:Interface:Node"
+                && obj
+                    .pointer("/info/props/node.name")
+                    .and_then(|v| v.as_str())
+                    == Some(name)
+        })
+        .filter_map(|obj| u32::try_from(obj["id"].as_u64()?).ok());
+    let id = ids.next()?;
+    ids.next().is_none().then_some(id)
+}
+
+pub async fn correct_jump(name: &str, guard: &crate::volume_guard::VolumeGuard) -> Result<()> {
+    let id = node_id(name).await.context("missing sink")?;
+    let actual = node_volume(name)
         .await
-        .ok()?;
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| node_id_from_status_line(line, node_name))
+        .context("missing level")?
+        .volume
+        .parse()?;
+    if node_id(name).await == Some(id)
+        && let Some(level) = guard.correction(name, actual)
+    {
+        write_level(id, level).await?;
+    }
+    Ok(())
 }
 
 async fn node_volumes(names: Vec<String>) -> Vec<(String, NodeVolume)> {
@@ -1015,7 +1079,11 @@ async fn set_node_volume(node_name: &str, volume: &NodeVolume) -> Result<()> {
             if volume.muted { "1" } else { "0" },
         ],
     ] {
-        Command::new("wpctl")
+        anyhow::ensure!(
+            node_id(node_name).await == Some(id.parse()?),
+            "sink changed"
+        );
+        let status = Command::new("wpctl")
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1023,26 +1091,48 @@ async fn set_node_volume(node_name: &str, volume: &NodeVolume) -> Result<()> {
             .status()
             .await
             .context("failed to restore the MassiveEQ sink volume")?;
+        anyhow::ensure!(status.success(), "volume command failed");
     }
+    let actual = node_volume(node_name)
+        .await
+        .context("cannot verify volume")?;
+    anyhow::ensure!(
+        actual.muted == volume.muted
+            && (actual.volume.parse::<f64>()? - volume.volume.parse::<f64>()?).abs() <= 0.0051,
+        "volume not restored"
+    );
     Ok(())
 }
 
-/// Make a MassiveEQ sink the system output.
-/// Before a DSP volume sink goes away, turn its device down by the sink's
-/// volume, so audio playing on is no louder. Returns the device's volume
-/// before, which is where MassiveEQ's volume scale starts.
-fn volume_to_hand_back(active: &ActiveFilter) -> Option<(String, f64)> {
-    Some((
-        active.device_node_name.clone(),
-        active.filter.volume.as_ref()?.level(),
-    ))
+/// Repeating a partial handoff must neither compound the attenuation nor
+/// override a further manual reduction made while the command was pending.
+fn handoff_target(
+    ceiling: f64,
+    current: f64,
+    level: f64,
+    muted: bool,
+    hardware_muted: bool,
+) -> NodeVolume {
+    NodeVolume {
+        volume: format!("{:.4}", handed_back_level(ceiling, level).min(current)),
+        muted: muted || hardware_muted,
+    }
 }
 
-async fn hand_back_volume((device, level): (String, f64)) -> Option<f64> {
-    let ceiling = node_volume(&device).await?.volume.parse::<f64>().ok()?;
-    set_node_level(&device, handed_back_level(ceiling, level))
-        .await
-        .ok()?;
+async fn hand_back_volume(active: &mut ActiveFilter) -> Option<f64> {
+    let device = &active.device_node_name;
+    let hardware = node_volume(device).await?;
+    let current = hardware.volume.parse::<f64>().ok()?;
+    let ceiling = *active.handoff_ceiling.get_or_insert(current);
+    let volume = active.filter.volume.as_ref()?;
+    let target = handoff_target(
+        ceiling,
+        current,
+        volume.level(),
+        volume.muted(),
+        hardware.muted,
+    );
+    set_node_volume(device, &target).await.ok()?;
     Some(ceiling)
 }
 
@@ -1053,11 +1143,26 @@ fn handed_back_level(ceiling: f64, level: f64) -> f64 {
 }
 
 /// Set a node's volume, 0 to 1 on the desktop scale, as `wpctl` does.
-pub(crate) async fn set_node_level(node_name: &str, level: f64) -> Result<()> {
-    let id = node_id(node_name)
-        .await
-        .context("the output is not listed")?
-        .to_string();
+pub async fn resume_ceiling(name: &str, sink: &str, ceiling: f64, muted: bool) -> Result<()> {
+    if device::default_sink_name(&device::registry().await?).as_deref() != Some(sink) {
+        make_default(sink).await?;
+    }
+    anyhow::ensure!(
+        node_volume(sink).await.is_some_and(|v| v.muted == muted),
+        "sink not ready"
+    );
+    let hardware = node_volume(name).await.context("missing device")?;
+    set_node_volume(
+        name,
+        &NodeVolume {
+            volume: format!("{ceiling:.4}"),
+            muted: hardware.muted && !muted,
+        },
+    )
+    .await
+}
+async fn write_level(id: u32, level: f64) -> Result<()> {
+    let id = id.to_string();
     let status = Command::new("wpctl")
         .args(["set-volume", id.as_str(), &format!("{level:.4}")])
         .stdin(Stdio::null())
@@ -1083,14 +1188,11 @@ async fn make_default(node_name: &str) -> Result<()> {
         .await
         .context("failed to select the MassiveEQ sink")?;
     anyhow::ensure!(result.success(), "failed to select the MassiveEQ sink");
+    anyhow::ensure!(
+        device::default_sink_name(&device::registry().await?).as_deref() == Some(node_name),
+        "default not confirmed"
+    );
     Ok(())
-}
-
-fn node_id_from_status_line(line: &str, node_name: &str) -> Option<u32> {
-    line.contains(node_name).then(|| {
-        line.split_whitespace()
-            .find_map(|token| token.strip_suffix('.')?.parse().ok())
-    })?
 }
 
 fn stable_hash(value: &str) -> u64 {
@@ -1203,11 +1305,15 @@ mod tests {
     }
 
     #[test]
-    fn extracts_physical_node_id_from_wpctl_status() {
-        let line = " │  *   97. bluez_output.AA_BB.1    [vol: 0.43]";
+    fn exact_registry_identity() {
+        let node = |id, name| serde_json::json!({"type":"PipeWire:Interface:Node","id":id,"info":{"props":{"node.name":name}}});
         assert_eq!(
-            node_id_from_status_line(line, "bluez_output.AA_BB.1"),
-            Some(97)
+            registry_id(&[node(42, "dac.10"), node(71, "dac.1")], "dac.1"),
+            Some(71)
+        );
+        assert_eq!(
+            registry_id(&[node(42, "dac.1"), node(71, "dac.1")], "dac.1"),
+            None
         );
     }
 
@@ -1379,6 +1485,19 @@ mod tests {
             dry.channels
                 .iter()
                 .all(|channel| { channel.biquads.is_empty() && channel.convolutions.is_empty() })
+        );
+    }
+
+    #[test]
+    fn handoff_retry_preserves_mute_and_never_raises_a_turn_down() {
+        let first = super::handoff_target(1., 1., 0.2, true, false);
+        assert!(first.muted);
+        let applied = first.volume.parse::<f64>().unwrap();
+        assert!((applied.powi(3) - 0.01).abs() < 0.0001);
+        assert_eq!(first, super::handoff_target(1., applied, 0.2, false, true));
+        assert_eq!(
+            super::handoff_target(1., 0.1, 0.2, false, false).volume,
+            "0.1000"
         );
     }
 

@@ -11,10 +11,11 @@ struct Profile: Decodable, Identifiable, Equatable {
     let name: String
     let text: String
     let manualTrimDb: Double
+    let syncBase: String?
     let impulseLayout: ImpulseLayout?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, text, manualTrimDb = "manual_trim_db", impulseLayout = "impulse_layout"
+        case id, name, text, syncBase = "sync_base", manualTrimDb = "manual_trim_db", impulseLayout = "impulse_layout"
     }
 }
 

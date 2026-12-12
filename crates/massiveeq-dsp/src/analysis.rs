@@ -67,12 +67,12 @@ impl FirTransfer {
 /// Matrix paths into one output, for analysing a multichannel impulse response.
 struct OutputPaths {
     /// The output's own front speaker (front left for the left ear).
-    direct: Option<FirTransfer>,
+    direct: Option<usize>,
     /// Every path a stereo source takes into this output.
     stereo: Vec<FirTransfer>,
 }
 
-pub(crate) fn analyze_compiled(
+pub fn analyze_compiled(
     channels: &[CompiledChannel],
     routes: &[MatrixRoute],
     source_preamps: &[f64],
@@ -97,8 +97,8 @@ pub(crate) fn analyze_compiled(
             .map(|output| OutputPaths {
                 direct: routes
                     .iter()
-                    .find(|route| route.output == output && route.input == output)
-                    .map(|route| FirTransfer::new(&route.kernel.impulse, sample_rate)),
+                    .filter(|route| route.output == output && route.input < 2)
+                    .position(|route| route.input == output),
                 stereo: routes
                     .iter()
                     .filter(|route| route.output == output && route.input < 2)
@@ -115,12 +115,22 @@ pub(crate) fn analyze_compiled(
     energy_frequencies.sort_by(f64::total_cmp);
     energy_frequencies.dedup_by(|left, right| (*left - *right).abs() < 1e-9);
 
+    let same = channels.len() == 2
+        && routes.is_empty()
+        && source_preamps[0] == source_preamps[1]
+        && channels[0].biquads == channels[1].biquads
+        && channels.iter().all(|c| c.convolutions.is_empty());
+    let count = if same { 1 } else { channels.len() };
+    let preamps: Vec<_> = source_preamps
+        .iter()
+        .map(|db| 10.0_f64.powf(db / 20.))
+        .collect();
     let equalizer = |channel_index: usize, frequency: f64| {
         let channel = &channels[channel_index];
-        let mut response =
-            Complex64::from_polar(10.0_f64.powf(source_preamps[channel_index] / 20.0), 0.0);
+        let mut response = Complex64::new(preamps[channel_index], 0.);
+        let z = Complex64::from_polar(1., -2. * PI * frequency / sample_rate as f64);
         for coefficients in &channel.biquads {
-            response *= coefficients.transfer(frequency, sample_rate as f64);
+            response *= coefficients.at(z);
         }
         response
     };
@@ -134,9 +144,11 @@ pub(crate) fn analyze_compiled(
     // The impulse responses on the graph's path: the channel's own, then the
     // output's own speaker for a matrix IR.
     let direct = |channel_index: usize| {
-        paths
-            .as_ref()
-            .and_then(|paths| paths[channel_index].direct.as_ref())
+        paths.as_ref().and_then(|paths| {
+            paths[channel_index]
+                .direct
+                .map(|i| &paths[channel_index].stereo[i])
+        })
     };
     let bin_width = |channel_index: usize| {
         firs[channel_index]
@@ -179,7 +191,7 @@ pub(crate) fn analyze_compiled(
         equalizer * power.sqrt()
     };
     // Output power for uncorrelated unit-power stereo input.
-    let power = |channel_index: usize, frequency: f64| {
+    let power = |channel_index: usize, frequency: f64, response: Complex64| {
         let paths = paths.as_ref().map_or(1.0, |paths| {
             paths[channel_index]
                 .stereo
@@ -187,10 +199,10 @@ pub(crate) fn analyze_compiled(
                 .map(|fir| fir.at(frequency).norm_sqr())
                 .sum()
         });
-        transfer(channel_index, frequency).norm_sqr() * paths
+        response.norm_sqr() * paths
     };
     // Worst-case magnitude, with every stereo path adding in phase.
-    let magnitude = |channel_index: usize, frequency: f64| {
+    let magnitude_at = |channel_index: usize, frequency: f64, response: Complex64| {
         let paths = paths.as_ref().map_or(1.0, |paths| {
             paths[channel_index]
                 .stereo
@@ -198,9 +210,12 @@ pub(crate) fn analyze_compiled(
                 .map(|fir| fir.at(frequency).norm())
                 .sum()
         });
-        transfer(channel_index, frequency).norm() * paths
+        response.norm() * paths
     };
 
+    let magnitude = |i, f| magnitude_at(i, f, transfer(i, f));
+    let mut peak = f64::NEG_INFINITY;
+    let weights = bs1770_k_weighting_coefficients(sample_rate as f64);
     let mut bypass_energy = 0.0;
     let mut profile_energy = 0.0;
     let mut previous_log = None;
@@ -210,31 +225,31 @@ pub(crate) fn analyze_compiled(
             .map(|value| log_frequency - value)
             .unwrap_or(0.0);
         previous_log = Some(log_frequency);
-        let weight = k_weight_power(*frequency, sample_rate as f64) * width;
+        let weight = k_weight_power(*frequency, sample_rate as f64, weights) * width;
         bypass_energy += weight * channels.len() as f64;
-        profile_energy += (0..channels.len())
-            .map(|channel| power(channel, *frequency) * weight)
+        let energy = (0..count)
+            .map(|channel| {
+                let response = transfer(channel, *frequency);
+                peak = peak.max(linear_to_db(magnitude_at(channel, *frequency, response)));
+                power(channel, *frequency, response) * weight
+            })
             .sum::<f64>();
+        profile_energy += if same { energy * 2. } else { energy };
     }
     if !bypass_energy.is_finite() || !profile_energy.is_finite() || profile_energy <= 0.0 {
         return Err(CompileError::NonFiniteResponse);
     }
     let match_gain_db = -10.0 * (profile_energy / bypass_energy).log10();
 
-    let mut peak = f64::NEG_INFINITY;
-    for channel_index in 0..channels.len() {
-        for frequency in &energy_frequencies {
-            peak = peak.max(linear_to_db(magnitude(channel_index, *frequency)));
-        }
-    }
-    // Iteratively refine the largest composite peak in log-frequency space.
-    for channel_index in 0..channels.len() {
-        let coarse = log_grid(20.0, max_frequency, 8_192);
-        for window in coarse.windows(3) {
-            let center = linear_to_db(magnitude(channel_index, window[1]));
-            if center >= linear_to_db(magnitude(channel_index, window[0]))
-                && center >= linear_to_db(magnitude(channel_index, window[2]))
-            {
+    let coarse = log_grid(20., max_frequency, 8192);
+    for channel_index in 0..count {
+        let values: Vec<_> = coarse
+            .iter()
+            .map(|f| linear_to_db(magnitude(channel_index, *f)))
+            .collect();
+        for (window, y) in coarse.windows(3).zip(values.windows(3)) {
+            // Refine plateau edges but not constant interiors.
+            if y[1] >= y[0] && y[1] >= y[2] && (y[1] > y[0] || y[1] > y[2]) {
                 peak = peak.max(refine_peak(window[0], window[2], |frequency| {
                     linear_to_db(magnitude(channel_index, frequency))
                 }));
@@ -321,8 +336,11 @@ fn log_grid(low: f64, high: f64, count: usize) -> Vec<f64> {
         .collect()
 }
 
-fn k_weight_power(frequency: f64, sample_rate: f64) -> f64 {
-    let (shelf_b, shelf_a, rlb_b, rlb_a) = bs1770_k_weighting_coefficients(sample_rate);
+fn k_weight_power(
+    frequency: f64,
+    sample_rate: f64,
+    (shelf_b, shelf_a, rlb_b, rlb_a): ([f64; 3], [f64; 3], [f64; 3], [f64; 3]),
+) -> f64 {
     (normalized_transfer(frequency, sample_rate, shelf_b, shelf_a)
         * normalized_transfer(frequency, sample_rate, rlb_b, rlb_a))
     .norm_sqr()
@@ -375,10 +393,57 @@ fn linear_to_db(value: f64) -> f64 {
     20.0 * value.max(1e-30).log10()
 }
 
+pub fn listening_analysis(summary: CompiledAnalysis) -> massiveeq_core::ProfileAnalysis {
+    let channel = |channel: &ChannelResponse| massiveeq_core::ChannelAnalysis {
+        preamp_db: channel.source_preamp_db,
+        peak_db: channel.uncorrected_peak_db,
+        response: channel
+            .response
+            .iter()
+            .map(|point| massiveeq_core::analysis::ResponsePoint {
+                frequency: point.frequency,
+                gain_db: point.gain_db,
+            })
+            .collect(),
+    };
+    massiveeq_core::ProfileAnalysis {
+        left: channel(&summary.channels[0]),
+        right: channel(&summary.channels[1]),
+        match_gain_db: summary.match_gain_db,
+        manual_trim_db: summary.manual_trim_db,
+        safety_attenuation_db: summary.safety_attenuation_db,
+        effective_gain_db: summary.effective_gain_db,
+        headroom_limited: summary.headroom_limited,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::bs1770_k_weighting_coefficients;
 
+    #[test]
+    fn matches_original_analysis_to_a_nanodecibel() {
+        let text = (1..=10)
+            .map(|i| format!("Filter {i}: ON PK Fc {} Hz Gain 3 dB Q 1\n", i * 250))
+            .collect::<String>();
+        let p = massiveeq_core::parse_text("x", &text);
+        let a = crate::compile_profile(&p, &crate::CompileOptions::stereo(48000, 256, "."))
+            .unwrap()
+            .analysis;
+        // Captured from the original independent per-channel multi-pass analysis.
+        assert!((a.match_gain_db + 9.96385565285053).abs() < 1e-9);
+        assert!((a.effective_gain_db + 18.106597956830754).abs() < 1e-9);
+        for point in &a.channels[0].response {
+            let old: f64 = p
+                .filters
+                .iter()
+                .map(|filter| {
+                    massiveeq_core::analysis::filter_gain_db(filter, point.frequency, 48000.)
+                })
+                .sum();
+            assert!((point.gain_db - old).abs() < 1e-9);
+        }
+    }
     #[test]
     fn k_weighting_reproduces_normative_48khz_coefficients() {
         let (shelf_b, shelf_a, rlb_b, rlb_a) = bs1770_k_weighting_coefficients(48_000.0);

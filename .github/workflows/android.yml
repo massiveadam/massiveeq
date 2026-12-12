@@ -70,7 +70,7 @@ jobs:
         if: "!inputs.release"
         with:
           path: ${{ matrix.source }}/android/native/prefix
-          key: android-native-${{ hashFiles(format('{0}/android/native/build-deps.sh', matrix.source)) }}
+          key: android-native-${{ hashFiles(format('{0}/android/native/build-deps.sh', matrix.source), format('{0}/android/app/build.gradle.kts', matrix.source)) }}
 
       - name: Build the debug APK
         if: "!inputs.release"
