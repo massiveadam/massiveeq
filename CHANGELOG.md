@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Linux volume steps no longer amplify the previous step’s compensation.
+- Android applies trim from the first sample and skips bands above the playback rate’s frequency limit.
+- Android reports profile load failures instead of showing the wrong EQ.
+- Desktop playback stays silent on processing faults instead of switching to dry audio.
+
 ### Added
 
 - **Android:** add, replace or remove a profile's impulse response from the

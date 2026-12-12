@@ -109,7 +109,8 @@ impl Engine {
             retire_producer,
             Arc::new(AtomicU32::new(sample_rate)),
             sample_rate,
-        );
+        )
+        .install_before_render();
         let capacity = quantum as usize * massiveeq_dsp::RATE_HEADROOM * channels as usize;
         Ok(Self {
             sample_rate,
@@ -197,7 +198,7 @@ impl Engine {
                 trim_db,
                 bypassed,
             } => {
-                let document = parse_text("", text);
+                let mut document = parse_text("", text);
                 if !document.is_activatable() {
                     let message = document
                         .diagnostics
@@ -207,6 +208,7 @@ impl Engine {
                         .join("; ");
                     return Err(EngineError::Profile(message));
                 }
+                massiveeq_core::fit_to_sample_rate(&mut document, self.sample_rate as f64);
                 let options = CompileOptions {
                     sample_rate: self.sample_rate,
                     quantum: self.quantum,
@@ -889,6 +891,23 @@ mod tests {
         assert!(peak(&run(&engine, &silence, 40), 0) < 1e-4);
     }
 
+    #[test]
+    fn first_block_retains_trim_above_nyquist() {
+        let engine = Engine::new(48000, 512).unwrap();
+        engine
+            .load(Program::Profile {
+                text: "Filter 1: ON PK Fc 26000 Hz Gain 4 dB Q 1",
+                profile_dir: std::env::temp_dir(),
+                trim_db: -24.,
+                bypassed: false,
+            })
+            .unwrap();
+        assert!(
+            run(&engine, &[16384; 1024], 1)
+                .iter()
+                .all(|x| (*x - 0.031548).abs() < 1e-5)
+        );
+    }
     #[test]
     fn a_loaded_profile_matches_the_desktop_compile() {
         let engine = Engine::new(48_000, 256).unwrap();

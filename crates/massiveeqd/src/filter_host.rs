@@ -147,19 +147,7 @@ impl FilterHost {
                     Ok(value) => value,
                     Err(error) => {
                         self.errors.insert(key.clone(), error.to_string());
-                        // The running chain was built for the old rate, and
-                        // the engine keeps silent rather than play it at
-                        // another one. Pass the audio through until the
-                        // profile compiles again.
-                        if let Some(active) = self.filters.get_mut(&key)
-                            && active.sample_rate != settings.sample_rate
-                            && let Ok(processor) = pass_through(settings, device.channels, active)
-                            && active.filter.update(processor).is_ok()
-                        {
-                            active.revision = 0;
-                            active.sample_rate = settings.sample_rate;
-                            active.quantum = settings.quantum;
-                        }
+                        // The engine holds silence at a mismatched rate.
                         continue;
                     }
                 };
@@ -805,20 +793,6 @@ fn compile_comparison_with_edits(
         settings.sample_rate, settings.quantum, device.channels
     ));
     Ok((selected, stable_hash(&signature)))
-}
-
-/// Unprocessed audio at `settings`' rate for a running filter, with its
-/// input channels and reported latency, so it needs no new sink.
-fn pass_through(
-    settings: device::GraphSettings,
-    output_channels: u32,
-    active: &ActiveFilter,
-) -> Result<Box<ProfileProcessor>> {
-    let mut dry =
-        compile_bypass_with_gain(settings.sample_rate, settings.quantum, output_channels, 0.0);
-    widen_input(&mut dry, active.input_channels)?;
-    dry.latency_frames = active.latency_frames;
-    Ok(Box::new(ProfileProcessor::new(&dry)?))
 }
 
 /// Dry audio at `gain_db`, taking the same input channels as `active` so that

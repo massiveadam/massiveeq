@@ -118,7 +118,7 @@ class Controller(private val context: Context) {
         override fun onRoute(type: Int, productName: String, address: String) {
             val output = Outputs.from(type, productName, address)
             scope.launch {
-                if (engine !== owner || output.key == _state.value.output?.key) return@launch
+                if (engine !== owner || (output.key == _state.value.output?.key && _state.value.error == null)) return@launch
                 Outputs.remember(context, output)
                 _state.update { it.copy(output = output) }
                 applyNow()
@@ -482,7 +482,7 @@ class Controller(private val context: Context) {
         runCatching {
             engine.setListener(engineListener(engine))
             pushSettings()
-            applyNow()
+            if (!applyNow()) return
             val error = engine.start()
             _state.update { it.copy(running = error.isEmpty(), error = error.ifEmpty { null }) }
             refreshStatus()
@@ -507,20 +507,13 @@ class Controller(private val context: Context) {
         }
     }
 
-    private fun applyNow() {
-        val output = _state.value.output
-        val resolved = output?.let { runCatching { library.resolve(it.key) }.getOrNull() }
-        val libraryState = _library.value
-        _state.update {
-            it.copy(
-                profileName = resolved?.takeUnless { r -> r.engineOff }?.name,
-                filtersOff = resolved?.bypassed == true,
-                globalBypass = libraryState.globalBypass,
-            )
-        }
-        val engine = engine ?: return
-        val error = runCatching {
-            if (resolved == null || resolved.engineOff) {
+    private fun applyNow(): Boolean {
+        val engine = engine
+        return runCatching {
+            val output = checkNotNull(_state.value.output) { "No audio output selected" }
+            val resolved = library.resolve(output.key)
+            val error = if (engine == null) "" else
+            if (resolved.engineOff) {
                 engine.loadOff()
             } else {
                 val draft = draft?.takeIf { it.profileId == resolved.profileId }
@@ -533,8 +526,15 @@ class Controller(private val context: Context) {
                     descriptors.forEach { runCatching { it.close() } }
                 }
             }
-        }.getOrElse { it.message ?: it.javaClass.simpleName }
-        _state.update { it.copy(error = error.ifEmpty { null }) }
+            check(error.isEmpty()) { error }
+            _state.update { it.copy(profileName = resolved.takeUnless { r -> r.engineOff }?.name,
+                filtersOff = resolved.bypassed, globalBypass = _library.value.globalBypass, error = null) }
+            true
+        }.getOrElse { failure ->
+            runCatching { engine?.stop() }
+            _state.update { it.copy(running = false, profileName = null, error = failure.message ?: "Profile load failed") }
+            false
+        }
     }
 
     /** Decodes the impulse responses [text] uses; other files in assets/ stay behind. */

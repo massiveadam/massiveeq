@@ -155,10 +155,11 @@ static OSStatus render(
     float *destination = out_channels == 2 ? target->mData : scratch;
     const float *processed = destination;
     if (atomic_load_explicit(&renderer->failed, memory_order_relaxed)) {
-        processed = samples;
+        return noErr;
     } else if (!meq_engine_process(renderer->audio, samples, destination, frames)) {
-        processed = samples;
+        clear_output(output);
         report_fault(renderer);
+        return noErr;
     }
     float *left = target->mData;
     if (planar_output) {

@@ -76,12 +76,21 @@ impl DspVolume {
     /// The gain the DSP applies to one sink channel, on top of PipeWire's.
     #[inline]
     pub fn gain(&self, channel: usize) -> f32 {
-        let channel = channel.min(self.channels - 1);
-        let (level, applied) = unpack(self.volumes[channel].load(Ordering::Relaxed));
-        if self.muted.load(Ordering::Relaxed) || applied < SILENT {
-            return 0.0;
+        let (net, scale) = self.gains(channel);
+        net / scale
+    }
+
+    pub fn muted(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn gains(&self, channel: usize) -> (f32, f32) {
+        let (level, applied) =
+            unpack(self.volumes[channel.min(self.channels - 1)].load(Ordering::Relaxed));
+        if self.muted() || !applied.is_finite() || applied < SILENT {
+            return (0., 1.);
         }
-        (level_gain(level as f64) / applied as f64) as f32
+        (level_gain(level as f64) as f32, applied)
     }
 
     /// The total gain from the sink's input to the speakers for a channel.

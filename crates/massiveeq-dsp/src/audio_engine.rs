@@ -28,6 +28,7 @@ pub struct AudioEngine {
     inputs: usize,
     outputs: usize,
     capacity: usize,
+    install_first: bool,
     fade_frames: usize,
     fade_position: usize,
     input: Vec<Vec<f32>>,
@@ -63,6 +64,7 @@ impl AudioEngine {
             inputs,
             outputs,
             capacity,
+            install_first: false,
             fade_frames: ((sample_rate as f64 * 0.008).round() as usize).max(1),
             fade_position: 0,
             input: vec![vec![0.0; capacity]; inputs],
@@ -75,9 +77,15 @@ impl AudioEngine {
     /// Apply `volume` to the sink's input, starting at its current gains.
     pub fn with_volume(mut self, volume: Arc<DspVolume>) -> Self {
         for (channel, gain) in self.volume_gains.iter_mut().enumerate() {
-            *gain = volume.gain(channel);
+            *gain = volume.gains(channel).0;
         }
         self.volume = Some(volume);
+        self
+    }
+
+    /// The placeholder chain has never been heard; don't mix it into startup.
+    pub fn install_before_render(mut self) -> Self {
+        self.install_first = true;
         self
     }
 
@@ -96,10 +104,16 @@ impl AudioEngine {
             && self.retire_backlog.is_none()
             && let Some(next) = self.updates.take()
         {
-            self.pending = Some(next);
+            if self.install_first {
+                let old = std::mem::replace(&mut self.active, next);
+                self.retire(old);
+            } else {
+                self.pending = Some(next);
+            }
             self.fade_position = 0;
         }
 
+        self.install_first = false;
         for (frame_index, frame) in interleaved.chunks_exact(self.inputs).enumerate() {
             for (channel, sample) in frame.iter().enumerate() {
                 self.input[channel][frame_index] = *sample;
@@ -109,10 +123,24 @@ impl AudioEngine {
             // Ramp across the cycle so a volume step never clicks.
             for (channel, input) in self.input.iter_mut().enumerate().take(MAX_CHANNELS) {
                 let start = self.volume_gains[channel];
-                let target = volume.gain(channel);
-                let step = (target - start) / frames.max(1) as f32;
-                for (frame, sample) in input[..frames].iter_mut().enumerate() {
-                    *sample *= start + step * (frame + 1) as f32;
+                let (target, scale) = volume.gains(channel);
+                let samples = &mut input[..frames];
+                if target == 0. {
+                    samples.fill(0.);
+                } else if start == target && scale == 1. {
+                    if target != 1. {
+                        for sample in samples {
+                            *sample *= target;
+                        }
+                    }
+                } else {
+                    // A volume event can lead or lag the audio. Never amplify a
+                    // sample beyond full scale at the ramp's current net gain.
+                    let step = (target - start) / frames.max(1) as f32;
+                    for (frame, sample) in samples.iter_mut().enumerate() {
+                        let net = start + step * (frame + 1) as f32;
+                        *sample = (*sample / scale).clamp(-1., 1.) * net;
+                    }
                 }
                 self.volume_gains[channel] = target;
             }
@@ -133,13 +161,7 @@ impl AudioEngine {
             .process(&self.input, &mut self.active_output, frames)
             .is_err()
         {
-            // Preserve the volume already applied to the leading input channels.
-            for frame in 0..frames {
-                for channel in 0..self.outputs {
-                    self.interleaved_output[frame * self.outputs + channel] =
-                        self.input[channel % self.inputs][frame];
-                }
-            }
+            self.interleaved_output[..output_len].fill(0.);
             return &self.interleaved_output[..output_len];
         }
 
@@ -220,14 +242,14 @@ mod tests {
     use rtrb::RingBuffer;
 
     #[test]
-    fn processing_error_preserves_volume_and_mute() {
+    fn processing_error_is_silent() {
         for muted in [false, true] {
             let stereo = compile_bypass(48_000, 128, 2);
             let mono = compile_bypass(48_000, 128, 1);
             let (retired, _consumer) = RingBuffer::new(4);
             let volume = Arc::new(DspVolume::new(2, 0.5));
             volume.set_muted(muted);
-            let expected = volume.gain(0);
+            let expected = 0.;
             let mut engine = AudioEngine::new(
                 Box::new(ProfileProcessor::new(&stereo).unwrap()),
                 Arc::new(LatestProcessor::default()),
@@ -366,7 +388,8 @@ mod tests {
         // A 5% key press down: 2.5 dB in all. PipeWire already applied its
         // own 0.95³ to the input, so the DSP adds the rest.
         volume.set_channel_volumes(&[0.95_f32.powi(3), 0.95_f32.powi(3)]);
-        let target = 10.0_f32.powf(-2.5 / 20.0) / 0.95_f32.powi(3);
+        let target = 10.0_f32.powf(-2.5 / 20.0);
+        let input = [0.95_f32.powi(3); 512];
         allocation_test_support::begin();
         let ramp = engine.process(&input);
         let allocations = allocation_test_support::end();
@@ -379,6 +402,14 @@ mod tests {
                 .iter()
                 .all(|sample| (sample - target).abs() < 1e-4)
         );
+        volume.set_channel_volumes(&[0.01_f32.powi(3)]);
+        engine.process(&[1e-6; 512]);
+        for scale in [0.06_f32.powi(3), 1e-6] {
+            let block = [scale; 512];
+            assert!(engine.process(&block).iter().all(|x| x.abs() <= 0.004468));
+            volume.set_channel_volumes(&[scale]);
+            assert!(engine.process(&block).iter().all(|x| x.abs() <= 0.004468));
+        }
         volume.set_muted(true);
         engine.process(&input);
         assert!(engine.process(&input).iter().all(|sample| *sample == 0.0));
