@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Android response graphs, gain and predicted measurements now include the active impulse response.
+
 - Mac sync checks the account and server against Keychain. Existing Mac users with an unbound credential must sign in again.
 - Importing an APO file only copies impulse responses from its own folder or subfolders.
 - Sync servers reject unknown email providers before creating a sign-in code.

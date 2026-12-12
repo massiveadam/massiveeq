@@ -37,6 +37,33 @@ fn string(env: &Env, value: &JString) -> Option<String> {
     value.try_to_string(env).ok()
 }
 
+fn analyze(
+    document: &massiveeq_core::ProfileDocument,
+    directory: Option<&std::path::Path>,
+    rate: f64,
+    trim: f64,
+    preview: bool,
+) -> Result<massiveeq_core::ProfileAnalysis, String> {
+    let mut document = document.clone();
+    massiveeq_core::fit_to_sample_rate(&mut document, rate);
+    if document.convolutions.is_empty() {
+        return Ok(if preview {
+            massiveeq_core::analyze_profile_preview(&document, rate, trim)
+        } else {
+            massiveeq_core::analyze_profile(&document, rate, trim)
+        });
+    }
+    let mut options = massiveeq_dsp::CompileOptions::stereo(
+        rate.round() as u32,
+        256,
+        directory.ok_or("An impulse response needs a profile directory")?,
+    );
+    options.manual_trim_db = trim;
+    let compiled =
+        massiveeq_dsp::compile_profile(&document, &options).map_err(|e| e.to_string())?;
+    Ok(massiveeq_dsp::listening_analysis(compiled.analysis))
+}
+
 fn output(env: &mut Env, value: &str) -> jstring {
     env.new_string(value)
         .map(|string| string.into_raw())
@@ -63,7 +90,12 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_library(
             let _library = massiveeq_sync::local::LIBRARY_LOCK
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
+            massiveeq_core::profile_api::handle_with_analysis(
+                &data_dir,
+                &config_dir,
+                &request,
+                Some(analyze),
+            )
         })
         .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
         output(env, &response)

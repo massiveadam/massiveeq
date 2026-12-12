@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,11 +76,11 @@ class EditorModel(private val controller: Controller) : ViewModel() {
     init {
         // Response curve for the graph, always for the newest edit.
         viewModelScope.launch(Dispatchers.Default) {
-            edits.collectLatest { snapshot ->
+            edits.sample(16).collectLatest { snapshot ->
                 snapshot ?: return@collectLatest
                 val (analysis, overlay) = analyze(snapshot.document, snapshot.trimDb)
                 val tone = runCatching { library.tone(snapshot.document) }.getOrDefault(Tone())
-                _state.update { it.copy(analysis = analysis ?: it.analysis, overlay = overlay ?: it.overlay, tone = tone) }
+                if (edits.value === snapshot) _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
             }
         }
         // Live preview on the engine.
@@ -143,7 +144,9 @@ class EditorModel(private val controller: Controller) : ViewModel() {
         viewModelScope.launch(Dispatchers.Default) {
             val (analysis, overlay) = analyze(s.document, s.trimDb)
             val tone = runCatching { library.tone(s.document) }.getOrDefault(Tone())
-            _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
+            if (_state.value.profileId == s.profileId && _state.value.document == s.document && _state.value.trimDb == s.trimDb) {
+                _state.update { it.copy(analysis = analysis, overlay = overlay, tone = tone) }
+            }
         }
     }
 
@@ -160,7 +163,7 @@ class EditorModel(private val controller: Controller) : ViewModel() {
             }.getOrNull()
             if (preview != null) return preview.analysis to preview.overlay
         }
-        return runCatching { library.analyze(document, trimDb) }.getOrNull() to null
+        return runCatching { library.analyze(document, trimDb, id) }.getOrNull() to null
     }
 
     /**

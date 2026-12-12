@@ -115,8 +115,9 @@ class Library(context: Context) {
             put("preview", preview)
         })
 
-    fun analyze(document: ProfileDocument, trimDb: Double, sampleRate: Double = 48000.0, preview: Boolean = true): ProfileAnalysis =
+    fun analyze(document: ProfileDocument, trimDb: Double, id: String?, sampleRate: Double = 48000.0, preview: Boolean = true): ProfileAnalysis =
         call(op("analyze_document") {
+            id?.let { put("id", it) }
             put("document", json.encodeToJsonElement(document))
             put("trim_db", trimDb)
             put("sample_rate", sampleRate)

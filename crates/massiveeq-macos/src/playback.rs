@@ -166,28 +166,7 @@ pub(crate) fn analyze(
     let mut options = CompileOptions::stereo(sample_rate.round() as u32, 512, directory);
     options.manual_trim_db = trim;
     let compiled = compiled_source(&document, &options)?;
-    let summary = compiled.analysis;
-    let channel = |channel: &massiveeq_dsp::ChannelResponse| massiveeq_core::ChannelAnalysis {
-        preamp_db: channel.source_preamp_db,
-        peak_db: channel.uncorrected_peak_db,
-        response: channel
-            .response
-            .iter()
-            .map(|point| massiveeq_core::analysis::ResponsePoint {
-                frequency: point.frequency,
-                gain_db: point.gain_db,
-            })
-            .collect(),
-    };
-    Ok(massiveeq_core::ProfileAnalysis {
-        left: channel(&summary.channels[0]),
-        right: channel(&summary.channels[1]),
-        match_gain_db: summary.match_gain_db,
-        manual_trim_db: summary.manual_trim_db,
-        safety_attenuation_db: summary.safety_attenuation_db,
-        effective_gain_db: summary.effective_gain_db,
-        headroom_limited: summary.headroom_limited,
-    })
+    Ok(massiveeq_dsp::listening_analysis(compiled.analysis))
 }
 
 #[cfg(test)]

@@ -726,6 +726,22 @@ mod tests {
             },
         )
         .unwrap();
+        let preview = crate::analyze(
+            &parse_text("", text),
+            Some(wav_dir.path()),
+            48000.,
+            -1.5,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            preview.effective_gain_db,
+            desktop.analysis.effective_gain_db
+        );
+        assert_eq!(
+            preview.left.response[100].gain_db,
+            desktop.analysis.channels[0].response[100].gain_db
+        );
         let decoded_compiled = compile_with_decoded_irs(
             &parse_text("", text),
             &CompileOptions {

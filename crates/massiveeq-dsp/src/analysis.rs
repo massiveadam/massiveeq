@@ -393,6 +393,30 @@ fn linear_to_db(value: f64) -> f64 {
     20.0 * value.max(1e-30).log10()
 }
 
+pub fn listening_analysis(summary: CompiledAnalysis) -> massiveeq_core::ProfileAnalysis {
+    let channel = |channel: &ChannelResponse| massiveeq_core::ChannelAnalysis {
+        preamp_db: channel.source_preamp_db,
+        peak_db: channel.uncorrected_peak_db,
+        response: channel
+            .response
+            .iter()
+            .map(|point| massiveeq_core::analysis::ResponsePoint {
+                frequency: point.frequency,
+                gain_db: point.gain_db,
+            })
+            .collect(),
+    };
+    massiveeq_core::ProfileAnalysis {
+        left: channel(&summary.channels[0]),
+        right: channel(&summary.channels[1]),
+        match_gain_db: summary.match_gain_db,
+        manual_trim_db: summary.manual_trim_db,
+        safety_attenuation_db: summary.safety_attenuation_db,
+        effective_gain_db: summary.effective_gain_db,
+        headroom_limited: summary.headroom_limited,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::bs1770_k_weighting_coefficients;

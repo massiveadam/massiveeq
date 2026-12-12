@@ -11,7 +11,9 @@ mod latest_processor;
 mod runtime;
 pub mod tone;
 
-pub use analysis::{ChannelResponse, CompiledAnalysis, ResponsePoint, analyze_compiled};
+pub use analysis::{
+    ChannelResponse, CompiledAnalysis, ResponsePoint, analyze_compiled, listening_analysis,
+};
 pub use audio_engine::{AudioEngine, RATE_HEADROOM};
 pub use biquad::{Biquad, BiquadCoefficients};
 pub use compiler::{

@@ -145,6 +145,7 @@ pub enum Request {
     },
     /// The same analysis for a document the editor holds.
     AnalyzeDocument {
+        id: Option<String>,
         document: ProfileDocument,
         #[serde(default)]
         trim_db: f64,
@@ -362,12 +363,28 @@ fn run(
             )?);
         }
         Request::AnalyzeDocument {
+            id,
             document,
             trim_db,
             sample_rate,
             preview,
         } => {
-            return to_value(&response(document, None, *sample_rate, *trim_db, *preview)?);
+            let directory = id
+                .as_ref()
+                .map(|id| {
+                    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                        return Err("Invalid profile id");
+                    }
+                    Ok(Path::new(data_dir).join("profiles").join(id))
+                })
+                .transpose()?;
+            return to_value(&response(
+                document,
+                directory.as_deref(),
+                *sample_rate,
+                *trim_db,
+                *preview,
+            )?);
         }
         Request::ReadMeasurement { path } => {
             let name = path
