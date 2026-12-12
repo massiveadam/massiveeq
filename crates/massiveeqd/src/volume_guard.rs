@@ -23,13 +23,16 @@ pub struct VolumeGuard {
 struct GuardState {
     watched: HashSet<String>,
     levels: HashMap<String, f64>,
+    pending: HashMap<String, BlockedJump>,
     blocked: HashMap<String, BlockedJump>,
 }
 
 impl VolumeGuard {
     /// Node names to hold to their level.
     pub fn watch(&self, names: HashSet<String>) {
-        self.lock().watched = names;
+        let mut state = self.lock();
+        state.pending.retain(|name, _| names.contains(name));
+        state.watched = names;
     }
 
     /// Record a node's volume level. Returns the level to put back when the
@@ -44,7 +47,7 @@ impl VolumeGuard {
             let at = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |time| time.as_secs());
-            state.blocked.insert(
+            state.pending.insert(
                 node_name.to_owned(),
                 BlockedJump {
                     from: previous,
@@ -54,13 +57,28 @@ impl VolumeGuard {
             );
             return Some(previous);
         }
+        if let Some(jump) = state.pending.remove(node_name)
+            && (level - jump.from).abs() < 0.0005
+        {
+            state.blocked.insert(node_name.into(), jump);
+        }
         state.levels.insert(node_name.to_owned(), level);
         None
     }
 
     /// A change MassiveEQ makes itself, which is never a jump.
     pub fn expect(&self, node_name: &str, level: f64) {
-        self.lock().levels.insert(node_name.to_owned(), level);
+        let mut state = self.lock();
+        state.pending.remove(node_name);
+        state.levels.insert(node_name.to_owned(), level);
+    }
+
+    pub fn pending(&self) -> Vec<String> {
+        self.lock().pending.keys().cloned().collect()
+    }
+    pub fn correction(&self, name: &str, actual: f64) -> Option<f64> {
+        let jump = *self.lock().pending.get(name)?;
+        (actual > jump.from && (actual - jump.to).abs() < 0.006).then_some(jump.from)
     }
 
     pub fn last_blocked(&self, node_name: &str) -> Option<BlockedJump> {
@@ -84,10 +102,14 @@ mod tests {
         assert_eq!(guard.observe("dac", 0.35), None);
         // An app maxes the volume: put it back.
         assert_eq!(guard.observe("dac", 1.0), Some(0.35));
-        assert_eq!(guard.last_blocked("dac").map(|jump| jump.to), Some(1.0));
+        assert!(guard.last_blocked("dac").is_none());
+        assert_eq!(guard.correction("dac", 0.05), None);
         // The level put back arrives as an ordinary change.
         assert_eq!(guard.observe("dac", 0.35), None);
+        assert_eq!(guard.last_blocked("dac").map(|jump| jump.to), Some(1.0));
+        guard.observe("dac", 1.0);
         assert_eq!(guard.observe("dac", 0.10), None);
+        assert_eq!(guard.correction("dac", 1.0), None);
     }
 
     #[test]

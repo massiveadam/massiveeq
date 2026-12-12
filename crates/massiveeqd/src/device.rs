@@ -157,6 +157,10 @@ pub fn graph_info(objects: &[Value]) -> GraphInfo {
 }
 
 pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphInfo)> {
+    Ok(devices_from_dump(&registry().await?, library))
+}
+
+pub async fn registry() -> Result<Vec<Value>> {
     let output = Command::new("pw-dump")
         .output()
         .await
@@ -166,7 +170,7 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
     }
     let objects: Vec<Value> =
         serde_json::from_slice(&output.stdout).context("invalid pw-dump JSON")?;
-    Ok(devices_from_dump(&objects, library))
+    Ok(objects)
 }
 
 /// Outputs and graph settings from a pw-dump, with the library's
@@ -453,7 +457,7 @@ fn migrate_device_key(library: &mut Library, old_key: &str, new_key: &str) {
 }
 
 /// Node name of `default.audio.sink` from the `default` metadata object in a pw-dump.
-fn default_sink_name(objects: &[Value]) -> Option<String> {
+pub fn default_sink_name(objects: &[Value]) -> Option<String> {
     objects
         .iter()
         .filter(|object| {

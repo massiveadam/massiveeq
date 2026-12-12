@@ -323,7 +323,7 @@ fn run_filter_pair(
                 };
                 match id {
                     spa::sys::SPA_PROP_channelVolumes => volume.set_channel_volumes(values),
-                    spa::sys::SPA_PROP_mute => {
+                    spa::sys::SPA_PROP_mute if volume.armed() => {
                         volume.set_muted(values.first().is_some_and(|value| *value > 0.5))
                     }
                     _ => {}

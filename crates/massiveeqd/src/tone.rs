@@ -10,7 +10,7 @@ use std::{
     mem,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -26,13 +26,36 @@ pub const KEEPALIVE: Duration = Duration::from_secs(5);
 /// The one tone the service may be playing, shared outside the state lock.
 pub type ToneSlot = Arc<tokio::sync::Mutex<Option<Tone>>>;
 
+struct Lease {
+    epoch: Instant,
+    renewed: AtomicU64,
+}
+impl Lease {
+    fn expired(&self) -> bool {
+        let last = self.renewed.load(Ordering::Acquire);
+        (self.epoch.elapsed().as_millis() as u64).saturating_sub(last)
+            >= KEEPALIVE.as_millis() as u64
+    }
+}
+
+#[test]
+fn render_lease_expires_without_cleanup() {
+    let lease = Lease {
+        epoch: Instant::now() - KEEPALIVE,
+        renewed: AtomicU64::new(0),
+    };
+    assert!(lease.expired());
+    lease.renewed.store(5000, Ordering::Release);
+    assert!(!lease.expired());
+}
+
 /// A playing tone. Dropping it, or not renewing it, stops playback.
 pub struct Tone {
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<()>>>,
     pub device_key: String,
-    pub last_seen: Instant,
+    lease: Arc<Lease>,
 }
 
 impl Tone {
@@ -40,12 +63,26 @@ impl Tone {
         let shared = Arc::new(Shared::new(settings.clamped()));
         let stop = Arc::new(AtomicBool::new(false));
         let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let lease = Arc::new(Lease {
+            epoch: Instant::now(),
+            renewed: AtomicU64::new(0),
+        });
+        let render_lease = lease.clone();
         let thread_shared = shared.clone();
         let thread_stop = stop.clone();
         let target = device.node_name.clone();
         let thread = thread::Builder::new()
             .name("massiveeq-tone".into())
-            .spawn(move || run(target, sample_rate, thread_shared, thread_stop, started_tx))
+            .spawn(move || {
+                run(
+                    target,
+                    sample_rate,
+                    thread_shared,
+                    thread_stop,
+                    render_lease,
+                    started_tx,
+                )
+            })
             .context("failed to start the tone thread")?;
         match started_rx.recv_timeout(Duration::from_secs(3)) {
             Ok(Ok(())) => Ok(Self {
@@ -53,7 +90,7 @@ impl Tone {
                 stop,
                 thread: Some(thread),
                 device_key: device.key.as_storage_key(),
-                last_seen: Instant::now(),
+                lease,
             }),
             Ok(Err(message)) => {
                 stop.store(true, Ordering::Release);
@@ -69,11 +106,14 @@ impl Tone {
 
     pub fn update(&mut self, settings: ToneSettings) {
         self.shared.store(settings.clamped());
-        self.last_seen = Instant::now();
+        self.lease.renewed.store(
+            self.lease.epoch.elapsed().as_millis() as u64,
+            Ordering::Release,
+        );
     }
 
     pub fn expired(&self) -> bool {
-        self.last_seen.elapsed() > KEEPALIVE
+        self.lease.expired()
     }
 
     /// Fade out, then tear the stream down off the caller's thread.
@@ -104,6 +144,7 @@ fn run(
     sample_rate: u32,
     shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
+    lease: Arc<Lease>,
     started: mpsc::SyncSender<std::result::Result<(), String>>,
 ) -> Result<()> {
     let result = (|| -> Result<()> {
@@ -154,12 +195,16 @@ fn run(
                     else {
                         return;
                     };
-                    generator.fill(
-                        shared.load(),
-                        shared.sweep(),
-                        shared.muted.load(Ordering::Relaxed),
-                        samples,
-                    );
+                    if lease.expired() {
+                        samples.fill(0.);
+                    } else {
+                        generator.fill(
+                            shared.load(),
+                            shared.sweep(),
+                            shared.muted.load(Ordering::Relaxed),
+                            samples,
+                        );
+                    }
                     byte_len
                 };
                 let chunk = data.chunk_mut();

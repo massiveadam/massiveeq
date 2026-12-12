@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Linux preserves mute when rebuilding or stopping a DSP volume sink.
+- Linux checks the exact output and restores volume before handing playback back to hardware.
+
+- Linux test tones stop after five seconds without renewal even when device discovery stalls.
+- Linux discards delayed volume corrections after a turn-down and only reports confirmed corrections.
+- Linux responds to playback rate changes at startup and notifies status watchers when outputs change.
+
 - Linux volume steps no longer amplify the previous step’s compensation.
 - Android applies trim from the first sample and skips bands above the playback rate’s frequency limit.
 - Android reports profile load failures instead of showing the wrong EQ.

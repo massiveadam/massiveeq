@@ -21,6 +21,8 @@ pub struct VolumeSettings {
     /// The last volume, 0 to 1 as desktops show it, restored on restart.
     #[serde(default = "full_level")]
     pub level: f64,
+    #[serde(default)]
+    pub muted: bool,
     /// The device's own volume while MassiveEQ was stopped and had turned
     /// the device down in its place; put back when MassiveEQ returns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,6 +39,7 @@ impl Default for VolumeSettings {
             in_dsp: false,
             block_jumps: false,
             level: full_level(),
+            muted: false,
             device_ceiling: None,
         }
     }

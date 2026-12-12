@@ -52,21 +52,27 @@ pub async fn refresh_locked(state: &mut AppState, force_restart: bool) -> Result
     // turned down while MassiveEQ was stopped goes back up once its sink
     // carries the volume again.
     let mut volume_changed = false;
-    for (key, level) in state.host.dsp_volume_levels() {
+    for (key, level, muted) in state.host.dsp_volume_levels() {
         let settings = state.library.volume.entry(key.clone()).or_default();
-        if (settings.level - level).abs() > 0.0005 {
+        if (settings.level - level).abs() > 0.0005 || settings.muted != muted {
+            settings.muted = muted;
             settings.level = level;
             volume_changed = true;
         }
-        if let Some(ceiling) = settings.device_ceiling.take() {
-            volume_changed = true;
-            if let Some(device) = state
+        if let Some(ceiling) = settings.device_ceiling
+            && let Some(sink) = state.host.sink_node_name(&key)
+            && let Some(device) = state
                 .devices
                 .iter()
-                .find(|device| device.key.as_storage_key() == key)
+                .find(|v| v.is_default && v.key.as_storage_key() == key)
+        {
+            state.volume_guard.expect(&device.node_name, ceiling);
+            if filter_host::resume_ceiling(&device.node_name, sink, ceiling, muted)
+                .await
+                .is_ok()
             {
-                state.volume_guard.expect(&device.node_name, ceiling);
-                let _ = filter_host::set_node_level(&device.node_name, ceiling).await;
+                settings.device_ceiling = None;
+                volume_changed = true;
             }
         }
     }
@@ -137,7 +143,9 @@ async fn main() -> Result<()> {
     if library.profiles.is_empty() {
         let _ = storage.create_profile(&mut library, "Flat")?;
     }
-    let host = FilterHost::new().await?;
+    let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(1);
+    let mut host = FilterHost::new().await?;
+    host.notify_rate_changes(event_tx.clone());
     let state = Arc::new(Mutex::new(AppState {
         storage,
         library,
@@ -173,21 +181,20 @@ async fn main() -> Result<()> {
     sync.set_connection(connection.clone());
     let _sync_task = sync.spawn();
 
-    let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(1);
-    let (revert_tx, mut revert_rx) = tokio::sync::mpsc::channel(16);
+    let (revert_tx, mut revert_rx) = tokio::sync::mpsc::channel(1);
     let volume_guard = state.lock().await.volume_guard.clone();
-    let monitor = device_monitor::DeviceMonitor::spawn(event_tx.clone(), volume_guard, revert_tx)?;
-    // Undo blocked volume jumps the way a mixer would set the volume.
+    let monitor =
+        device_monitor::DeviceMonitor::spawn(event_tx.clone(), volume_guard.clone(), revert_tx)?;
     let revert_task = tokio::spawn(async move {
-        while let Some((node_name, level)) = revert_rx.recv().await {
-            let _ = filter_host::set_node_level(&node_name, level).await;
+        while revert_rx.recv().await.is_some() {
+            for name in volume_guard.pending() {
+                if let Err(error) = filter_host::correct_jump(&name, &volume_guard).await {
+                    eprintln!("volume correction: {error}");
+                }
+            }
         }
     });
-    state
-        .lock()
-        .await
-        .host
-        .notify_rate_changes(event_tx.clone());
+    let changes = connection.clone();
     let event_state = state.clone();
     let event_task = tokio::spawn(async move {
         while event_rx.recv().await.is_some() {
@@ -196,7 +203,18 @@ async fn main() -> Result<()> {
             tokio::time::sleep(Duration::from_millis(75)).await;
             while event_rx.try_recv().is_ok() {}
             let mut guard = event_state.lock().await;
-            let _ = refresh_locked(&mut guard, false).await;
+            let before = guard.devices.clone();
+            let changed =
+                refresh_locked(&mut guard, false).await.is_ok() && guard.devices != before;
+            drop(guard);
+            if changed
+                && let Ok(interface) = changes
+                    .object_server()
+                    .interface::<_, Service>("/org/massiveeq/Service1")
+                    .await
+            {
+                let _ = Service::changed(interface.signal_emitter(), "devices").await;
+            }
         }
     });
     // A slow health pulse catches a terminated native filter even if the
@@ -277,6 +295,12 @@ async fn main() -> Result<()> {
     monitor.stop();
     {
         let mut state = state.lock().await;
+        for (key, level, muted) in state.host.dsp_volume_levels() {
+            let v = state.library.volume.entry(key).or_default();
+            v.level = level;
+            v.muted = muted;
+        }
+        state.storage.save_library(&state.library)?;
         let ceilings = state.host.stop_all().await;
         if !ceilings.is_empty() {
             for (key, ceiling) in ceilings {
