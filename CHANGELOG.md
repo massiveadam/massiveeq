@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Failed profile saves, replacements and deletions keep the previous library usable.
+- Impulse responses with accented or unusual filenames now travel with exports and synced profiles. Missing assets produce an error instead of an incomplete copy.
+
 - Linux preserves mute when rebuilding or stopping a DSP volume sink.
 - Linux checks the exact output and restores volume before handing playback back to hardware.
 

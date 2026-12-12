@@ -39,6 +39,9 @@ const LIBRARY_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileRecord {
+    /// Identity of the last whole-profile replacement, independent of local autosaves.
+    #[serde(default)]
+    pub sync_base: String,
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -58,6 +61,8 @@ pub struct ComparisonSet {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Library {
+    #[serde(default)]
+    pub last_transaction: String,
     pub schema_version: u32,
     #[serde(default)]
     pub profiles: BTreeMap<String, ProfileRecord>,
@@ -79,6 +84,7 @@ pub struct Library {
 impl Default for Library {
     fn default() -> Self {
         Self {
+            last_transaction: String::new(),
             schema_version: LIBRARY_SCHEMA_VERSION,
             profiles: BTreeMap::new(),
             assignments: HashMap::new(),
@@ -96,6 +102,10 @@ pub struct Storage {
     data_dir: PathBuf,
     state_path: PathBuf,
 }
+
+// Library writers serialize their read/modify/write operations. Also exclude
+// recovery by read-only clients while the two renames are in progress.
+static COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl Storage {
     pub fn discover() -> Result<Self, StorageError> {
@@ -127,7 +137,8 @@ impl Storage {
     }
 
     pub fn load_library(&self) -> Result<Library, StorageError> {
-        if !self.state_path.exists() {
+        let _guard = COMMIT.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.state_path.try_exists()? {
             return Ok(Library::default());
         }
         let mut library: Library = serde_json::from_slice(&fs::read(&self.state_path)?)?;
@@ -137,8 +148,99 @@ impl Storage {
                 supported: LIBRARY_SCHEMA_VERSION,
             });
         }
+        self.recover(&library)?;
         library.schema_version = LIBRARY_SCHEMA_VERSION;
         Ok(library)
+    }
+
+    // A journal holds the previous directory (or just profile.txt for a
+    // local edit). The manifest rename is the commit point. Recovery can be
+    // interrupted and repeated, including between removal and restoration.
+    fn recover(&self, library: &Library) -> Result<(), StorageError> {
+        let journal = self.data_dir.join("profiles/.rollback");
+        if !journal.try_exists()? {
+            return Ok(());
+        }
+        let (id, transaction): (String, String) =
+            serde_json::from_slice(&fs::read(journal.join("intent"))?)?;
+        if !library.profiles.contains_key(&id) || !valid_id(&id) {
+            return Err(StorageError::InvalidProfile(
+                "Invalid recovery record".into(),
+            ));
+        }
+        if transaction != library.last_transaction {
+            let old = journal.join("directory");
+            if old.try_exists()? {
+                let root = self.profile_dir(&id);
+                if root.try_exists()? {
+                    fs::remove_dir_all(&root)?;
+                }
+                fs::rename(old, root)?;
+            }
+            let text = journal.join("text");
+            if text.try_exists()? {
+                fs::rename(text, self.profile_path(&id))?;
+            }
+        }
+        // Retire the journal atomically before best-effort garbage collection.
+        let trash = self
+            .data_dir
+            .join("profiles")
+            .join(format!(".retired-{}", Uuid::new_v4()));
+        fs::rename(journal, &trash)?;
+        let _ = fs::remove_dir_all(trash);
+        Ok(())
+    }
+
+    fn replace(
+        &self,
+        library: &mut Library,
+        record: ProfileRecord,
+        text: &str,
+        staged: Option<tempfile::TempDir>,
+    ) -> Result<ProfileInfo, StorageError> {
+        let _guard = COMMIT.lock().unwrap_or_else(|e| e.into_inner());
+        self.recover(library)?;
+        let id = &record.id;
+        let mut next = library.clone();
+        next.profiles.insert(id.clone(), record.clone());
+        next.last_transaction = Uuid::new_v4().to_string();
+        let root = self.profile_dir(id);
+        let parent = self.data_dir.join("profiles");
+        let journal = parent.join(".rollback");
+        let replacing = library.profiles.contains_key(id);
+        if replacing {
+            let temp = tempfile::tempdir_in(&parent)?;
+            atomic_write(
+                &temp.path().join("intent"),
+                &serde_json::to_vec(&(id, &next.last_transaction))?,
+            )?;
+            fs::rename(temp.path(), &journal)?;
+        }
+        let result = (|| {
+            if let Some(staged) = staged {
+                atomic_write(&staged.path().join("profile.txt"), text.as_bytes())?;
+                if replacing {
+                    fs::rename(&root, journal.join("directory"))?;
+                } else if root.try_exists()? {
+                    fs::remove_dir_all(&root)?;
+                }
+                fs::rename(staged.path(), root)?;
+            } else {
+                fs::hard_link(self.profile_path(id), journal.join("text"))?;
+                atomic_write(&self.profile_path(id), text.as_bytes())?;
+            }
+            let info = self.get_profile(&record)?;
+            self.save_library(&next)?;
+            Ok(info)
+        })();
+        if result.is_ok() {
+            *library = next;
+            let _ = self.recover(library);
+        } else {
+            self.recover(library)?;
+        }
+        result
     }
 
     pub fn save_library(&self, library: &Library) -> Result<(), StorageError> {
@@ -175,6 +277,7 @@ impl Storage {
                 crate::ImpulseLayout::from_channels(channels)
             });
         Ok(ProfileInfo {
+            sync_base: record.sync_base.clone(),
             id: record.id.clone(),
             name: record.name.clone(),
             text,
@@ -192,6 +295,7 @@ impl Storage {
     ) -> Result<ProfileInfo, StorageError> {
         let id = Uuid::new_v4().to_string();
         let record = ProfileRecord {
+            sync_base: Uuid::new_v4().to_string(),
             id: id.clone(),
             name: unique_name(library, name),
             manual_trim_db: 0.0,
@@ -202,9 +306,12 @@ impl Storage {
             &self.profile_path(&id),
             serialize_profile(&profile).as_bytes(),
         )?;
-        library.profiles.insert(id.clone(), record.clone());
-        self.save_library(library)?;
-        self.get_profile(&record)
+        let info = self.get_profile(&record)?;
+        let mut next = library.clone();
+        next.profiles.insert(id, record);
+        self.save_library(&next)?;
+        *library = next;
+        Ok(info)
     }
 
     pub fn put_profile(
@@ -234,14 +341,13 @@ impl Storage {
         self.validate_stored_convolutions(id, &parsed)?;
         let record = library
             .profiles
-            .get_mut(id)
+            .get(id)
+            .cloned()
             .ok_or_else(|| StorageError::MissingProfile(id.into()))?;
+        let mut record = record;
         record.name = name.trim().to_owned();
         record.manual_trim_db = manual_trim_db.clamp(-24.0, 24.0);
-        atomic_write(&self.profile_path(id), text.as_bytes())?;
-        let record = record.clone();
-        self.save_library(library)?;
-        self.get_profile(&record)
+        self.replace(library, record, text, None)
     }
 
     pub fn import_profile(
@@ -309,13 +415,17 @@ impl Storage {
         validate_text_size(&text)?;
         atomic_write(&profile_dir.join("profile.txt"), text.as_bytes())?;
         let record = ProfileRecord {
+            sync_base: Uuid::new_v4().to_string(),
             id: id.clone(),
             name: parsed.name.clone(),
             manual_trim_db: 0.0,
         };
-        library.profiles.insert(id.clone(), record.clone());
-        self.save_library(library)?;
-        self.get_profile(&record)
+        let info = self.get_profile(&record)?;
+        let mut next = library.clone();
+        next.profiles.insert(id, record);
+        self.save_library(&next)?;
+        *library = next;
+        Ok(info)
     }
 
     pub fn set_convolution(
@@ -400,6 +510,15 @@ impl Storage {
                 }
             }
         }
+        let text = read_text(&self.profile_path(id), MAX_PROFILE_BYTES)?;
+        for ir in parse_text("", &text).convolutions {
+            if !files.iter().any(|path| Path::new(path) == ir.path) {
+                return Err(StorageError::InvalidProfile(format!(
+                    "Missing or non-portable impulse response: {}",
+                    ir.path.display()
+                )));
+            }
+        }
         files.sort();
         Ok(files)
     }
@@ -430,10 +549,7 @@ impl Storage {
         text: &str,
         files: &[(String, Vec<u8>)],
     ) -> Result<ProfileInfo, StorageError> {
-        if id.is_empty()
-            || id.len() > 64
-            || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        {
+        if !valid_id(id) {
             return Err(StorageError::InvalidProfile(format!(
                 "bad profile id {id:?}"
             )));
@@ -465,18 +581,9 @@ impl Storage {
         }
         validate_convolutions(staged.path(), &parsed)?;
         let trim = manual_trim_db.clamp(-24.0, 24.0);
-        let root = self.profile_dir(id);
-        create_private_dirs(root.join("assets"))?;
-        for (path, bytes) in files {
-            atomic_write(&root.join(path), bytes)?;
-        }
-        for stale in self.profile_files(id)? {
-            if !files.iter().any(|(path, _)| *path == stale) {
-                fs::remove_file(root.join(stale))?;
-            }
-        }
-        atomic_write(&self.profile_path(id), text.as_bytes())?;
+        create_private_dirs(staged.path().join("assets"))?;
         let record = ProfileRecord {
+            sync_base: Uuid::new_v4().to_string(),
             id: id.to_owned(),
             name: if name.trim().is_empty() {
                 "Untitled Profile".to_owned()
@@ -485,20 +592,19 @@ impl Storage {
             },
             manual_trim_db: trim,
         };
-        library.profiles.insert(id.to_owned(), record.clone());
-        self.save_library(library)?;
-        self.get_profile(&record)
+        self.replace(library, record, text, Some(staged))
     }
 
     pub fn delete_profile(&self, library: &mut Library, id: &str) -> Result<(), StorageError> {
         if library.profiles.len() == 1 && library.profiles.contains_key(id) {
             return Err(StorageError::LastProfile);
         }
-        if library.profiles.remove(id).is_none() {
+        let mut next = library.clone();
+        if next.profiles.remove(id).is_none() {
             return Err(StorageError::MissingProfile(id.into()));
         }
-        library.assignments.retain(|_, assigned| assigned != id);
-        library.comparison_sets.retain(|_, comparison| {
+        next.assignments.retain(|_, assigned| assigned != id);
+        next.comparison_sets.retain(|_, comparison| {
             comparison.profile_ids.retain(|profile_id| profile_id != id);
             if comparison.active_profile_id == id {
                 comparison.active_profile_id =
@@ -506,11 +612,10 @@ impl Storage {
             }
             comparison.profile_ids.len() >= 2
         });
-        let path = self.profile_dir(id);
-        if path.exists() {
-            fs::remove_dir_all(path)?;
-        }
-        self.save_library(library)
+        self.save_library(&next)?;
+        *library = next;
+        let _ = fs::remove_dir_all(self.profile_dir(id));
+        Ok(())
     }
 
     /// Save (or with `None`, remove) a measurement or target curve shown
@@ -987,7 +1092,14 @@ fn unique_name(library: &Library, requested: &str) -> String {
     unreachable!()
 }
 
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 fn unique_asset_path(dir: &Path, file_name: &str) -> PathBuf {
+    if file_name.len() > 180 || !is_sync_path(&format!("assets/{file_name}")) {
+        return dir.join(format!("impulse-{}.wav", Uuid::new_v4()));
+    }
     let requested = dir.join(file_name);
     if !requested.exists() {
         return requested;
@@ -1723,6 +1835,51 @@ mod tests {
             storage.set_convolution(&library, &profile.id, &odd, ChannelSelection::All),
             Err(StorageError::InvalidProfile(_))
         ));
+    }
+
+    #[test]
+    fn failed_manifest_preserves_text_assets_and_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Storage::new(dir.path().join("data"), dir.path().join("config")).unwrap();
+        let mut lib = store.load_library().unwrap();
+        let a = store.create_profile(&mut lib, "A").unwrap();
+        store.create_profile(&mut lib, "B").unwrap();
+        let source = dir.path().join("Café [L].wav");
+        write_test_wav(&source);
+        let original = store
+            .set_convolution(&lib, &a.id, &source, ChannelSelection::All)
+            .unwrap();
+        assert_eq!(store.export_contents(&lib, &a.id).unwrap().files.len(), 1);
+        assert_eq!(store.shared_profile_files(&a.id).unwrap().len(), 1);
+        let state = store.state_path.clone();
+        store.state_path = dir.path().to_owned();
+        assert!(
+            store
+                .put_profile(&mut lib, &a.id, "X", "Preamp: -2 dB", 2.)
+                .is_err()
+        );
+        assert!(
+            store
+                .write_synced_profile(&mut lib, &a.id, "X", 2., "Preamp: -2 dB", &[])
+                .is_err()
+        );
+        assert!(store.delete_profile(&mut lib, &a.id).is_err());
+        assert_eq!(lib.profiles[&a.id].name, "A");
+        store.state_path = state;
+        let recovered = store.load_library().unwrap();
+        assert_eq!(store.list_profiles(&recovered).unwrap().len(), 2);
+        assert_eq!(
+            store.get_profile(&recovered.profiles[&a.id]).unwrap().text,
+            original.text
+        );
+        assert_eq!(
+            store
+                .export_contents(&recovered, &a.id)
+                .unwrap()
+                .files
+                .len(),
+            1
+        );
     }
 
     #[test]
