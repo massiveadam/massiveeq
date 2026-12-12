@@ -25,6 +25,7 @@
 - Impulse responses with accented or unusual filenames now travel with exports and synced profiles. Missing assets produce an error instead of an incomplete copy.
 
 - Linux preserves mute when rebuilding or stopping a DSP volume sink.
+- On Linux, turning on MassiveEQ's volume for a muted output moves the mute to MassiveEQ, so the mute key can undo it.
 - Linux checks the exact output and restores volume before handing playback back to hardware.
 
 - Linux test tones stop after five seconds without renewal even when device discovery stalls.

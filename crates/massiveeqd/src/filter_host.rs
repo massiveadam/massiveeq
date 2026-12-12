@@ -222,6 +222,12 @@ impl FilterHost {
             // at 100%, so put the volume back on it.
             let surround_volumes = node_volumes(self.surround_node_names()).await;
             let visible = surround || volume_in_dsp;
+            // Only this sink's mute is in reach of the mute key once it stands
+            // in for the device, so a muted device's mute moves onto it.
+            let device_muted = volume_in_dsp
+                && node_volume(&device.node_name)
+                    .await
+                    .is_some_and(|volume| volume.muted);
             let dsp_volume = volume_in_dsp.then(|| {
                 let level = self
                     .filters
@@ -238,7 +244,8 @@ impl FilterHost {
                         .map_or_else(
                             || library.volume.get(&key).is_some_and(|v| v.muted),
                             |v| v.muted(),
-                        ),
+                        )
+                        || device_muted,
                 );
                 volume
             });
@@ -324,6 +331,17 @@ impl FilterHost {
                 }
             } else {
                 let _ = restore_physical_default_if_needed(&node_name, &device.node_name).await;
+            }
+            // With a ceiling pending, resume_ceiling unmutes the device along
+            // with putting its volume back.
+            if device_muted
+                && library
+                    .volume
+                    .get(&key)
+                    .is_none_or(|volume| volume.device_ceiling.is_none())
+                && let Err(error) = unmute_behind_sink(&device.node_name, &node_name).await
+            {
+                self.errors.insert(key, error.to_string());
             }
         }
         Ok(())
@@ -1101,6 +1119,26 @@ async fn set_node_volume(node_name: &str, volume: &NodeVolume) -> Result<()> {
             && (actual.volume.parse::<f64>()? - volume.volume.parse::<f64>()?).abs() <= 0.0051,
         "volume not restored"
     );
+    Ok(())
+}
+
+/// Unmute a device whose mute its MassiveEQ sink now carries. The device stays
+/// muted unless the sink is seen to be muted, so nothing becomes audible.
+async fn unmute_behind_sink(device: &str, sink: &str) -> Result<()> {
+    anyhow::ensure!(
+        node_volume(sink).await.is_some_and(|volume| volume.muted),
+        "the MassiveEQ sink did not take the mute"
+    );
+    let id = node_id(device).await.context("missing device")?.to_string();
+    let status = Command::new("wpctl")
+        .args(["set-mute", &id, "0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .context("failed to unmute the device")?;
+    anyhow::ensure!(status.success(), "could not unmute the device");
     Ok(())
 }
 
