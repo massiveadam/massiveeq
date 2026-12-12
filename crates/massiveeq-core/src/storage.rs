@@ -81,6 +81,16 @@ pub struct Library {
     pub volume: HashMap<String, crate::VolumeSettings>,
 }
 
+impl Library {
+    pub fn check_sync_base(&self, id: &str, base: &str) -> Result<(), String> {
+        if self.profiles.get(id).is_some_and(|p| p.sync_base == base) {
+            Ok(())
+        } else {
+            Err("This profile changed during sync. Copy your edits before reloading it.".into())
+        }
+    }
+}
+
 impl Default for Library {
     fn default() -> Self {
         Self {

@@ -31,7 +31,10 @@ use std::{
 
 use client::Client;
 
+type SaveContinuation = Box<dyn FnOnce(bool)>;
 struct Model {
+    sync_base: RefCell<String>,
+    after_save: RefCell<Option<SaveContinuation>>,
     tasks: editor_tasks::EditorTasks,
     client: Client,
     /// The service status from the latest background poll. Reading it here
@@ -259,6 +262,8 @@ fn build_ui(app: &adw::Application) {
         devices: RefCell::new(devices),
         comparisons: RefCell::new(comparisons),
         client: client.clone(),
+        sync_base: RefCell::default(),
+        after_save: RefCell::default(),
         current_id: RefCell::new(None),
         document: Rc::new(RefCell::new(None)),
         analysis: Rc::new(RefCell::new(None)),
@@ -1237,6 +1242,18 @@ fn build_ui(app: &adw::Application) {
                     }
                     let current = model.current_id.borrow().as_deref() == Some(&result.id)
                         && result.revision == model.live_revision.get();
+                    if let Some(saved) = &result.saved
+                        && let Some(profile) = model
+                            .profiles
+                            .borrow_mut()
+                            .iter_mut()
+                            .find(|p| p.id == saved.id && p.sync_base == saved.sync_base)
+                    {
+                        if profile.name != saved.name {
+                            model.bank_names_dirty.set(true);
+                        }
+                        *profile = saved.clone();
+                    }
                     if current {
                         if result.saved.is_some() {
                             refresh_dirty(&model);
@@ -1256,6 +1273,12 @@ fn build_ui(app: &adw::Application) {
                         if let Some(analysis) = result.analysis {
                             store_service_analysis(&model, analysis, &analysis_label);
                             graph.queue_draw();
+                        }
+                    }
+                    if result.attempted_save {
+                        let continuation = model.after_save.borrow_mut().take();
+                        if let Some(then) = continuation {
+                            then(current && result.saved.is_some() && !model.unsaved.get());
                         }
                     }
                 }
@@ -2919,6 +2942,7 @@ fn load_profile(
         model.live_worker.end(id);
     }
     model.loading.set(true);
+    *model.sync_base.borrow_mut() = profile.sync_base.clone();
     *model.current_id.borrow_mut() = Some(profile.id.clone());
     model.selected_filter.set(None);
     set_profile_menu_text(profile_menu, &profile.name);
@@ -4622,18 +4646,8 @@ fn submit_live(model: &Rc<Model>, save: bool) {
     } else {
         model.live_revision.get()
     };
-    // The local bank holds what was saved: a save updates it at once, so
-    // switching away and back before the service answers shows it, and an
-    // unsaved draft never reaches it.
-    if save && let Some(profile) = model.profiles.borrow_mut().iter_mut().find(|p| p.id == id) {
-        profile.text = text.clone();
-        profile.manual_trim_db = model.manual_trim.get();
-        if profile.name != document.name {
-            model.bank_names_dirty.set(true);
-        }
-        profile.name = document.name.clone();
-    }
     model.live_worker.submit(live_client::Draft {
+        sync_base: model.sync_base.borrow().clone(),
         revision,
         id,
         name: document.name,
@@ -4824,8 +4838,8 @@ fn confirm_unsaved(
         };
         match response {
             "save" => {
+                *model.after_save.borrow_mut() = Some(Box::new(then));
                 save_profile(&model);
-                then(true);
             }
             "discard" => {
                 model.unsaved.set(false);

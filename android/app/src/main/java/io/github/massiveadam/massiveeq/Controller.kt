@@ -13,6 +13,11 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +101,7 @@ class Controller(private val context: Context) {
     val syncStatus: StateFlow<SyncStatus> = _sync.asStateFlow()
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+    private val syncLock = Mutex()
     private var pendingSync: kotlinx.coroutines.Job? = null
     private val _library = MutableStateFlow(LibraryState())
     val libraryState: StateFlow<LibraryState> = _library.asStateFlow()
@@ -149,7 +155,7 @@ class Controller(private val context: Context) {
         scope.launch {
             _state.update { it.copy(output = it.output ?: currentOutputGuess()) }
             reloadLibrary()
-            _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus())
+            account { _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus()) }
             // While the app runs (the EQ service keeps it alive), check in now
             // and then; after a failure, back off so an outage isn't hammered.
             var backoff = SYNC_FIRST_BACKOFF_MS
@@ -307,18 +313,21 @@ class Controller(private val context: Context) {
         }
     }
 
-    /** Runs one sync if signed in; returns the error message, or null. */
-    suspend fun syncNow(): String? = kotlinx.coroutines.withContext(dispatcher) {
-        if (!_sync.value.signedIn) return@withContext null
+    // Account metadata has one writer. Native storage operations share a
+    // separate short lock with the editor; HTTP never owns that lock.
+    private suspend fun <T> account(block: suspend () -> T): T = syncLock.withLock {
+        withContext(Dispatchers.IO + NonCancellable) { block() }
+    }
+
+    suspend fun syncNow(): String? = account {
+        if (!_sync.value.signedIn) return@account null
         _syncing.value = true
         try {
             val result = runCatching { sync.sync() }
             _sync.value = runCatching { sync.status() }.getOrDefault(_sync.value)
-            result.onSuccess {
-                if (it.changed) {
-                    reloadLibrary()
-                    applyNow()
-                }
+            if (result.getOrNull()?.changed != false) withContext(dispatcher) {
+                reloadLibrary()
+                applyNow()
             }
             result.exceptionOrNull()?.message
         } finally {
@@ -326,24 +335,23 @@ class Controller(private val context: Context) {
         }
     }
 
-    suspend fun startSignIn(email: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun startSignIn(email: String): String? = account {
         runCatching { sync.startSignIn(email) }.exceptionOrNull()?.message
     }
 
-    suspend fun finishSignIn(email: String, code: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun finishSignIn(email: String, code: String): String? = account {
         runCatching { _sync.value = sync.finishSignIn(email, code) }.exceptionOrNull()?.message
-            ?: syncNow()
-    }
+    } ?: syncNow()
 
-    suspend fun signOut(): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun signOut(): String? = account {
         runCatching { _sync.value = sync.signOut() }.exceptionOrNull()?.message
     }
 
-    suspend fun deleteAccount(): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun deleteAccount(): String? = account {
         runCatching { _sync.value = sync.deleteAccount() }.exceptionOrNull()?.message
     }
 
-    suspend fun setSyncServer(server: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun setSyncServer(server: String): String? = account {
         runCatching { _sync.value = sync.setServer(server) }.exceptionOrNull()?.message
     }
 

@@ -25,6 +25,7 @@ pub enum Request {
         name: String,
     },
     Put {
+        sync_base: Option<String>,
         id: String,
         name: String,
         text: String,
@@ -44,6 +45,7 @@ pub enum Request {
         path: PathBuf,
     },
     SetStereoConvolution {
+        sync_base: Option<String>,
         id: String,
         path: Option<PathBuf>,
         channels: crate::ChannelSelection,
@@ -396,6 +398,19 @@ fn run(
     let storage = Storage::new(PathBuf::from(data_dir), PathBuf::from(config_dir))
         .map_err(|error| error.to_string())?;
     let mut library = storage.load_library().map_err(|error| error.to_string())?;
+    if let Request::Put {
+        id,
+        sync_base: Some(base),
+        ..
+    }
+    | Request::SetStereoConvolution {
+        id,
+        sync_base: Some(base),
+        ..
+    } = &request
+    {
+        library.check_sync_base(id, base)?;
+    }
     let value = match request {
         Request::List => to_value(&state(&storage, &library)?)?,
         Request::QuickProfiles => {
@@ -415,6 +430,7 @@ fn run(
                 .map_err(|error| error.to_string())?,
         )?,
         Request::Put {
+            sync_base: _,
             id,
             name,
             text,
@@ -484,7 +500,9 @@ fn run(
                 .import_profile(&mut library, &path)
                 .map_err(|error| error.to_string())?,
         )?,
-        Request::SetStereoConvolution { id, path, channels } => {
+        Request::SetStereoConvolution {
+            id, path, channels, ..
+        } => {
             let record = library
                 .profiles
                 .get(&id)
@@ -762,6 +780,25 @@ mod tests {
         serde_json::from_str(&response).unwrap()
     }
 
+    #[test]
+    fn stale_draft_cannot_overwrite_a_pull() {
+        let tmp = tempfile::tempdir().unwrap();
+        let storage = Storage::new(tmp.path().join("data"), tmp.path().join("config")).unwrap();
+        let mut lib = storage.load_library().unwrap();
+        let p = storage.create_profile(&mut lib, "Room").unwrap();
+        storage
+            .write_synced_profile(&mut lib, &p.id, "Room", 0., "Preamp: -6 dB", &[])
+            .unwrap();
+        let result = call(
+            &tmp,
+            json!({"op":"put","id":p.id,"sync_base":p.sync_base,"name":"Draft","text":"Preamp: -3 dB"}),
+        );
+        assert!(result["error"].as_str().unwrap().contains("sync"));
+        assert_eq!(
+            storage.get_profile(&lib.profiles[&p.id]).unwrap().text,
+            "Preamp: -6 dB"
+        );
+    }
     #[test]
     fn imported_text_can_be_assigned_and_resolved_for_an_output() {
         let dir = tempfile::tempdir().unwrap();

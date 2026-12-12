@@ -32,11 +32,12 @@ class Library(context: Context) {
 
     fun create(name: String): ProfileInfo = call(op("create") { put("name", name) })
 
-    fun put(id: String, name: String, text: String, trimDb: Double): ProfileInfo =
+    fun put(id: String, name: String, text: String, trimDb: Double, syncBase: String? = null): ProfileInfo =
         call(op("put") {
             put("id", id)
             put("name", name)
             put("text", text)
+            syncBase?.let { put("sync_base", it) }
             put("trim_db", trimDb)
         })
 
@@ -50,9 +51,10 @@ class Library(context: Context) {
      * Copies the impulse response at [path] into the profile's assets and
      * makes it the profile's only convolution; null removes it. The EQ stays.
      */
-    fun setConvolution(id: String, path: String?, channels: ChannelSelection): ProfileInfo =
+    fun setConvolution(id: String, path: String?, channels: ChannelSelection, syncBase: String? = null): ProfileInfo =
         call(op("set_stereo_convolution") {
             put("id", id)
+            syncBase?.let { put("sync_base", it) }
             put("path", path?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
             put("channels", channels.name)
         })

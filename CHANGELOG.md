@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Linux and Android editors warn instead of overwriting a newer synced profile.
+- Android keeps unsaved edits open after a save failure, including when changing an impulse response.
+- On Android, a slow sync no longer holds up Stop or a change of headphones.
+
 - Desktop playback reloads a synced impulse response even when its filename stays the same.
 - Partial sync failures refresh profiles already received, and skipped changes are retried even if the next page failed.
 - Sync checks expanded file sizes before downloading and shares repeated files to limit memory use.
