@@ -28,7 +28,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.abs
 import kotlin.system.exitProcess
 
 /**
@@ -167,17 +166,19 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         assets: Array<ParcelFileDescriptor>,
     ): String = synchronized(lock) {
         try {
-            check(assetNames.size == assets.size) { "asset list mismatch" }
-            check(assetNames.size <= MAX_ASSETS) { "too many impulse response assets" }
-            // A fresh directory per load, so assets from a previous profile never linger.
-            profileDir.deleteRecursively()
-            val assetDir = File(profileDir, "assets").apply { mkdirs() }
-            for (i in assetNames.indices) {
-                val name = assetNames[i]
-                check(isSafeAssetName(name)) { "invalid asset name" }
-                val target = File(assetDir, name)
-                ParcelFileDescriptor.AutoCloseInputStream(assets[i]).use { input ->
-                    target.outputStream().use { copyBounded(input, it, MAX_DECODED_IR_BYTES) }
+            if (!(assets.isEmpty() && assetNames.singleOrNull() == "/reuse")) {
+                check(assetNames.size == assets.size) { "asset list mismatch" }
+                check(assetNames.size <= MAX_ASSETS) { "too many impulse response assets" }
+                // A fresh directory per load, so assets from a previous profile never linger.
+                profileDir.deleteRecursively()
+                val assetDir = File(profileDir, "assets").apply { mkdirs() }
+                for (i in assetNames.indices) {
+                    val name = assetNames[i]
+                    check(isSafeAssetName(name)) { "invalid asset name" }
+                    val target = File(assetDir, name)
+                    ParcelFileDescriptor.AutoCloseInputStream(assets[i]).use { input ->
+                        target.outputStream().use { copyBounded(input, it, MAX_DECODED_IR_BYTES) }
+                    }
                 }
             }
             Native.engineLoad(engine, text, profileDir.absolutePath, trimDb, bypassed)
@@ -487,8 +488,9 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
         val samples = QUANTUM * CHANNELS
         val input = ByteBuffer.allocateDirect(samples * 2).order(ByteOrder.nativeOrder())
         val output = ByteBuffer.allocateDirect(samples * 4).order(ByteOrder.nativeOrder())
-        val floats = output.asFloatBuffer()
+        var total = framesProcessed
         try {
+            check(Native.engineBind(input, output))
             record.startRecording()
             track.play()
             var blockPeak = 0f
@@ -502,18 +504,20 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
                     if (bytes < 0) error("AudioRecord.read returned $bytes")
                     continue
                 }
-                val written = Native.engineProcess(engine, input, output, bytes / 2)
-                check(written >= 0) { "engine rejected the audio buffers" }
+                val stats = Native.engineProcess(engine, bytes / 2)
+                val written = stats.toInt() and 0x3fffffff
+                check(stats >= 0 && written == bytes / 2) { "engine rejected the audio buffers" }
                 if (!running) break
-                for (i in 0 until written) blockPeak = maxOf(blockPeak, abs(floats.get(i)))
+                blockPeak = maxOf(blockPeak, Float.fromBits((stats ushr 32).toInt()))
                 output.position(0).limit(written * 4)
                 while (output.hasRemaining() && running) {
                     val result = track.write(output, output.remaining(), AudioTrack.WRITE_BLOCKING)
                     check(result >= 0) { "AudioTrack.write returned $result" }
                 }
                 output.clear()
-                framesProcessed += written / CHANNELS
+                total += written / CHANNELS
                 if (++blocks % 200 == 0) {
+                    framesProcessed = total
                     peak = blockPeak
                     blockPeak = 0f
                     underruns = track.underrunCount
@@ -530,6 +534,8 @@ class EngineService(baseContext: Context) : IEngine.Stub() {
                 callbackHandler.post { synchronized(lock) { if (!running) stopLocked() } }
             }
         } finally {
+            framesProcessed = total
+            Native.engineUnbind()
             if (currentRecord === record) currentRecord = null
             if (currentTrack === track) currentTrack = null
             runCatching { record.stop() }

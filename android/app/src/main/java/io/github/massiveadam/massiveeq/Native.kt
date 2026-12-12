@@ -35,7 +35,10 @@ object Native {
         trimDb: Double,
         bypassed: Boolean,
     ): String
-    @JvmStatic external fun engineProcess(handle: Long, input: ByteBuffer, output: ByteBuffer, samples: Int): Int
+    @JvmStatic external fun engineBind(input: ByteBuffer, output: ByteBuffer): Boolean
+    @JvmStatic external fun engineUnbind()
+    // High word: peak float bits. Low word: input signal flag (bit 30) and sample count.
+    @JvmStatic external fun engineProcess(handle: Long, samples: Int): Long
     /** ToneSettings JSON (crates/massiveeq-dsp/src/tone.rs) to play or renew the tone; null fades it out. */
     @JvmStatic external fun engineTone(handle: Long, settings: String?): String
     @JvmStatic external fun engineLatency(handle: Long): Int

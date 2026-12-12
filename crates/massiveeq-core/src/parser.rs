@@ -1,5 +1,4 @@
 use crate::model::*;
-use regex::Regex;
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -574,9 +573,35 @@ fn frequency_text(value: f64) -> String {
 }
 
 fn first_number(text: &str) -> Option<f64> {
-    let re = Regex::new(r"[-+]?(?:\d+(?:[\.,]\d*)?|[\.,]\d+)").expect("valid regex");
-    re.find(text)
-        .and_then(|m| m.as_str().replace(',', ".").parse().ok())
+    let bytes = text.as_bytes();
+    for (i, b) in bytes.iter().enumerate() {
+        if !b.is_ascii_digit() && !matches!(b, b'+' | b'-' | b'.' | b',') {
+            continue;
+        }
+        let mut j = i + usize::from(matches!(b, b'+' | b'-'));
+        let start = j;
+        while bytes.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        if matches!(bytes.get(j), Some(b'.' | b',')) {
+            if j == start && !bytes.get(j + 1).is_some_and(u8::is_ascii_digit) {
+                continue;
+            }
+            j += 1;
+            while bytes.get(j).is_some_and(u8::is_ascii_digit) {
+                j += 1;
+            }
+        }
+        if j > start {
+            let n = &text[i..j];
+            return if n.contains(',') {
+                n.replace(',', ".").parse().ok()
+            } else {
+                n.parse().ok()
+            };
+        }
+    }
+    None
 }
 
 fn bandwidth_to_q(bw: f64) -> f64 {

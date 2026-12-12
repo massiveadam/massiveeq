@@ -13,6 +13,11 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +101,7 @@ class Controller(private val context: Context) {
     val syncStatus: StateFlow<SyncStatus> = _sync.asStateFlow()
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+    private val syncLock = Mutex()
     private var pendingSync: kotlinx.coroutines.Job? = null
     private val _library = MutableStateFlow(LibraryState())
     val libraryState: StateFlow<LibraryState> = _library.asStateFlow()
@@ -118,7 +124,7 @@ class Controller(private val context: Context) {
         override fun onRoute(type: Int, productName: String, address: String) {
             val output = Outputs.from(type, productName, address)
             scope.launch {
-                if (engine !== owner || output.key == _state.value.output?.key) return@launch
+                if (engine !== owner || (output.key == _state.value.output?.key && _state.value.error == null)) return@launch
                 Outputs.remember(context, output)
                 _state.update { it.copy(output = output) }
                 applyNow()
@@ -149,7 +155,7 @@ class Controller(private val context: Context) {
         scope.launch {
             _state.update { it.copy(output = it.output ?: currentOutputGuess()) }
             reloadLibrary()
-            _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus())
+            account { _sync.value = runCatching { sync.status() }.getOrDefault(SyncStatus()) }
             // While the app runs (the EQ service keeps it alive), check in now
             // and then; after a failure, back off so an outage isn't hammered.
             var backoff = SYNC_FIRST_BACKOFF_MS
@@ -307,18 +313,21 @@ class Controller(private val context: Context) {
         }
     }
 
-    /** Runs one sync if signed in; returns the error message, or null. */
-    suspend fun syncNow(): String? = kotlinx.coroutines.withContext(dispatcher) {
-        if (!_sync.value.signedIn) return@withContext null
+    // Account metadata has one writer. Native storage operations share a
+    // separate short lock with the editor; HTTP never owns that lock.
+    private suspend fun <T> account(block: suspend () -> T): T = syncLock.withLock {
+        withContext(Dispatchers.IO + NonCancellable) { block() }
+    }
+
+    suspend fun syncNow(): String? = account {
+        if (!_sync.value.signedIn) return@account null
         _syncing.value = true
         try {
             val result = runCatching { sync.sync() }
             _sync.value = runCatching { sync.status() }.getOrDefault(_sync.value)
-            result.onSuccess {
-                if (it.changed) {
-                    reloadLibrary()
-                    applyNow()
-                }
+            if (result.getOrNull()?.changed != false) withContext(dispatcher) {
+                reloadLibrary()
+                applyNow()
             }
             result.exceptionOrNull()?.message
         } finally {
@@ -326,24 +335,23 @@ class Controller(private val context: Context) {
         }
     }
 
-    suspend fun startSignIn(email: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun startSignIn(email: String): String? = account {
         runCatching { sync.startSignIn(email) }.exceptionOrNull()?.message
     }
 
-    suspend fun finishSignIn(email: String, code: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun finishSignIn(email: String, code: String): String? = account {
         runCatching { _sync.value = sync.finishSignIn(email, code) }.exceptionOrNull()?.message
-            ?: syncNow()
-    }
+    } ?: syncNow()
 
-    suspend fun signOut(): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun signOut(): String? = account {
         runCatching { _sync.value = sync.signOut() }.exceptionOrNull()?.message
     }
 
-    suspend fun deleteAccount(): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun deleteAccount(): String? = account {
         runCatching { _sync.value = sync.deleteAccount() }.exceptionOrNull()?.message
     }
 
-    suspend fun setSyncServer(server: String): String? = kotlinx.coroutines.withContext(dispatcher) {
+    suspend fun setSyncServer(server: String): String? = account {
         runCatching { _sync.value = sync.setServer(server) }.exceptionOrNull()?.message
     }
 
@@ -482,7 +490,7 @@ class Controller(private val context: Context) {
         runCatching {
             engine.setListener(engineListener(engine))
             pushSettings()
-            applyNow()
+            if (!applyNow()) return
             val error = engine.start()
             _state.update { it.copy(running = error.isEmpty(), error = error.ifEmpty { null }) }
             refreshStatus()
@@ -507,38 +515,45 @@ class Controller(private val context: Context) {
         }
     }
 
-    private fun applyNow() {
-        val output = _state.value.output
-        val resolved = output?.let { runCatching { library.resolve(it.key) }.getOrNull() }
-        val libraryState = _library.value
-        _state.update {
-            it.copy(
-                profileName = resolved?.takeUnless { r -> r.engineOff }?.name,
-                filtersOff = resolved?.bypassed == true,
-                globalBypass = libraryState.globalBypass,
-            )
-        }
-        val engine = engine ?: return
-        val error = runCatching {
-            if (resolved == null || resolved.engineOff) {
+    private data class AssetStamp(val path: String, val inode: Long, val size: Long, val modified: Long)
+    private var loadedAssets: Pair<IEngine, List<AssetStamp>>? = null
+
+    private fun applyNow(): Boolean {
+        val engine = engine
+        return runCatching {
+            val output = checkNotNull(_state.value.output) { "No audio output selected" }
+            val resolved = library.resolve(output.key)
+            val error = if (engine == null) "" else
+            if (resolved.engineOff) {
+                loadedAssets = null
                 engine.loadOff()
             } else {
                 val draft = draft?.takeIf { it.profileId == resolved.profileId }
                 val text = draft?.text ?: resolved.text.orEmpty()
                 val trim = draft?.trimDb ?: resolved.trimDb
-                val (names, descriptors) = assets(resolved.profileDir, text)
+                val (names, descriptors) = assets(engine, resolved.profileDir, text)
                 try {
                     engine.loadProfile(text, trim, resolved.bypassed, names, descriptors)
                 } finally {
                     descriptors.forEach { runCatching { it.close() } }
                 }
             }
-        }.getOrElse { it.message ?: it.javaClass.simpleName }
-        _state.update { it.copy(error = error.ifEmpty { null }) }
+            check(error.isEmpty()) { error }
+            _state.update { it.copy(profileName = resolved.takeUnless { r -> r.engineOff }?.name,
+                filtersOff = resolved.bypassed, globalBypass = _library.value.globalBypass, error = null) }
+            true
+        }.getOrElse { failure ->
+            loadedAssets = null
+            runCatching { engine?.stop() }
+            _state.update { it.copy(running = false, profileName = null, error = failure.message ?: "Profile load failed") }
+            false
+        }
     }
 
     /** Decodes the impulse responses [text] uses; other files in assets/ stay behind. */
-    private fun assets(profileDir: String?, text: String): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+    private fun assets(owner: IEngine, profileDir: String?, text: String): Pair<Array<String>, Array<ParcelFileDescriptor>> {
+        val previous = loadedAssets
+        loadedAssets = null
         if (profileDir == null) return emptyArray<String>() to emptyArray()
         val used = library.parse("", text).convolutions
             .map { File(profileDir, it.path).normalize() }
@@ -547,6 +562,13 @@ class Controller(private val context: Context) {
             ?.filter { it.isFile && it.normalize() in used }
             .orEmpty()
         if (files.isEmpty()) return emptyArray<String>() to emptyArray()
+        val stamps = files.sortedBy { it.path }.map {
+            val stat = android.system.Os.stat(it.path)
+            AssetStamp(it.path, stat.st_ino, stat.st_size, it.lastModified())
+        }
+        loadedAssets = owner to stamps
+        // A slash cannot occur in a real asset name. An empty list still clears the directory.
+        if (previous?.first === owner && previous.second == stamps) return arrayOf("/reuse") to emptyArray()
         val decodedDir = File(context.cacheDir, "decoded-ir").apply {
             deleteRecursively()
             mkdirs()

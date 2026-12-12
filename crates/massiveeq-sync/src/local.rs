@@ -9,6 +9,11 @@ pub struct LocalProfile {
     pub content: Content,
 }
 
+pub type Blob = (String, std::sync::Arc<Vec<u8>>);
+
+// JNI library requests use this same lock. Never hold it across network I/O.
+pub static LIBRARY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// What [`Local::delete`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Deleted {
@@ -22,6 +27,7 @@ pub enum Deleted {
 /// What sync needs from a device. The daemon implements it over its locked
 /// state; Android and tests use [`StorageLocal`].
 pub trait Local {
+    fn profile(&mut self, id: &str) -> Result<Option<LocalProfile>, StorageError>;
     fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError>;
     fn read_file(&mut self, id: &str, path: &str) -> Result<Vec<u8>, StorageError>;
     /// Create or replace a profile with exactly this content, but only if its
@@ -33,7 +39,7 @@ pub trait Local {
         id: &str,
         expected: Option<&str>,
         content: &Content,
-        files: &[(String, Vec<u8>)],
+        files: &[crate::local::Blob],
     ) -> Result<Option<String>, StorageError>;
     /// Remove a profile whose content hash is still `expected`.
     fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError>;
@@ -53,6 +59,55 @@ impl StorageLocal<'_> {
     }
 }
 
+pub fn asset_hash(root: &std::path::Path, path: &std::path::Path) -> std::io::Result<String> {
+    let file = root.join(path).canonicalize()?;
+    if !file.starts_with(root.canonicalize()?) || !file.is_file() {
+        return Err(std::io::Error::other("Invalid impulse response path"));
+    }
+    Ok(file_ref(&file)?.sha256)
+}
+
+/// Cache only stable open-file identities. Replacement changes the inode;
+/// an in-place write also changes ctime even if the user restores mtime.
+pub fn file_ref(path: &std::path::Path) -> std::io::Result<FileRef> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::{LazyLock, Mutex};
+    type Stamp = (u64, u64, u64, i64, i64, i64, i64);
+    static CACHE: LazyLock<Mutex<BTreeMap<Stamp, FileRef>>> = LazyLock::new(Default::default);
+    let mut file = std::fs::File::open(path)?;
+    let stamp = |m: std::fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.ctime(),
+            m.ctime_nsec(),
+            m.mtime(),
+            m.mtime_nsec(),
+        )
+    };
+    let key = stamp(file.metadata()?);
+    if let Some(hit) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(hit.clone());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if stamp(file.metadata()?) != key {
+        return Err(std::io::Error::other("asset changed during read"));
+    }
+    let result = FileRef {
+        sha256: sha256_hex(&bytes),
+        size: bytes.len() as u64,
+    };
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= 4096 {
+        cache.clear();
+    }
+    cache.insert(key, result.clone());
+    Ok(result)
+}
+
 /// Reads a profile's content from storage, hashing its files.
 pub fn read_profile(
     storage: &Storage,
@@ -65,14 +120,8 @@ pub fn read_profile(
     let text = std::fs::read_to_string(storage.profile_path(id))?;
     let mut files = BTreeMap::new();
     for path in storage.shared_profile_files(id)? {
-        let bytes = std::fs::read(storage.profile_dir(id).join(&path))?;
-        files.insert(
-            path,
-            FileRef {
-                sha256: sha256_hex(&bytes),
-                size: bytes.len() as u64,
-            },
-        );
+        let file = file_ref(&storage.profile_dir(id).join(&path))?;
+        files.insert(path, file);
     }
     Ok(Some(LocalProfile {
         id: id.to_owned(),
@@ -110,7 +159,7 @@ pub fn write_profile(
     id: &str,
     expected: Option<&str>,
     content: &Content,
-    files: &[(String, Vec<u8>)],
+    files: &[crate::local::Blob],
 ) -> Result<Option<String>, StorageError> {
     if current_hash(storage, library, id)?.as_deref() != expected {
         return Ok(None);
@@ -121,9 +170,9 @@ pub fn write_profile(
     let files = files
         .iter()
         .filter(|(path, _)| massiveeq_core::storage::is_shared_file(&document, path))
-        .cloned()
+        .map(|(path, bytes)| (path.clone(), bytes.as_slice()))
         .collect::<Vec<_>>();
-    storage.write_synced_profile(
+    let stored = storage.write_synced_buffers(
         library,
         id,
         &content.name,
@@ -131,7 +180,17 @@ pub fn write_profile(
         &content.text,
         &files,
     )?;
-    current_hash(storage, library, id)
+    let mut normalized = content.clone();
+    normalized.name = stored.name;
+    normalized.trim_db = stored.manual_trim_db;
+    normalized
+        .files
+        .retain(|path, _| massiveeq_core::storage::is_shared_file(&document, path));
+    // Only verified downloads supply the matching manifest.
+    if normalized.files.len() != files.len() {
+        return current_hash(storage, library, id);
+    }
+    Ok(Some(normalized.hash()))
 }
 
 /// [`Local::delete`]: call it with the library locked against other writers.
@@ -154,11 +213,17 @@ pub fn delete_profile(
 }
 
 impl Local for StorageLocal<'_> {
+    fn profile(&mut self, id: &str) -> Result<Option<LocalProfile>, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        read_profile(self.storage, &self.library()?, id)
+    }
     fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         read_all(self.storage, &self.library()?)
     }
 
     fn read_file(&mut self, id: &str, path: &str) -> Result<Vec<u8>, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         Ok(std::fs::read(self.storage.profile_dir(id).join(path))?)
     }
 
@@ -167,18 +232,21 @@ impl Local for StorageLocal<'_> {
         id: &str,
         expected: Option<&str>,
         content: &Content,
-        files: &[(String, Vec<u8>)],
+        files: &[crate::local::Blob],
     ) -> Result<Option<String>, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut library = self.library()?;
         write_profile(self.storage, &mut library, id, expected, content, files)
     }
 
     fn delete(&mut self, id: &str, expected: &str) -> Result<Deleted, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut library = self.library()?;
         delete_profile(self.storage, &mut library, id, expected)
     }
 
     fn names(&mut self) -> Result<Vec<String>, StorageError> {
+        let _guard = LIBRARY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         Ok(self
             .library()?
             .profiles
@@ -193,6 +261,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn same_path_same_length_asset_is_rehashed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("ir");
+        std::fs::write(&path, b"aaa").unwrap();
+        let before = file_ref(&path).unwrap();
+        let other = tmp.path().join("new");
+        std::fs::write(&other, b"bbb").unwrap();
+        std::fs::rename(other, &path).unwrap();
+        assert_ne!(before, file_ref(&path).unwrap());
+    }
+    #[test]
     fn impulse_responses_a_profile_no_longer_uses_are_not_kept() {
         let temp = tempfile::tempdir().unwrap();
         let storage = Storage::new(temp.path().join("data"), temp.path().join("config")).unwrap();
@@ -204,8 +283,8 @@ mod tests {
             files: BTreeMap::new(),
         };
         let files = [
-            ("assets/old.wav".to_owned(), b"old".to_vec()),
-            ("curves/target.json".to_owned(), b"{}".to_vec()),
+            ("assets/old.wav".to_owned(), b"old".to_vec().into()),
+            ("curves/target.json".to_owned(), b"{}".to_vec().into()),
         ];
         let written = write_profile(&storage, &mut library, "abc-1", None, &content, &files)
             .unwrap()

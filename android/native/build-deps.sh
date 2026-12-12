@@ -71,6 +71,14 @@ build() {
   esac
   if [[ "$target" == *-android ]]; then
     : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the NDK directory}"
+    # CMake caches compiler paths. Do not carry a configured tree across NDK upgrades.
+    local stamp="$cache/build/$target/toolchain"
+    local version="$ANDROID_NDK_HOME:$(cat "$ANDROID_NDK_HOME/source.properties"):$api"
+    if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$version" ]]; then
+      rm -rf "$cache/build/$target/sndfile" "$cache/build/$target/samplerate"
+      mkdir -p "$cache/build/$target"
+      printf '%s' "$version" > "$stamp"
+    fi
     toolchain+=(
       "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       "-DANDROID_PLATFORM=android-$api"

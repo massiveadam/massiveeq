@@ -756,6 +756,7 @@ mod tests {
             snapshot: Snapshot {
                 online: true,
                 profiles: vec![ProfileInfo {
+                    sync_base: String::new(),
                     id: "harman".into(),
                     name: "Harman".into(),
                     text: String::new(),

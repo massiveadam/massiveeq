@@ -26,7 +26,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.abs
 
 /** In-app capture and playback. Only the original stream's mute uses an Android effect. */
 internal class ProjectionEngine(
@@ -88,17 +87,25 @@ internal class ProjectionEngine(
             }
             // Also after a wake: the pump may never have reached its idle wait,
             // and route checks (which mute the original) only restart here.
+            nextDump = 0L
             handler.removeCallbacks(checkRoutes)
             handler.post(checkRoutes)
         }
     }
 
     private val audio = context.getSystemService(AudioManager::class.java)
+    // Keep the fast signal-loss watchdog even when the expensive route dump backs off.
+    private var nextDump = 0L
     private val checkRoutes = object : Runnable {
         override fun run() {
             if (!running || idle) return
             val currentRecord = record ?: return
             val currentTrack = track ?: return
+            val checkedAt = SystemClock.elapsedRealtime()
+            if (checkedAt < nextDump && checkedAt - lastSignal.get() < SIGNAL_TIMEOUT_MS) {
+                handler.postDelayed(this, POLL_MS)
+                return
+            }
             val routes = runCatching {
                 val binder = checkNotNull(SystemServiceHelper.getSystemService("media.audio_policy"))
                 val (reader, writer) = ParcelFileDescriptor.createPipe()
@@ -111,7 +118,8 @@ internal class ProjectionEngine(
             synchronized(mutingLock) {
                 if (!running) return
                 val oldStatus = captureStatus
-                val wasActive = mutedIds.isNotEmpty()
+                val previous = mutedIds
+                val wasActive = previous.isNotEmpty()
                 reconcile(routes, currentTrack)
                 if (captureStatus != oldStatus || wasActive != mutedIds.isNotEmpty()) announceCapture()
                 // Nothing playing on any output (not only nothing captured).
@@ -126,8 +134,10 @@ internal class ProjectionEngine(
                     Log.i(TAG, "No players; capture idle")
                     return
                 }
+                val stable = routes != null && wasActive && previous == mutedIds
+                nextDump = if (stable) now + 2_000L else 0L
+                handler.postDelayed(this, POLL_MS)
             }
-            handler.postDelayed(this, POLL_MS)
         }
     }
 
@@ -193,6 +203,9 @@ internal class ProjectionEngine(
             check(output.state == AudioTrack.STATE_INITIALIZED) { "Playback output could not start." }
             output.setVolume(0f)
             output.addOnRoutingChangedListener({ routing ->
+                nextDump = 0L
+                handler.removeCallbacks(checkRoutes)
+                handler.post(checkRoutes)
                 routing.routedDevice?.let { device ->
                     routed = device
                     listener?.onRoute(device.type, device.productName.toString(), device.address)
@@ -349,13 +362,14 @@ internal class ProjectionEngine(
     private fun process(input: AudioRecord, output: AudioTrack) {
         val samples = QUANTUM * 2
         val source = ByteBuffer.allocateDirect(samples * 2).order(ByteOrder.nativeOrder())
-        val sourcePcm = source.asShortBuffer()
         val target = ByteBuffer.allocateDirect(samples * 4).order(ByteOrder.nativeOrder())
-        val targetPcm = target.asFloatBuffer()
+        var total = frames
         try {
+            check(Native.engineBind(source, target))
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             var blockPeak = 0f
             var blocks = 0
+            var lastPublished = -16
             while (running && !closed) {
                 if (idle && !waitWhileIdle(input, output)) break
                 val bytes = input.read(source, source.capacity(), AudioRecord.READ_BLOCKING)
@@ -363,23 +377,22 @@ internal class ProjectionEngine(
                 check(bytes >= 0) { "AudioRecord.read returned $bytes." }
                 if (bytes == 0) continue
                 val count = bytes / 2
-                for (i in 0 until count) {
-                    if (sourcePcm.get(i).toInt() != 0) {
-                        lastSignal.set(SystemClock.elapsedRealtime())
-                        break
-                    }
+                val stats = Native.engineProcess(nativeHandle, count)
+                val written = stats.toInt() and 0x3fffffff
+                check(stats >= 0 && written == count) { "DSP rejected playback data." }
+                if ((stats and (1L shl 30)) != 0L && blocks - lastPublished >= 16) {
+                    lastSignal.set(SystemClock.elapsedRealtime())
+                    lastPublished = blocks
                 }
-                if (!running || closed) break
-                val written = Native.engineProcess(nativeHandle, source, target, count)
-                check(written == count) { "DSP rejected playback data." }
-                for (i in 0 until written) blockPeak = maxOf(blockPeak, abs(targetPcm.get(i)))
+                blockPeak = maxOf(blockPeak, Float.fromBits((stats ushr 32).toInt()))
                 target.position(0).limit(written * 4)
                 while (target.hasRemaining() && running) {
                     val result = output.write(target, target.remaining(), AudioTrack.WRITE_BLOCKING)
                     check(result >= 0) { "AudioTrack.write returned $result." }
                 }
-                frames += written / 2
+                total += written / 2
                 if (++blocks % 200 == 0) {
+                    frames = total
                     peak = blockPeak
                     underruns = output.underrunCount
                     blockPeak = 0f
@@ -393,6 +406,9 @@ internal class ProjectionEngine(
                 }
                 ended(error.message ?: "Playback capture stopped.")
             }
+        } finally {
+            frames = total
+            Native.engineUnbind()
         }
     }
 
@@ -456,20 +472,22 @@ internal class ProjectionEngine(
     ): String = synchronized(nativeLock) {
         check(!closed) { "Playback capture engine is closed." }
         runCatching {
-            check(assetNames.size == assets.size) { "asset list mismatch" }
-            check(assetNames.size <= EngineService.MAX_ASSETS) { "too many impulse response assets" }
-            assetsDir.deleteRecursively()
-            val files = File(assetsDir, "assets").apply { mkdirs() }
-            for (i in assetNames.indices) {
-                val name = assetNames[i]
-                check(EngineService.isSafeAssetName(name)) { "invalid asset name" }
-                // The local call and the controller share descriptors. Duplicate
-                // before handing ownership to the input stream.
-                ParcelFileDescriptor.AutoCloseInputStream(
-                    ParcelFileDescriptor.dup(assets[i].fileDescriptor),
-                ).use { input ->
-                    File(files, name).outputStream().use {
-                        EngineService.copyBounded(input, it, EngineService.MAX_DECODED_IR_BYTES)
+            if (!(assets.isEmpty() && assetNames.singleOrNull() == "/reuse")) {
+                check(assetNames.size == assets.size) { "asset list mismatch" }
+                check(assetNames.size <= EngineService.MAX_ASSETS) { "too many impulse response assets" }
+                assetsDir.deleteRecursively()
+                val files = File(assetsDir, "assets").apply { mkdirs() }
+                for (i in assetNames.indices) {
+                    val name = assetNames[i]
+                    check(EngineService.isSafeAssetName(name)) { "invalid asset name" }
+                    // The local call and the controller share descriptors. Duplicate
+                    // before handing ownership to the input stream.
+                    ParcelFileDescriptor.AutoCloseInputStream(
+                        ParcelFileDescriptor.dup(assets[i].fileDescriptor),
+                    ).use { input ->
+                        File(files, name).outputStream().use {
+                            EngineService.copyBounded(input, it, EngineService.MAX_DECODED_IR_BYTES)
+                        }
                     }
                 }
             }

@@ -119,6 +119,17 @@ impl Client {
     ) -> Result<massiveeq_core::Curves> {
         self.call_json("SetMeasurements", &(id, serde_json::to_string(set)?))
     }
+    pub fn put_if_unchanged(
+        &self,
+        id: &str,
+        name: &str,
+        text: &str,
+        trim: f64,
+        base: &str,
+    ) -> Result<ProfileInfo> {
+        self.call_json("PutProfileIfUnchanged", &(id, (name, text, trim, base)))
+    }
+
     pub fn put(&self, id: &str, name: &str, text: &str, trim: f64) -> Result<ProfileInfo> {
         self.call_json("PutProfile", &(id, name, text, trim))
     }

@@ -76,8 +76,9 @@ Tested in Shizuku mode on a Pixel 10 Pro (Android 17, MassiveEQ 0.1.12 and
 | Bluetooth connect and disconnect | Works. The profile follows the output within seconds, mid-song, without restarting EQ. |
 | Added latency | Not measured yet; the design estimate is 100–600 ms. |
 
-Not available on Android yet: importing a convolution IR on the phone. IRs
-reach the phone through sync.
+In the profile editor, open **Impulse response** and choose a local WAV,
+AIFF or CAF file. Android supports mono, stereo and four-channel true stereo
+impulse responses. You can also sync them from another device.
 
 ## Why this route
 

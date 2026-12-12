@@ -11,7 +11,13 @@ pub struct GraphSettings {
     pub quantum: u32,
 }
 
+// The discovery snapshot already contains settings metadata. Refresh this
+// copy on each registry pulse, not for each edit in between pulses.
+static GRAPH: std::sync::Mutex<Option<GraphSettings>> = std::sync::Mutex::new(None);
 pub async fn graph_settings() -> GraphSettings {
+    if let Some(graph) = *GRAPH.lock().unwrap() {
+        return graph;
+    }
     let output = Command::new("pw-metadata")
         .args(["-n", "settings", "0"])
         .output()
@@ -57,6 +63,28 @@ pub struct GraphInfo {
 pub struct StreamRate {
     pub name: String,
     pub rate: u32,
+}
+
+fn metadata_settings(objects: &[Value]) -> Option<GraphSettings> {
+    let entries = objects
+        .iter()
+        .find(|obj| {
+            obj.pointer("/props/metadata.name")
+                .is_some_and(|v| v == "settings")
+        })?
+        .get("metadata")?
+        .as_array()?;
+    let value = |key: &str| {
+        let v = entries.iter().find(|e| e["key"] == key)?.get("value")?;
+        v.as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .or_else(|| v.as_str()?.parse().ok())
+            .filter(|v| *v > 0)
+    };
+    Some(GraphSettings {
+        sample_rate: value("clock.rate")?,
+        quantum: value("clock.max-quantum").or_else(|| value("clock.quantum"))?,
+    })
 }
 
 pub fn graph_info(objects: &[Value]) -> GraphInfo {
@@ -157,6 +185,12 @@ pub fn graph_info(objects: &[Value]) -> GraphInfo {
 }
 
 pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphInfo)> {
+    let objects = registry().await?;
+    *GRAPH.lock().unwrap() = metadata_settings(&objects);
+    Ok(devices_from_dump(&objects, library))
+}
+
+pub async fn registry() -> Result<Vec<Value>> {
     let output = Command::new("pw-dump")
         .output()
         .await
@@ -166,7 +200,7 @@ pub async fn discover(library: &mut Library) -> Result<(Vec<DeviceInfo>, GraphIn
     }
     let objects: Vec<Value> =
         serde_json::from_slice(&output.stdout).context("invalid pw-dump JSON")?;
-    Ok(devices_from_dump(&objects, library))
+    Ok(objects)
 }
 
 /// Outputs and graph settings from a pw-dump, with the library's
@@ -453,7 +487,7 @@ fn migrate_device_key(library: &mut Library, old_key: &str, new_key: &str) {
 }
 
 /// Node name of `default.audio.sink` from the `default` metadata object in a pw-dump.
-fn default_sink_name(objects: &[Value]) -> Option<String> {
+pub fn default_sink_name(objects: &[Value]) -> Option<String> {
     objects
         .iter()
         .filter(|object| {

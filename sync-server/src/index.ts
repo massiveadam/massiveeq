@@ -153,7 +153,8 @@ async function authStart(request: Request, env: Env): Promise<Response> {
   const email = normalizeEmail(body.email);
   // Without a mail provider the code would only reach the server log: refuse
   // rather than pretend, except for local development.
-  if ((env.EMAIL_PROVIDER ?? "log") === "log" && !isLocal(request)) {
+  const localLog = env.EMAIL_PROVIDER === "log" && isLocal(request);
+  if (!localLog && env.EMAIL_PROVIDER !== "cloudflare" && env.EMAIL_PROVIDER !== "resend") {
     throw new HttpError(503, "sign-in email is not set up on this server");
   }
   await rateLimit(env, `start-ip:${ipPrefix(request)}`, LIMITS.codesPerIpPerHour, HOUR, "too many codes requested; try again in an hour");
@@ -180,7 +181,7 @@ async function authStart(request: Request, env: Env): Promise<Response> {
   )
     .bind(email, await keyedHash(env, "code", `${email}:${code}`), Date.now() + LIMITS.codeTtlMs)
     .run();
-  await sendCode(env, email, code);
+  await sendCode(env, email, code, localLog);
 
   const echo = env.DEV_ECHO_CODE === "1" && isLocal(request);
   return json(echo ? { ok: true, code } : { ok: true });
@@ -243,13 +244,13 @@ async function authenticate(request: Request, env: Env): Promise<Session> {
   return { userId: row.user_id, email: row.email, device: row.device, tokenHash };
 }
 
-async function sendCode(env: Env, email: string, code: string): Promise<void> {
+async function sendCode(env: Env, email: string, code: string, localLog: boolean): Promise<void> {
   const from = env.EMAIL_FROM ?? "MassiveEQ <noreply@example.com>";
   const subject = `${code} is your MassiveEQ code`;
   const text =
     `Your MassiveEQ sign-in code is ${code}\n\n` +
     "It works for 10 minutes. If you didn't ask for it, ignore this email; nobody can sign in without the code.\n";
-  switch (env.EMAIL_PROVIDER ?? "log") {
+  switch (env.EMAIL_PROVIDER) {
     case "cloudflare": {
       if (!env.EMAIL) throw new HttpError(500, "email is not configured");
       try {
@@ -272,9 +273,13 @@ async function sendCode(env: Env, email: string, code: string): Promise<void> {
       }
       return;
     }
-    default:
-      console.log(`sign-in code for ${email}: ${code}`);
+    case "log":
+      if (localLog) {
+        console.log(`sign-in code for ${email}: ${code}`);
+        return;
+      }
   }
+  throw new HttpError(503, "sign-in email is not set up on this server");
 }
 
 // --- account --------------------------------------------------------------
@@ -424,13 +429,13 @@ async function putProfile(request: Request, env: Env, session: Session, id: stri
          trim_db = ?5, text = ?6, files = ?7, updated_at = ?8, device = ?9
        WHERE user_id = ?1 AND id = ?2 AND revision = ?10 AND ?10 > 0 ${guard}`,
     ).bind(...args),
+    env.DB.prepare(
+      "SELECT id, revision, deleted, name, trim_db, text, files, updated_at, device FROM profiles WHERE user_id = ? AND id = ?",
+    ).bind(session.userId, id),
   ]);
   const written = (results[1].meta.changes ?? 0) + (results[2].meta.changes ?? 0);
-  const current = await env.DB.prepare(
-    "SELECT id, revision, deleted, name, trim_db, text, files, updated_at, device FROM profiles WHERE user_id = ? AND id = ?",
-  )
-    .bind(session.userId, id)
-    .first<ProfileRow>();
+  // Read the acknowledged revision inside the conditional write transaction.
+  const current = results[3].results[0] as ProfileRow | undefined;
   if (written === 0) {
     if ((!current && base === 0) || current?.revision === base) throw new HttpError(413, "account profile or storage limit reached");
     throw new HttpError(409, "changed elsewhere", { error: "changed elsewhere", current: current ? profileJson(current) : null });
@@ -469,9 +474,9 @@ async function knownFiles(env: Env, userId: string, hashes: string[], touch = fa
     const chunk = hashes.slice(i, i + 50);
     const marks = chunk.map(() => "?").join(",");
     const query = touch
-      ? env.DB.prepare(`UPDATE files SET created_at = ? WHERE user_id = ? AND ready = 1 AND sha256 IN (${marks}) RETURNING sha256`)
+      ? env.DB.prepare(`UPDATE files SET created_at = ? WHERE user_id = ? AND ready = 1 AND missing = 0 AND sha256 IN (${marks}) RETURNING sha256`)
         .bind(Date.now(), userId, ...chunk)
-      : env.DB.prepare(`SELECT sha256 FROM files WHERE user_id = ? AND ready = 1 AND sha256 IN (${marks})`)
+      : env.DB.prepare(`SELECT sha256 FROM files WHERE user_id = ? AND ready = 1 AND missing = 0 AND sha256 IN (${marks})`)
         .bind(userId, ...chunk);
     const rows = await query.all<{ sha256: string }>();
     rows.results.forEach((r) => known.add(r.sha256));
@@ -488,6 +493,10 @@ async function missingFiles(request: Request, env: Env, session: Session): Promi
   return json({ missing: hashes.filter((h: string) => !known.has(h)) });
 }
 
+function objectKey(user: string, hash: string, generation: string): string {
+  return `${user}/${hash}${generation ? `/${generation}` : ""}`;
+}
+
 async function putFile(request: Request, env: Env, session: Session, sha256: string): Promise<Response> {
   const length = request.headers.get("Content-Length");
   if (length === null) throw new HttpError(411, "Content-Length is required");
@@ -497,37 +506,63 @@ async function putFile(request: Request, env: Env, session: Session, sha256: str
   const bytes = await readBounded(request, Math.min(declared, LIMITS.fileBytes));
   if (bytes.length !== declared) throw new HttpError(400, "Content-Length does not match file");
   if ((await sha256Hex(bytes)) !== sha256) throw new HttpError(400, "file does not match its hash");
-  if ((await knownFiles(env, session.userId, [sha256], true)).has(sha256)) return json({ ok: true });
+  const existing = await env.DB.prepare(
+    "UPDATE files SET created_at = ? WHERE user_id = ? AND sha256 = ? AND ready = 1 RETURNING generation, missing",
+  ).bind(Date.now(), session.userId, sha256).first<{ generation: string; missing: number }>();
+  if (existing && !existing.missing && await blobGet(env, objectKey(session.userId, sha256, existing.generation))) {
+    return json({ ok: true });
+  }
   await rateLimit(env, `uploads:${session.userId}`, LIMITS.uploadsPerDay, DAY, "daily file upload limit reached");
   if (!env.BLOBS) await rateLimit(env, "service:uploads", 800, DAY, "file storage is busy today; try again tomorrow");
   const billed = Math.max(bytes.length, LIMITS.minimumFileBytes);
+  const generation = crypto.randomUUID();
+  const key = objectKey(session.userId, sha256, generation);
+  // Repair preserves accounting and leaves the previous row readable until
+  // the replacement is stored. Concurrent repairs cannot publish over it.
+  if (existing) {
+    await blobPut(env, key, bytes);
+    const repaired = await env.DB.prepare(
+      "UPDATE files SET generation = ?, missing = 0 WHERE user_id = ? AND sha256 = ? AND generation = ? AND ready = 1 RETURNING sha256",
+    ).bind(generation, session.userId, sha256, existing.generation).first();
+    if (!repaired) {
+      await blobDelete(env, key);
+      throw new HttpError(409, "file changed; retry upload");
+    }
+    return json({ ok: true });
+  }
   const inserted = await env.DB.prepare(
-    `INSERT INTO files (user_id, sha256, size, billed_size, ready, created_at)
-     SELECT ?1, ?2, ?3, ?4, 0, ?5 FROM users WHERE id = ?1 AND bytes + ?4 <= ?6
+    `INSERT INTO files (user_id, sha256, size, billed_size, ready, created_at, generation)
+     SELECT ?1, ?2, ?3, ?4, 0, ?5, ?9 FROM users WHERE id = ?1 AND bytes + ?4 <= ?6
        AND (SELECT bytes FROM service_usage WHERE id = 1) + ?4 <= ?7
        AND (SELECT COUNT(*) FROM files WHERE user_id = ?1) < ?8
      ON CONFLICT DO NOTHING`,
-  ).bind(session.userId, sha256, bytes.length, billed, Date.now(), accountBytes(env), totalBytes(env), LIMITS.filesPerAccount).run();
+  ).bind(session.userId, sha256, bytes.length, billed, Date.now(), accountBytes(env), totalBytes(env), LIMITS.filesPerAccount, generation).run();
   if ((inserted.meta.changes ?? 0) === 0) throw new HttpError(413, "account file or storage limit reached; retry pending uploads later");
   try {
-    await blobPut(env, `${session.userId}/${sha256}`, bytes);
-    const ready = await env.DB.prepare("UPDATE files SET ready = 1 WHERE user_id = ? AND sha256 = ? RETURNING sha256")
-      .bind(session.userId, sha256).first();
+    await blobPut(env, key, bytes);
+    const ready = await env.DB.prepare("UPDATE files SET ready = 1 WHERE user_id = ? AND sha256 = ? AND generation = ? RETURNING sha256")
+      .bind(session.userId, sha256, generation).first();
     if (!ready) {
-      await blobDelete(env, `${session.userId}/${sha256}`);
+      await blobDelete(env, key);
       throw new HttpError(401, "signed out; sign in again");
     }
   } catch (error) {
-    await env.DB.prepare("DELETE FROM files WHERE user_id = ? AND sha256 = ?").bind(session.userId, sha256).run();
+    await env.DB.prepare("DELETE FROM files WHERE user_id = ? AND sha256 = ? AND generation = ?").bind(session.userId, sha256, generation).run();
     throw error;
   }
   return json({ ok: true });
 }
 
 async function getFile(env: Env, session: Session, sha256: string): Promise<Response> {
-  if (!(await knownFiles(env, session.userId, [sha256])).has(sha256)) throw new HttpError(404, "file not found");
-  const data = await blobGet(env, `${session.userId}/${sha256}`);
-  if (!data) throw new HttpError(404, "file not found");
+  const row = await env.DB.prepare("SELECT generation FROM files WHERE user_id = ? AND sha256 = ? AND ready = 1")
+    .bind(session.userId, sha256).first<{ generation: string }>();
+  if (!row) throw new HttpError(404, "file not found");
+  const data = await blobGet(env, objectKey(session.userId, sha256, row.generation));
+  if (!data) {
+    await env.DB.prepare("UPDATE files SET missing = 1 WHERE user_id = ? AND sha256 = ? AND generation = ?")
+      .bind(session.userId, sha256, row.generation).run();
+    throw new HttpError(404, "file not found");
+  }
   return new Response(data, { headers: { "Content-Type": "application/octet-stream" } });
 }
 
@@ -575,12 +610,12 @@ export async function cleanUp(env: Env, now = Date.now()): Promise<{ files: numb
       const gone = await env.DB.prepare(
         `DELETE FROM files WHERE user_id = ?1 AND sha256 = ?2 AND created_at < ?3 AND NOT EXISTS (
            SELECT 1 FROM profiles p WHERE p.user_id = ?1 AND p.deleted = 0 AND instr(p.files, ?2) > 0)
-         RETURNING sha256`,
+         RETURNING generation`,
       )
         .bind(file.user_id, file.sha256, now - DAY)
-        .first();
+        .first<{ generation: string }>();
       if (!gone) continue;
-      await blobDelete(env, `${file.user_id}/${file.sha256}`);
+      await blobDelete(env, objectKey(file.user_id, file.sha256, gone.generation));
       removed++;
     }
   }
@@ -752,8 +787,9 @@ async function sweepBlobs(env: Env, userId: string, deleted: boolean, now: numbe
   const prefix = `${userId}/`;
   const removeIfOrphan = async (key: string, createdAt: number) => {
     if (!deleted && createdAt >= now - DAY) return;
-    const known = deleted ? null : await env.DB.prepare("SELECT 1 AS ok FROM files WHERE user_id = ? AND sha256 = ?")
-      .bind(userId, key.slice(prefix.length)).first();
+    const [hash, generation = ""] = key.slice(prefix.length).split("/");
+    const known = deleted ? null : await env.DB.prepare("SELECT 1 AS ok FROM files WHERE user_id = ? AND sha256 = ? AND generation = ?")
+      .bind(userId, hash, generation).first();
     if (!known) await blobDelete(env, key);
   };
   if (env.FILES) {

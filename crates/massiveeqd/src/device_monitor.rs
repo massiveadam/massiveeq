@@ -55,15 +55,8 @@ pub struct DeviceMonitor {
     thread: Option<JoinHandle<Result<()>>>,
 }
 
-/// A volume to put back on a node, by name, after a blocked jump.
-pub type VolumeRevert = (String, f64);
-
 impl DeviceMonitor {
-    pub fn spawn(
-        events: Sender<()>,
-        guard: Arc<VolumeGuard>,
-        reverts: Sender<VolumeRevert>,
-    ) -> Result<Self> {
+    pub fn spawn(events: Sender<()>, guard: Arc<VolumeGuard>, reverts: Sender<()>) -> Result<Self> {
         let (stop, thread_stop, woken) = StopSignal::new();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
@@ -104,7 +97,7 @@ impl Drop for DeviceMonitor {
 fn run_monitor(
     events: Sender<()>,
     guard: Arc<VolumeGuard>,
-    reverts: Sender<VolumeRevert>,
+    reverts: Sender<()>,
     stop: Arc<AtomicBool>,
     woken: pw::channel::Receiver<()>,
     started: mpsc::SyncSender<std::result::Result<(), String>>,
@@ -152,7 +145,12 @@ fn run_monitor(
                                     {
                                         info_names.borrow_mut().insert(id, name.to_owned());
                                     }
-                                    let _ = update_events.try_send(());
+                                    // Stream creation/removal still refreshes source rates.
+                                    if info.props().and_then(|p| p.get("media.class"))
+                                        == Some("Audio/Sink")
+                                    {
+                                        let _ = update_events.try_send(());
+                                    }
                                 })
                                 // Volume changes, as they happen: an app or a
                                 // Bluetooth device raising a guarded output's
@@ -167,8 +165,8 @@ fn run_monitor(
                                     let Some(name) = param_names.borrow().get(&id).cloned() else {
                                         return;
                                     };
-                                    if let Some(restore) = guard.observe(&name, level) {
-                                        let _ = reverts.try_send((name, restore));
+                                    if guard.observe(&name, level).is_some() {
+                                        let _ = reverts.try_send(());
                                     }
                                 })
                                 .register();

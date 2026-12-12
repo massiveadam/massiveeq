@@ -30,7 +30,7 @@ pub trait Remote {
     fn put(&mut self, id: &str, body: &PutProfile<'_>) -> Result<PutOutcome, RemoteError>;
     fn missing(&mut self, hashes: &[String]) -> Result<Vec<String>, RemoteError>;
     fn upload(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), RemoteError>;
-    fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError>;
+    fn download(&mut self, sha256: &str, size: u64) -> Result<Vec<u8>, RemoteError>;
 }
 
 pub struct Http {
@@ -60,24 +60,29 @@ pub struct SignedIn {
 
 impl Http {
     pub fn new(server: &str, token: Option<String>) -> Self {
-        // ring rather than aws-lc-rs: it cross-compiles for Android with
-        // just the NDK. It lacks the post-quantum key exchange; fine for
-        // EQ profiles.
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::Rustls)
-            .unversioned_rustls_crypto_provider(provider)
-            .build();
-        let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
-            .timeout_global(Some(Duration::from_secs(60)))
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .user_agent(concat!("MassiveEQ/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .new_agent();
+        static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+        let agent = AGENT
+            .get_or_init(|| {
+                // ring rather than aws-lc-rs: it cross-compiles for Android with
+                // just the NDK. It lacks the post-quantum key exchange; fine for
+                // EQ profiles.
+                #[allow(deprecated)]
+                let provider = Arc::new(rustls::crypto::ring::default_provider());
+                let tls = ureq::tls::TlsConfig::builder()
+                    .provider(ureq::tls::TlsProvider::Rustls)
+                    .unversioned_rustls_crypto_provider(provider)
+                    .build();
+                ureq::Agent::config_builder()
+                    .tls_config(tls)
+                    .timeout_global(Some(Duration::from_secs(60)))
+                    .timeout_connect(Some(Duration::from_secs(10)))
+                    .max_redirects(0)
+                    .http_status_as_error(false)
+                    .user_agent(concat!("MassiveEQ/", env!("CARGO_PKG_VERSION")))
+                    .build()
+                    .new_agent()
+            })
+            .clone();
         Self {
             base: server.trim_end_matches('/').to_owned(),
             token,
@@ -205,7 +210,7 @@ impl Remote for Http {
         check(response).map(|_| ())
     }
 
-    fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError> {
+    fn download(&mut self, sha256: &str, size: u64) -> Result<Vec<u8>, RemoteError> {
         let response = self
             .agent
             .get(&self.url(&format!("/v1/files/{sha256}"))?)
@@ -216,7 +221,7 @@ impl Remote for Http {
         response
             .body_mut()
             .with_config()
-            .limit(32 * 1024 * 1024)
+            .limit(size + 1)
             .read_to_vec()
             .map_err(network)
     }

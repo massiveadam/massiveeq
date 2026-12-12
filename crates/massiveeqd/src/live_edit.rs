@@ -27,8 +27,9 @@ pub struct Request {
     pub hold_gain_db: Option<f64>,
 }
 
-pub type ReferenceCache =
-    std::sync::Arc<std::sync::Mutex<HashMap<(u32, u32, u32), massiveeq_dsp::CompiledProfile>>>;
+pub type ReferenceCache = std::sync::Arc<
+    std::sync::Mutex<HashMap<(u32, u32, u32, Vec<String>), massiveeq_dsp::CompiledProfile>>,
+>;
 
 #[derive(Clone)]
 pub struct Session {

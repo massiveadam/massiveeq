@@ -456,12 +456,13 @@ struct PlaybackSource: Encodable, Equatable {
     let directory: String
     let trim: Double
     // A queued compile may still be reading an impulse from a discarded draft.
+    var syncBase: String?
     var draftDirectory: DraftDirectory?
 
     enum CodingKeys: String, CodingKey { case text, directory, trim }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.text == rhs.text && lhs.directory == rhs.directory && lhs.trim == rhs.trim
+        lhs.text == rhs.text && lhs.directory == rhs.directory && lhs.trim == rhs.trim && lhs.syncBase == rhs.syncBase
     }
 }
 

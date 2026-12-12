@@ -79,6 +79,28 @@ impl Service {
         Ok(result)
     }
 
+    async fn put_profile_if_unchanged(
+        &self,
+        id: &str,
+        draft: (&str, &str, f64, &str),
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let mut state = self.state.lock().await;
+        require_preview_owner(&state, id, &header)?;
+        let (name, text, manual_trim_db, base) = draft;
+        state.library.check_sync_base(id, base).map_err(failed)?;
+        let storage = state.storage.clone();
+        let profile = storage
+            .put_profile(&mut state.library, id, name, text, manual_trim_db)
+            .map_err(failed)?;
+        refresh_locked(&mut state, false).await.map_err(failed)?;
+        let result = serde_json::to_string(&profile).map_err(failed)?;
+        Self::changed(&emitter, "profiles").await.map_err(failed)?;
+        self.sync.kick();
+        Ok(result)
+    }
+
     /// Audition a validated draft without writing profile files. The editor
     /// renews this lease; a crash returns outputs to their saved profiles.
     async fn preview_profile(

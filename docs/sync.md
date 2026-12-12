@@ -5,9 +5,10 @@ to share profiles. Without an account, profiles stay on the device.
 
 ## What syncs
 
-A profile: its name, output trim, Equalizer APO text, and every file in its
-profile folder (`assets/` impulse responses, `curves/` targets and
-measurements). Which output plays which profile, bypass state, comparison
+A profile: its name, output trim, Equalizer APO text, its current impulse responses and
+portable curve files (targets, measurements and metadata). Sync is not a
+folder backup. It excludes superseded impulse responses and files with
+unsupported paths. Which output plays which profile, bypass state, comparison
 banks and volume settings stay on each device: a phone's outputs are not a
 PC's.
 
@@ -73,10 +74,14 @@ server lacks, `PUT /v1/files/{sha256}` uploads one (checked against its hash),
 
 ## Client algorithm
 
-The client keeps `sync.json` next to `state.json`: server, token, cursor, and
+The client keeps `sync.json` next to `state.json`: server, account, cursor, and
 for each profile the revision and content hash it last agreed with the server.
+Linux and Android store the token there too. macOS keeps the credential in
+Keychain, bound to the server and account. Copying `sync.json` alone does not
+move a Mac login.
+
 A profile whose current content hash differs from the recorded one has local
-changes. No hooks into the editors are needed.
+changes. Android and Linux editors also check for a newer synced version before saving.
 
 1. **Pull** changes since the cursor. A remote change to a profile without
    local changes is applied. A profile changed on both sides keeps both: the

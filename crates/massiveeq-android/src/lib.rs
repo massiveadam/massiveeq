@@ -37,6 +37,33 @@ fn string(env: &Env, value: &JString) -> Option<String> {
     value.try_to_string(env).ok()
 }
 
+fn analyze(
+    document: &massiveeq_core::ProfileDocument,
+    directory: Option<&std::path::Path>,
+    rate: f64,
+    trim: f64,
+    preview: bool,
+) -> Result<massiveeq_core::ProfileAnalysis, String> {
+    let mut document = document.clone();
+    massiveeq_core::fit_to_sample_rate(&mut document, rate);
+    if document.convolutions.is_empty() {
+        return Ok(if preview {
+            massiveeq_core::analyze_profile_preview(&document, rate, trim)
+        } else {
+            massiveeq_core::analyze_profile(&document, rate, trim)
+        });
+    }
+    let mut options = massiveeq_dsp::CompileOptions::stereo(
+        rate.round() as u32,
+        256,
+        directory.ok_or("An impulse response needs a profile directory")?,
+    );
+    options.manual_trim_db = trim;
+    let compiled =
+        massiveeq_dsp::compile_profile(&document, &options).map_err(|e| e.to_string())?;
+    Ok(massiveeq_dsp::listening_analysis(compiled.analysis))
+}
+
 fn output(env: &mut Env, value: &str) -> jstring {
     env.new_string(value)
         .map(|string| string.into_raw())
@@ -60,7 +87,15 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_library(
             return output(env, r#"{"error":"missing argument"}"#);
         };
         let response = std::panic::catch_unwind(|| {
-            massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
+            let _library = massiveeq_sync::local::LIBRARY_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            massiveeq_core::profile_api::handle_with_analysis(
+                &data_dir,
+                &config_dir,
+                &request,
+                Some(analyze),
+            )
         })
         .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
         output(env, &response)
@@ -204,58 +239,106 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineTone(
     })
 }
 
-/// Audio thread: `input` holds `samples` interleaved stereo i16 values,
-/// `output` receives float samples. Both are direct, native-order buffers.
-/// Returns the float samples written, or -1 on error.
+// The pump exclusively owns these buffers until it unbinds on the same thread.
+// Global references keep their storage live across JNI calls, even during GC.
+struct Pump {
+    _input: jni::refs::Global<JByteBuffer<'static>>,
+    _output: jni::refs::Global<JByteBuffer<'static>>,
+    source: *const i16,
+    target: *mut f32,
+    capacity: usize,
+}
+thread_local! { static PUMP: std::cell::RefCell<Option<Pump>> = const { std::cell::RefCell::new(None) }; }
+
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineProcess(
+pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineBind(
     mut env: EnvUnowned,
     _class: JClass,
-    handle: jlong,
     input: JByteBuffer,
-    output_buffer: JByteBuffer,
-    samples: jint,
-) -> jint {
-    // `with_env` adds no JNI frame, only a panic guard, so the audio thread
-    // pays nothing extra.
-    with_env(&mut env, -1, |env| {
-        process(env, handle, &input, &output_buffer, samples)
+    output: JByteBuffer,
+) -> jboolean {
+    with_env(&mut env, false, |env| {
+        let (Ok(src), Ok(n), Ok(dst), Ok(m)) = (
+            env.get_direct_buffer_address(&input),
+            env.get_direct_buffer_capacity(&input),
+            env.get_direct_buffer_address(&output),
+            env.get_direct_buffer_capacity(&output),
+        ) else {
+            return false;
+        };
+        let (x, y) = (src as usize, dst as usize);
+        if src.is_null()
+            || dst.is_null()
+            || !x.is_multiple_of(2)
+            || !y.is_multiple_of(4)
+            || (x < y.saturating_add(m) && y < x.saturating_add(n))
+        {
+            return false;
+        }
+        let (Ok(_input), Ok(_output)) = (env.new_global_ref(input), env.new_global_ref(output))
+        else {
+            return false;
+        };
+        PUMP.set(Some(Pump {
+            _input,
+            _output,
+            source: src.cast(),
+            target: dst.cast(),
+            capacity: (n / 2).min(m / 4),
+        }));
+        true
     })
 }
 
-fn process(
-    env: &Env,
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineUnbind(
+    _env: EnvUnowned,
+    _class: JClass,
+) {
+    PUMP.set(None);
+}
+
+fn pump_stats(input: &[i16], output: &[f32]) -> jlong {
+    let peak = output.iter().fold(0_f32, |peak, x| peak.max(x.abs()));
+    ((peak.to_bits() as jlong) << 32)
+        | ((input.iter().any(|&x| x != 0) as jlong) << 30)
+        | output.len() as jlong
+}
+
+#[test]
+fn pump_reports_signal_peak_and_count() {
+    assert_eq!(pump_stats(&[0, 0], &[0., 0.]), 2);
+    let stats = pump_stats(&[0, -1], &[-0.75, 0.1]);
+    assert_eq!(stats as u32, (1 << 30) | 2);
+    assert_eq!(f32::from_bits((stats >> 32) as u32), 0.75);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_engineProcess(
+    _env: EnvUnowned,
+    _class: JClass,
     handle: jlong,
-    input: &JByteBuffer,
-    output_buffer: &JByteBuffer,
     samples: jint,
-) -> jint {
-    std::panic::catch_unwind(AssertUnwindSafe(|| {
-        let Some(engine) = engine_ref(handle) else {
-            return -1;
-        };
-        let (Ok(input_ptr), Ok(input_len), Ok(output_ptr), Ok(output_len)) = (
-            env.get_direct_buffer_address(input),
-            env.get_direct_buffer_capacity(input),
-            env.get_direct_buffer_address(output_buffer),
-            env.get_direct_buffer_capacity(output_buffer),
-        ) else {
-            return -1;
-        };
-        if !(input_ptr as usize).is_multiple_of(2) || !(output_ptr as usize).is_multiple_of(4) {
-            return -1;
-        }
-        let samples = (samples.max(0) as usize).min(input_len / 2);
-        // SAFETY: both buffers are direct, aligned (checked above) and sized by
-        // their capacity; the Java side keeps them alive for the call.
-        let input = unsafe { std::slice::from_raw_parts(input_ptr as *const i16, samples) };
-        let output =
-            unsafe { std::slice::from_raw_parts_mut(output_ptr as *mut f32, output_len / 4) };
-        match engine.process(input, output) {
-            Ok(written) => written as jint,
-            Err(_) => -1,
-        }
-    }))
+) -> jlong {
+    std::panic::catch_unwind(|| {
+        PUMP.with_borrow_mut(|pump| {
+            let (Some(pump), Some(engine)) = (pump, engine_ref(handle)) else {
+                return -1;
+            };
+            let n = samples as usize;
+            if n > pump.capacity || n >= 1 << 30 {
+                return -1;
+            }
+            // SAFETY: bind checks alignment and disjoint capacities, pins both direct
+            // buffers and restricts access to the owning pump between read and write.
+            let input = unsafe { std::slice::from_raw_parts(pump.source, n) };
+            let output = unsafe { std::slice::from_raw_parts_mut(pump.target, n) };
+            match engine.process(input, output) {
+                Ok(written) => pump_stats(input, &output[..written]),
+                Err(_) => -1,
+            }
+        })
+    })
     .unwrap_or(-1)
 }
 

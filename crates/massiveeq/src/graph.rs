@@ -36,7 +36,7 @@ pub const GAIN_LIMIT_DB: f64 = 24.0;
 const Q_STEP_FACTOR: f64 = 1.1;
 
 /// Things drawn on the graph besides the EQ response.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Overlay {
     /// Frequency the tone finder is playing.
     pub tone: Option<f64>,
@@ -82,6 +82,9 @@ pub fn response_graph(
         .height_request(160)
         .hexpand(true)
         .build();
+    // The hover and tone markers are painted separately. Keep the expensive
+    // curve layer until its data, palette or geometry changes.
+    let cache = RefCell::new(None::<(Overlay, Option<ProfileAnalysis>, _, cairo::Pattern)>);
     area.set_draw_func(move |widget, context, width, height| {
         theme::use_palette_for(widget);
         let width = width as f64;
@@ -102,13 +105,28 @@ pub fn response_graph(
         });
         draw_background(context, width, height, foreground);
         if !overlay_state.hidden {
-            draw_curves(
-                context,
-                &overlay_state,
-                analysis.borrow().as_ref(),
-                width,
-                height,
-            );
+            let analysis = analysis.borrow();
+            let key = (width, height, theme::palette(), widget.scale_factor());
+            let mut cached = cache.borrow_mut();
+            if let Some((old, _, _, _)) = cached.as_mut() {
+                old.hovered = overlay_state.hovered;
+                old.tone = overlay_state.tone;
+            }
+            if cached
+                .as_ref()
+                .is_none_or(|(old, a, k, _)| *k != key || old != &*overlay_state || a != &*analysis)
+            {
+                context.push_group();
+                draw_curves(context, &overlay_state, analysis.as_ref(), width, height);
+                *cached = context
+                    .pop_group()
+                    .ok()
+                    .map(|pattern| (overlay_state.clone(), analysis.clone(), key, pattern));
+            }
+            if let Some((_, _, _, pattern)) = cached.as_ref() {
+                let _ = context.set_source(pattern);
+                let _ = context.paint();
+            }
         }
 
         if let Some(result) = analysis.borrow().as_ref() {
@@ -246,23 +264,27 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     }
 
     // Dots where the grid crosses, and a finer row of dots between levels.
-    for frequency in frequencies {
-        let x = x_for(*frequency, width).round() + 0.5;
-        for index in 0..=8 {
-            let db = -range + range * index as f64 / 4.0;
-            let y = y_for(db, height).round() + 0.5;
-            let on_level = index % 2 == 0;
-            theme::source(cr, theme::palette().ink, if on_level { 0.42 } else { 0.16 });
-            cr.new_sub_path();
-            cr.arc(
-                x,
-                y,
-                if on_level { 1.3 } else { 0.9 },
-                0.0,
-                std::f64::consts::TAU,
-            );
-            let _ = cr.fill();
+    for on_level in [true, false] {
+        for frequency in frequencies {
+            let x = x_for(*frequency, width).round() + 0.5;
+            for index in 0..=8 {
+                let db = -range + range * index as f64 / 4.0;
+                let y = y_for(db, height).round() + 0.5;
+                if (index % 2 == 0) != on_level {
+                    continue;
+                }
+                theme::source(cr, theme::palette().ink, if on_level { 0.42 } else { 0.16 });
+                cr.new_sub_path();
+                cr.arc(
+                    x,
+                    y,
+                    if on_level { 1.3 } else { 0.9 },
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+            }
         }
+        let _ = cr.fill();
     }
 
     theme::source(cr, theme::palette().dim, 0.9);
@@ -434,9 +456,12 @@ fn draw_curves(
     height: f64,
 ) {
     const POINTS: usize = 400;
-    let frequencies = (0..POINTS)
-        .map(|index| 20.0 * 1000.0_f64.powf(index as f64 / (POINTS - 1) as f64))
-        .collect::<Vec<_>>();
+    static GRID: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+    let frequencies = GRID.get_or_init(|| {
+        (0..POINTS)
+            .map(|index| 20.0 * 1000.0_f64.powf(index as f64 / (POINTS - 1) as f64))
+            .collect::<Vec<_>>()
+    });
     let trace = |values: &dyn Fn(f64) -> f64, offset: f64, within: (f64, f64)| {
         let mut started = false;
         for frequency in frequencies

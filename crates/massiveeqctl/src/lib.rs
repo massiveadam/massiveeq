@@ -254,6 +254,7 @@ mod tests {
 
     fn profile(id: &str, name: &str, activatable: bool) -> ProfileInfo {
         ProfileInfo {
+            sync_base: String::new(),
             id: id.into(),
             name: name.into(),
             text: String::new(),
@@ -266,6 +267,7 @@ mod tests {
 
     fn profile_with_filter(id: &str, name: &str) -> ProfileInfo {
         ProfileInfo {
+            sync_base: String::new(),
             id: id.into(),
             name: name.into(),
             text: "Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0".into(),

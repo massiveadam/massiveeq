@@ -8,10 +8,13 @@ mod convolution;
 mod dsp_volume;
 mod graphic;
 mod latest_processor;
+mod matrix;
 mod runtime;
 pub mod tone;
 
-pub use analysis::{ChannelResponse, CompiledAnalysis, ResponsePoint};
+pub use analysis::{
+    ChannelResponse, CompiledAnalysis, ResponsePoint, analyze_compiled, listening_analysis,
+};
 pub use audio_engine::{AudioEngine, RATE_HEADROOM};
 pub use biquad::{Biquad, BiquadCoefficients};
 pub use compiler::{

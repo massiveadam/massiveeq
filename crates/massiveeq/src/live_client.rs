@@ -15,6 +15,8 @@ pub struct Reference {
 #[derive(Clone, Debug, Serialize)]
 pub struct Draft {
     #[serde(skip)]
+    pub sync_base: String,
+    #[serde(skip)]
     pub revision: u64,
     #[serde(skip)]
     pub id: String,
@@ -32,6 +34,7 @@ pub struct Draft {
 }
 
 pub struct Completion {
+    pub attempted_save: bool,
     pub revision: u64,
     pub id: String,
     pub saved: Option<ProfileInfo>,
@@ -140,6 +143,7 @@ impl LiveClient {
                     && let Err(error) = tone_client.play_tone(&device, &settings)
                     && tone_errors
                         .send(Completion {
+                            attempted_save: false,
                             revision: 0,
                             id: String::new(),
                             saved: None,
@@ -194,7 +198,13 @@ impl LiveClient {
                 // Save independently even if an output cannot preview (e.g. it is
                 // disconnected). Invalid text was filtered at the UI and service.
                 let saved = if job.save {
-                    match client.put(&job.id, &job.name, &job.text, job.trim) {
+                    match client.put_if_unchanged(
+                        &job.id,
+                        &job.name,
+                        &job.text,
+                        job.trim,
+                        &job.sync_base,
+                    ) {
                         Ok(profile) => Some(profile),
                         Err(e) => {
                             error = Some(format!("{e:#}"));
@@ -217,6 +227,7 @@ impl LiveClient {
                 };
                 if tx
                     .send(Completion {
+                        attempted_save: job.save,
                         revision: job.revision,
                         id: job.id,
                         saved,
@@ -338,6 +349,7 @@ mod tests {
     use super::*;
     fn draft(text: &str, save: bool) -> Draft {
         Draft {
+            sync_base: String::new(),
             revision: 1,
             id: "profile".into(),
             name: "Profile".into(),

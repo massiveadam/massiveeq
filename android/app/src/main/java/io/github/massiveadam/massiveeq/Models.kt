@@ -76,6 +76,7 @@ data class ProfileInfo(
     val text: String,
     @SerialName("manual_trim_db") val manualTrimDb: Double = 0.0,
     val activatable: Boolean = true,
+    @SerialName("sync_base") val syncBase: String = "",
     val diagnostics: List<Diagnostic> = emptyList(),
 )
 

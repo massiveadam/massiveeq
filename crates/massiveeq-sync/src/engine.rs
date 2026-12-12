@@ -95,9 +95,10 @@ fn pull(
     report: &mut Report,
 ) -> Result<(), SyncError> {
     // A skipped profile is fetched again next time: the cursor stays before it.
+    let mut scan = state.cursor;
     let mut retry_from: Option<u64> = None;
     loop {
-        let page = remote.changes(state.cursor)?;
+        let page = remote.changes(scan)?;
         for profile in &page.profiles {
             match apply_remote(state, local, remote, profile, report) {
                 Err(error) if error.is_per_profile() => {
@@ -108,11 +109,9 @@ fn pull(
                 result => result?,
             }
         }
-        state.cursor = state.cursor.max(page.cursor);
+        scan = scan.max(page.cursor);
+        state.cursor = retry_from.map_or(scan, |r| scan.min(r));
         if !page.more || page.profiles.is_empty() {
-            if let Some(retry_from) = retry_from {
-                state.cursor = state.cursor.min(retry_from);
-            }
             return Ok(());
         }
     }
@@ -150,7 +149,7 @@ fn apply_remote_once(
     {
         return Ok(true);
     }
-    let here = local.profiles()?.into_iter().find(|p| p.id == profile.id);
+    let here = local.profile(&profile.id)?;
     let local_hash = here.as_ref().map(|p| p.content.hash());
     let changed_here = match (&local_hash, &known) {
         (Some(hash), Some(k)) => k.hash.as_ref() != Some(hash),
@@ -248,9 +247,32 @@ fn download(
     remote: &mut dyn Remote,
     here: Option<&LocalProfile>,
     profile: &RemoteProfile,
-) -> Result<Vec<(String, Vec<u8>)>, SyncError> {
+) -> Result<Vec<crate::local::Blob>, SyncError> {
+    // Charge expanded size, including repeated references, before fetching.
+    if profile.files.len() > 32
+        || profile.files.iter().any(|(p, f)| {
+            !massiveeq_core::storage::is_sync_path(p)
+                || f.size > 24 * 1024 * 1024
+                || f.sha256.len() != 64
+                || !f.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        || profile.files.values().map(|f| f.size).sum::<u64>() > 64 * 1024 * 1024
+    {
+        return Err(StorageError::InvalidProfile(
+            "Invalid sync assets or expanded size over 64 MiB".into(),
+        )
+        .into());
+    }
+    let mut unique = BTreeMap::<&str, std::sync::Arc<Vec<u8>>>::new();
     let mut files = Vec::new();
     for (path, file) in &profile.files {
+        if let Some(bytes) = unique.get(file.sha256.as_str()) {
+            if bytes.len() as u64 != file.size {
+                return Err(SyncError::Corrupt(path.clone()));
+            }
+            files.push((path.clone(), bytes.clone()));
+            continue;
+        }
         let reusable = here.and_then(|p| {
             p.content
                 .files
@@ -260,11 +282,13 @@ fn download(
         });
         let bytes = match reusable {
             Some(local_path) => local.read_file(&profile.id, &local_path)?,
-            None => remote.download(&file.sha256)?,
+            None => remote.download(&file.sha256, file.size)?,
         };
-        if sha256_hex(&bytes) != file.sha256 {
+        if bytes.len() as u64 != file.size || sha256_hex(&bytes) != file.sha256 {
             return Err(SyncError::Corrupt(path.clone()));
         }
+        let bytes = std::sync::Arc::new(bytes);
+        unique.insert(&file.sha256, bytes.clone());
         files.push((path.clone(), bytes));
     }
     Ok(files)
@@ -298,6 +322,19 @@ fn push(
     let mut clean = true;
     let present: HashSet<&str> = profiles.iter().map(|p| p.id.as_str()).collect();
 
+    let hashes = profiles
+        .iter()
+        .filter(|p| {
+            state.profiles.get(&p.id).and_then(|k| k.hash.as_ref()) != Some(&p.content.hash())
+        })
+        .flat_map(|p| p.content.files.values().map(|f| f.sha256.clone()))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let mut missing = HashSet::new();
+    for chunk in hashes.chunks(1000) {
+        missing.extend(remote.missing(chunk)?);
+    }
     for profile in &profiles {
         let hash = profile.content.hash();
         let known = state.profiles.get(&profile.id);
@@ -306,7 +343,9 @@ fn push(
         }
         // One profile the server refuses (too large, say) must not hold up
         // the others: report it and carry on.
-        match push_profile(state, local, remote, profile, hash, report) {
+        match upload_files(local, remote, profile, &mut missing)
+            .and_then(|()| push_profile(state, local, remote, profile, hash, report))
+        {
             Ok(done) => clean &= done,
             Err(error) if error.is_per_profile() => {
                 report.skip(&profile.id, &profile.content.name, &error);
@@ -372,7 +411,6 @@ fn push_profile(
     hash: String,
     report: &mut Report,
 ) -> Result<bool, SyncError> {
-    upload_files(local, remote, profile)?;
     let base = state.profiles.get(&profile.id).map_or(0, |k| k.revision);
     let body = PutProfile {
         base_revision: base,
@@ -412,19 +450,13 @@ fn upload_files(
     local: &mut dyn Local,
     remote: &mut dyn Remote,
     profile: &LocalProfile,
+    missing: &mut HashSet<String>,
 ) -> Result<(), SyncError> {
-    let hashes: Vec<String> = profile
-        .content
-        .files
-        .values()
-        .map(|f| f.sha256.clone())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    for sha in remote.missing(&hashes)? {
-        if let Some((path, _)) = profile.content.files.iter().find(|(_, f)| f.sha256 == sha) {
+    for (path, file) in &profile.content.files {
+        if missing.contains(&file.sha256) {
             let bytes = local.read_file(&profile.id, path)?;
-            remote.upload(&sha, &bytes)?;
+            remote.upload(&file.sha256, &bytes)?;
+            missing.remove(&file.sha256);
         }
     }
     Ok(())
@@ -441,6 +473,7 @@ mod tests {
     /// The server's rules, in memory (sync-server/src/index.ts).
     #[derive(Default)]
     struct Server {
+        fail_after_page: bool,
         seq: u64,
         profiles: BTreeMap<String, RemoteProfile>,
         files: HashMap<String, Vec<u8>>,
@@ -454,6 +487,9 @@ mod tests {
     impl Remote for Client<'_> {
         fn changes(&mut self, since: u64) -> Result<ChangesPage, RemoteError> {
             let server = self.server.borrow();
+            if server.fail_after_page && since > 0 {
+                return Err(RemoteError::Network("page failed".into()));
+            }
             let mut profiles: Vec<_> = server
                 .profiles
                 .values()
@@ -464,7 +500,7 @@ mod tests {
             let cursor = profiles.last().map_or(since, |p| p.revision);
             Ok(ChangesPage {
                 cursor,
-                more: false,
+                more: server.fail_after_page,
                 profiles,
             })
         }
@@ -519,7 +555,7 @@ mod tests {
             Ok(())
         }
 
-        fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError> {
+        fn download(&mut self, sha256: &str, _size: u64) -> Result<Vec<u8>, RemoteError> {
             Ok(self.server.borrow().files[sha256].clone())
         }
     }
@@ -758,6 +794,9 @@ mod tests {
     }
 
     impl Local for Racing<'_> {
+        fn profile(&mut self, id: &str) -> Result<Option<LocalProfile>, StorageError> {
+            self.inner.profile(id)
+        }
         fn profiles(&mut self) -> Result<Vec<LocalProfile>, StorageError> {
             self.inner.profiles()
         }
@@ -769,7 +808,7 @@ mod tests {
             id: &str,
             expected: Option<&str>,
             content: &Content,
-            files: &[(String, Vec<u8>)],
+            files: &[crate::local::Blob],
         ) -> Result<Option<String>, StorageError> {
             self.race();
             self.inner.write(id, expected, content, files)
@@ -863,8 +902,8 @@ mod tests {
             fn upload(&mut self, sha256: &str, bytes: &[u8]) -> Result<(), RemoteError> {
                 self.0.upload(sha256, bytes)
             }
-            fn download(&mut self, sha256: &str) -> Result<Vec<u8>, RemoteError> {
-                self.0.download(sha256)
+            fn download(&mut self, sha256: &str, size: u64) -> Result<Vec<u8>, RemoteError> {
+                self.0.download(sha256, size)
             }
         }
         let server = std::cell::RefCell::new(Server::default());
@@ -881,6 +920,70 @@ mod tests {
             sync(&mut pc.state, &mut local, &mut remote),
             Err(SyncError::Unsettled)
         ));
+    }
+
+    #[test]
+    fn download_checks_expanded_size_and_reuses_blobs() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let id = pc.create("Synthetic", A);
+        pc.sync(&server);
+        let mut p = server.borrow().profiles[&id].clone();
+        let mut local = StorageLocal {
+            storage: &pc.storage,
+        };
+        let mut remote = Client {
+            server: &server,
+            device: "PC",
+        };
+        let sha = sha256_hex(b"hello");
+        for i in 0..3 {
+            p.files.insert(
+                format!("curves/{i}.json"),
+                FileRef {
+                    size: 24 * 1024 * 1024,
+                    sha256: sha.clone(),
+                },
+            );
+        }
+        assert!(download(&mut local, &mut remote, None, &p).is_err());
+        server.borrow_mut().files.insert(sha, b"hello".to_vec());
+        assert!(
+            download(&mut local, &mut remote, None, &{
+                let mut p = p.clone();
+                p.files.pop_last();
+                p
+            })
+            .is_err()
+        );
+        for file in p.files.values_mut() {
+            file.size = 5;
+        }
+        let files = download(&mut local, &mut remote, None, &p).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&files[0].1, &files[2].1));
+    }
+
+    #[test]
+    fn later_page_failure_preserves_retry_cursor() {
+        let server = std::cell::RefCell::new(Server::default());
+        let mut pc = Device::new("PC");
+        let id = pc.create("Bad", A);
+        pc.sync(&server);
+        server.borrow_mut().profiles.get_mut(&id).unwrap().text = "Include: missing.txt".into();
+        server.borrow_mut().fail_after_page = true;
+        let mut phone = Device::new("phone");
+        let mut local = StorageLocal {
+            storage: &phone.storage,
+        };
+        let mut remote = Client {
+            server: &server,
+            device: "phone",
+        };
+        assert!(matches!(
+            sync(&mut phone.state, &mut local, &mut remote),
+            Err(SyncError::Remote(RemoteError::Network(_)))
+        ));
+        assert_eq!(phone.state.cursor, 0);
     }
 
     #[test]

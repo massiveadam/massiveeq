@@ -48,11 +48,11 @@ writeFileSync(r2Config, readFileSync("wrangler.jsonc", "utf8")
   .replace('"migrations_dir": "migrations"', `"migrations_dir": ${JSON.stringify(resolve("migrations"))}`)
   .replace('// "r2_buckets":', '"r2_buckets":'));
 let log = "";
-function startDev(signups = "open", r2 = false) {
+function startDev(signups = "open", r2 = false, provider = "log") {
   const child = spawn("npx", [
     "wrangler", "dev", ...(r2 ? ["--config", r2Config] : []), "--port", String(PORT), "--ip", "127.0.0.1",
     "--no-infer-origin-from-routes", "--persist-to", state,
-    "--var", "EMAIL_PROVIDER:log",
+    "--var", `EMAIL_PROVIDER:${provider}`,
     "--var", `SIGNUPS:${signups}`,
     "--var", "DEV_ECHO_CODE:1",
     "--var", "NEW_ACCOUNTS_PER_DAY:2",
@@ -259,9 +259,20 @@ try {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM profiles WHERE deleted = 1").get().n, 1);
   assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === orphanKey));
   assert.ok(fileRow(reused));
-  assert.ok((await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(reused)}`));
+  assert.ok((await kvKeys(`${userId}/`)).some(k => k.name.startsWith(`${userId}/${sha(reused)}/`)));
   assert.ok(!fileRow(dropped));
-  assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name === `${userId}/${sha(dropped)}`));
+  assert.ok(!(await kvKeys(`${userId}/`)).some(k => k.name.startsWith(`${userId}/${sha(dropped)}/`)));
+
+  // Recreate the same hash after cleanup, then repair missing bytes.
+  assert.equal((await call("PUT", `/v1/files/${sha(dropped)}`, { token: pc, raw: dropped })).status, 200);
+  const generation = () => db.prepare("SELECT generation FROM files WHERE user_id = ? AND sha256 = ?").get(userId, sha(dropped)).generation;
+  const previous = generation();
+  await localKv("delete", `${userId}/${sha(dropped)}/${previous}`);
+  assert.equal((await call("GET", `/v1/files/${sha(dropped)}`, { token: pc })).status, 404);
+  assert.deepEqual((await call("POST", "/v1/files/missing", { token: pc, body: { sha256: [sha(dropped)] } })).body.missing, [sha(dropped)]);
+  assert.equal((await call("PUT", `/v1/files/${sha(dropped)}`, { token: pc, raw: dropped })).status, 200);
+  assert.notEqual(generation(), previous);
+  assert.equal((await call("GET", `/v1/files/${sha(dropped)}`, { token: pc })).status, 200);
 
   // Session listing, individual revocation, other sessions, and absolute expiry.
   const listed = await call("GET", "/v1/sessions", { token: pc });
@@ -383,6 +394,15 @@ try {
   assert.equal((await call("DELETE", "/v1/account", { token: r2Token })).status, 200);
   assert.equal((await fetch(`${BASE}/__scheduled?cron=17+4+*+*+*`)).status, 200);
 
+  const r2Exited = new Promise(resolve => dev.once("exit", resolve));
+  stop();
+  await r2Exited;
+  dev = startDev("open", false, "invalid");
+  await waitReady();
+  const invalid = "invalid-provider@example.com";
+  assert.equal((await call("POST", "/v1/auth/start", { body: { email: invalid } })).status, 503);
+  assert.equal(db.prepare("SELECT 1 FROM codes WHERE email = ?").get(invalid), undefined);
+  assert.ok(!log.includes(`sign-in code for ${invalid}`));
   console.log("sync server e2e: all checks passed");
   process.exitCode = 0;
 } catch (error) {
