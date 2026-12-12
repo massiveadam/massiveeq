@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Desktop playback reloads a synced impulse response even when its filename stays the same.
+- Partial sync failures refresh profiles already received, and skipped changes are retried even if the next page failed.
+- Sync checks expanded file sizes before downloading and shares repeated files to limit memory use.
+
 - Failed profile saves, replacements and deletions keep the previous library usable.
 - Impulse responses with accented or unusual filenames now travel with exports and synced profiles. Missing assets produce an error instead of an incomplete copy.
 

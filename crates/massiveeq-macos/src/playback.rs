@@ -41,8 +41,7 @@ fn compiled_source(
         .convolutions
         .iter()
         .map(|ir| {
-            std::fs::metadata(options.profile_dir.join(&ir.path))
-                .map(|m| format!("{m:?}"))
+            massiveeq_sync::local::asset_hash(&options.profile_dir, &ir.path)
                 .map_err(|e| e.to_string())
         })
         .collect::<Result<Vec<_>, _>>()?;

@@ -999,6 +999,7 @@ final class AppModel: ObservableObject {
             text: editing ? editingText : profile.text,
             directory: (editing ? editingLibrary : library).profileDirectory(id).path,
             trim: editing ? trim : profile.manualTrimDb,
+            syncBase: profile.syncBase,
             draftDirectory: editing ? auxiliaryDraft?.draftDirectory : nil
         )
     }

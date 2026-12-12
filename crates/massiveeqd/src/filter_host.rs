@@ -479,6 +479,7 @@ fn compile_reference(
         options.sample_rate,
         options.quantum,
         options.output_channels,
+        asset_hashes(profile, &options.profile_dir)?,
     );
     let mut cache = edit
         .reference_cache
@@ -490,6 +491,17 @@ fn compile_reference(
     let compiled = compile_for_rate(profile, options)?;
     cache.insert(key, compiled.clone());
     Ok(compiled)
+}
+
+fn asset_hashes(
+    profile: &massiveeq_core::ProfileDocument,
+    root: &std::path::Path,
+) -> Result<Vec<String>> {
+    profile
+        .convolutions
+        .iter()
+        .map(|ir| Ok(massiveeq_sync::local::asset_hash(root, &ir.path)?))
+        .collect()
 }
 
 fn playback_revision(
@@ -514,9 +526,7 @@ fn playback_revision(
             let (profile, trim) = storage.parsed_profile(library, id)?;
             signature.push_str(&format!("{id}|{trim}|{profile:?}"));
             let root = storage.profile_dir(id);
-            for ir in &profile.convolutions {
-                signature.push_str(&format!("{:?}", std::fs::metadata(root.join(&ir.path))?));
-            }
+            signature.push_str(&format!("{:?}", asset_hashes(&profile, &root)?));
             if let Some(e) = edits
                 .get(id)
                 .filter(|e| !e.expired(std::time::Instant::now()))

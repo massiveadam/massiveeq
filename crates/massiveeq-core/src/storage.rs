@@ -549,6 +549,22 @@ impl Storage {
         text: &str,
         files: &[(String, Vec<u8>)],
     ) -> Result<ProfileInfo, StorageError> {
+        let buffers = files
+            .iter()
+            .map(|(path, bytes)| (path.clone(), bytes.as_slice()))
+            .collect::<Vec<_>>();
+        self.write_synced_buffers(library, id, name, manual_trim_db, text, &buffers)
+    }
+
+    pub fn write_synced_buffers(
+        &self,
+        library: &mut Library,
+        id: &str,
+        name: &str,
+        manual_trim_db: f64,
+        text: &str,
+        files: &[(String, &[u8])],
+    ) -> Result<ProfileInfo, StorageError> {
         if !valid_id(id) {
             return Err(StorageError::InvalidProfile(format!(
                 "bad profile id {id:?}"
@@ -576,8 +592,16 @@ impl Storage {
             ));
         }
         let staged = tempfile::tempdir_in(self.data_dir.join("profiles"))?;
+        let mut staged_blobs = HashMap::new();
         for (path, bytes) in files {
-            atomic_write(&staged.path().join(path), bytes)?;
+            let dest = staged.path().join(path);
+            if let Some(source) = staged_blobs.get(&(bytes.as_ptr(), bytes.len())) {
+                create_private_dirs(dest.parent().unwrap())?;
+                fs::hard_link(source, &dest)?;
+            } else {
+                atomic_write(&dest, bytes)?;
+                staged_blobs.insert((bytes.as_ptr(), bytes.len()), dest);
+            }
         }
         validate_convolutions(staged.path(), &parsed)?;
         let trim = manual_trim_db.clamp(-24.0, 24.0);

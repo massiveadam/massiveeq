@@ -60,6 +60,9 @@ pub extern "system" fn Java_io_github_massiveadam_massiveeq_Native_library(
             return output(env, r#"{"error":"missing argument"}"#);
         };
         let response = std::panic::catch_unwind(|| {
+            let _library = massiveeq_sync::local::LIBRARY_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             massiveeq_core::profile_api::handle(&data_dir, &config_dir, &request)
         })
         .unwrap_or_else(|_| r#"{"error":"internal error"}"#.to_owned());
