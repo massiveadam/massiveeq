@@ -117,6 +117,9 @@ impl BiquadCoefficients {
     pub fn transfer(self, frequency: f64, sample_rate: f64) -> Complex64 {
         let omega = 2.0 * PI * frequency / sample_rate;
         let z1 = Complex64::from_polar(1.0, -omega);
+        self.at(z1)
+    }
+    pub(crate) fn at(self, z1: Complex64) -> Complex64 {
         let z2 = z1 * z1;
         (self.b0 + self.b1 * z1 + self.b2 * z2) / (1.0 + self.a1 * z1 + self.a2 * z2)
     }
@@ -158,6 +161,13 @@ impl Biquad {
         self.s1 = self.coefficients.b1 * input - self.coefficients.a1 * output + self.s2;
         self.s2 = self.coefficients.b2 * input - self.coefficients.a2 * output;
         output as f32
+    }
+
+    pub(crate) fn flush(&mut self) {
+        // Far below even the smallest f32; avoid slow subnormal feedback.
+        if self.s1.abs() < 1e-100 && self.s2.abs() < 1e-100 {
+            self.reset();
+        }
     }
 
     pub fn reset(&mut self) {

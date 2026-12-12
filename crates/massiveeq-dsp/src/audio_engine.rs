@@ -98,7 +98,74 @@ impl AudioEngine {
         if frames > self.capacity || interleaved.len() != frames * self.inputs {
             return &[];
         }
-        let output_len = frames * self.outputs;
+        self.prepare(interleaved, frames);
+        self.render(frames);
+        let len = frames * self.outputs;
+        Self::interleave(&self.active_output, &mut self.interleaved_output[..len]);
+        &self.interleaved_output[..len]
+    }
+    fn prepare(&mut self, input: &[f32], frames: usize) {
+        for (i, frame) in input.chunks_exact(self.inputs).take(frames).enumerate() {
+            for (channel, sample) in frame.iter().enumerate() {
+                self.input[channel][i] = *sample;
+            }
+        }
+    }
+    pub fn process_into(&mut self, input: &[f32], output: &mut [f32]) -> bool {
+        let frames = input.len() / self.inputs;
+        if frames > self.capacity
+            || input.len() != frames * self.inputs
+            || output.len() != frames * self.outputs
+        {
+            output.fill(0.);
+            return false;
+        }
+        self.prepare(input, frames);
+        self.render(frames);
+        Self::interleave(&self.active_output, output);
+        true
+    }
+    pub fn process_pcm16_into(&mut self, input: &[i16], output: &mut [f32]) -> bool {
+        let frames = input.len() / self.inputs;
+        if frames > self.capacity
+            || input.len() != frames * self.inputs
+            || output.len() != frames * self.outputs
+        {
+            output.fill(0.);
+            return false;
+        }
+        for (i, frame) in input.chunks_exact(self.inputs).enumerate() {
+            for (channel, sample) in frame.iter().enumerate() {
+                self.input[channel][i] = *sample as f32 * (1. / 32768.);
+            }
+        }
+        self.render(frames);
+        Self::interleave(&self.active_output, output);
+        true
+    }
+    pub fn process_planar_into(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]]) -> bool {
+        let frames = inputs.first().map_or(0, |i| i.len());
+        if frames > self.capacity
+            || inputs.len() != self.inputs
+            || outputs.len() != self.outputs
+            || inputs.iter().any(|i| i.len() != frames)
+            || outputs.iter().any(|o| o.len() != frames)
+        {
+            for o in outputs {
+                o.fill(0.);
+            }
+            return false;
+        }
+        for (dest, src) in self.input.iter_mut().zip(inputs) {
+            dest[..frames].copy_from_slice(src);
+        }
+        self.render(frames);
+        for (dest, src) in outputs.iter_mut().zip(&self.active_output) {
+            dest.copy_from_slice(&src[..frames]);
+        }
+        true
+    }
+    fn render(&mut self, frames: usize) {
         self.return_retired_chain();
         if self.pending.is_none()
             && self.retire_backlog.is_none()
@@ -114,11 +181,6 @@ impl AudioEngine {
         }
 
         self.install_first = false;
-        for (frame_index, frame) in interleaved.chunks_exact(self.inputs).enumerate() {
-            for (channel, sample) in frame.iter().enumerate() {
-                self.input[channel][frame_index] = *sample;
-            }
-        }
         if let Some(volume) = &self.volume {
             // Ramp across the cycle so a volume step never clicks.
             for (channel, input) in self.input.iter_mut().enumerate().take(MAX_CHANNELS) {
@@ -161,8 +223,10 @@ impl AudioEngine {
             .process(&self.input, &mut self.active_output, frames)
             .is_err()
         {
-            self.interleaved_output[..output_len].fill(0.);
-            return &self.interleaved_output[..output_len];
+            for o in &mut self.active_output {
+                o[..frames].fill(0.);
+            }
+            return;
         }
 
         let mut finish_crossfade = false;
@@ -180,36 +244,30 @@ impl AudioEngine {
                 if let Some(failed) = self.pending.take() {
                     self.retire(failed);
                 }
-                self.interleave_active(frames);
-                return &self.interleaved_output[..output_len];
+                return;
             }
             for frame in 0..frames {
                 let amount =
                     ((self.fade_position + frame) as f32 / self.fade_frames as f32).clamp(0.0, 1.0);
                 for channel in 0..self.outputs {
-                    self.interleaved_output[frame * self.outputs + channel] =
-                        self.active_output[channel][frame] * (1.0 - amount)
-                            + self.pending_output[channel][frame] * amount;
+                    self.active_output[channel][frame] = self.active_output[channel][frame]
+                        * (1.0 - amount)
+                        + self.pending_output[channel][frame] * amount;
                 }
             }
             self.fade_position = self.fade_position.saturating_add(frames);
             finish_crossfade = self.fade_position >= self.fade_frames;
-        } else {
-            self.interleave_active(frames);
         }
         if finish_crossfade {
             let next = self.pending.take().expect("pending crossfade processor");
             let old = std::mem::replace(&mut self.active, next);
             self.retire(old);
         }
-        &self.interleaved_output[..output_len]
     }
-
-    fn interleave_active(&mut self, frames: usize) {
-        for frame in 0..frames {
-            for channel in 0..self.outputs {
-                self.interleaved_output[frame * self.outputs + channel] =
-                    self.active_output[channel][frame];
+    fn interleave(inputs: &[Vec<f32>], output: &mut [f32]) {
+        for (i, frame) in output.chunks_exact_mut(inputs.len()).enumerate() {
+            for (sample, input) in frame.iter_mut().zip(inputs) {
+                *sample = input[i];
             }
         }
     }

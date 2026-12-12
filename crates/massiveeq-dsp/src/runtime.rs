@@ -52,15 +52,20 @@ impl ChannelProcessor {
             });
         }
         let frames = input.len();
-        for (destination, source) in self.scratch_a[..frames].iter_mut().zip(input) {
+        let target = if self.convolvers.is_empty() {
+            &mut *output
+        } else {
+            &mut self.scratch_a[..frames]
+        };
+        for (destination, source) in target.iter_mut().zip(input) {
             let mut sample = *source * self.gain;
             for biquad in &mut self.biquads {
                 sample = biquad.process(sample);
             }
             *destination = sample;
         }
+        self.biquads.iter_mut().for_each(Biquad::flush);
         if self.convolvers.is_empty() {
-            output.copy_from_slice(&self.scratch_a[..frames]);
             return Ok(());
         }
         let mut source_is_a = true;
@@ -116,6 +121,13 @@ impl OutputLimiter {
     }
 
     fn process<O: AsMut<[f32]>>(&mut self, outputs: &mut [O], frames: usize) {
+        if self.gain == 1.
+            && outputs
+                .iter_mut()
+                .all(|o| o.as_mut()[..frames].iter().all(|x| x.abs() <= self.ceiling))
+        {
+            return;
+        }
         for frame in 0..frames {
             let peak = outputs
                 .iter_mut()
@@ -291,6 +303,29 @@ impl ProfileProcessor {
             }
         };
         if routes.is_empty() {
+            if let [left, right] = channels.as_mut_slice()
+                && left.convolvers.is_empty()
+                && right.convolvers.is_empty()
+                && left.biquads.len() == right.biquads.len()
+            {
+                let (l, r) = outputs.split_at_mut(1);
+                let (l, r) = (l[0].as_mut(), r[0].as_mut());
+                let (a, b) = (source(0), source(1));
+                for i in 0..frames {
+                    let (mut x, mut y) = (a[i] * left.gain, b[i] * right.gain);
+                    for (p, q) in left.biquads.iter_mut().zip(&mut right.biquads) {
+                        x = p.process(x);
+                        y = q.process(y);
+                    }
+                    l[i] = x;
+                    r[i] = y;
+                }
+                left.biquads
+                    .iter_mut()
+                    .chain(&mut right.biquads)
+                    .for_each(Biquad::flush);
+                return Ok(());
+            }
             for (index, (processor, output)) in channels.iter_mut().zip(outputs).enumerate() {
                 processor.process(source(index), &mut output.as_mut()[..frames])?;
             }

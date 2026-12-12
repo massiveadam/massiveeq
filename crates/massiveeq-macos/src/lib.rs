@@ -340,13 +340,7 @@ pub unsafe extern "C" fn meq_engine_process(
         } else {
             input
         };
-        let samples = audio.engine.process(input);
-        if samples.len() != count {
-            return false;
-        }
-        // SAFETY: The output buffer has space for count floats and does not alias.
-        output.copy_from_slice(samples);
-        true
+        audio.engine.process_into(input, output)
     })
 }
 

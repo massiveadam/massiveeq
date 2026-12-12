@@ -13,7 +13,6 @@ use massiveeq_dsp::{
 use rtrb::{Consumer, RingBuffer};
 use std::{
     cell::UnsafeCell,
-    f64::consts::PI,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -260,12 +259,12 @@ impl Engine {
         let audio = unsafe { &mut *self.audio.get() };
         let samples = input.len().min(audio.input.len()).min(output.len());
         let samples = samples - samples % self.channels as usize;
-        for (target, source) in audio.input[..samples].iter_mut().zip(input) {
-            *target = *source as f32 * (1.0 / 32768.0);
-        }
         let muted = self.tone.muted.load(Ordering::Acquire)
             || self.epoch.elapsed().as_millis() as u64 > self.tone_deadline.load(Ordering::Relaxed);
         if !muted || audio.generator.audible() {
+            for (target, source) in audio.input[..samples].iter_mut().zip(input) {
+                *target = *source as f32 * (1. / 32768.);
+            }
             let tone = &mut audio.tone[..samples];
             audio
                 .generator
@@ -273,11 +272,15 @@ impl Engine {
             for (sample, tone) in audio.input[..samples].iter_mut().zip(tone.iter()) {
                 *sample += tone;
             }
+            audio
+                .engine
+                .process_into(&audio.input[..samples], &mut output[..samples]);
+        } else {
+            audio
+                .engine
+                .process_pcm16_into(&input[..samples], &mut output[..samples]);
         }
-        let processed = audio.engine.process(&audio.input[..samples]);
-        let written = processed.len().min(output.len());
-        output[..written].copy_from_slice(&processed[..written]);
-        Ok(written)
+        Ok(samples)
     }
 }
 
@@ -406,8 +409,8 @@ fn compile_with_decoded_irs(
         .and_then(|(_, _, layout)| layout.input_channels())
         .unwrap_or(options.output_channels);
 
-    let gains = analyze_gains(
-        &compiled,
+    let gains = massiveeq_dsp::analyze_compiled(
+        &compiled.channels,
         &routes,
         &source_preamps,
         options.sample_rate,
@@ -442,12 +445,7 @@ fn compile_with_decoded_irs(
     compiled.routes = routes;
     compiled.latency_frames = latency_frames;
     compiled.output_limit = true;
-    compiled.analysis.match_gain_db = gains.match_gain_db;
-    compiled.analysis.manual_trim_db = options.manual_trim_db;
-    compiled.analysis.safety_attenuation_db = gains.safety_attenuation_db;
-    compiled.analysis.effective_gain_db = gains.effective_gain_db;
-    compiled.analysis.final_peak_db = gains.final_peak_db;
-    compiled.analysis.headroom_limited = gains.safety_attenuation_db < -0.005;
+    compiled.analysis = gains;
     Ok(compiled)
 }
 
@@ -499,292 +497,8 @@ fn has_per_ear_content(profile: &ProfileDocument) -> bool {
             .any(|value| value.channels != ChannelSelection::All)
 }
 
-struct GainSummary {
-    match_gain_db: f64,
-    safety_attenuation_db: f64,
-    effective_gain_db: f64,
-    final_peak_db: f64,
-}
-
-struct FirTransfer {
-    values: Vec<(f64, f64)>,
-    fft_len: usize,
-    sample_rate: f64,
-}
-
-impl FirTransfer {
-    fn new(kernel: &ConvolutionKernel, sample_rate: u32) -> Self {
-        let fft_len = (kernel.impulse.len().saturating_mul(2))
-            .max(sample_rate as usize * 2)
-            .next_power_of_two();
-        let grid = kernel.transfer_grid(fft_len);
-        let actual_len = grid.len();
-        let values = grid.into_iter().map(|z| (z.re, z.im)).collect();
-        Self {
-            values,
-            fft_len: actual_len,
-            sample_rate: sample_rate as f64,
-        }
-    }
-
-    fn at(&self, frequency: f64) -> (f64, f64) {
-        let position = frequency * self.fft_len as f64 / self.sample_rate;
-        let lower = position.floor() as usize;
-        let upper = (lower + 1).min(self.fft_len / 2);
-        let amount = position - lower as f64;
-        let a = self.values[lower];
-        let b = self.values[upper];
-        (
-            a.0 * (1.0 - amount) + b.0 * amount,
-            a.1 * (1.0 - amount) + b.1 * amount,
-        )
-    }
-}
-
-#[inline]
-fn c_mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
-    (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
-}
-
-#[inline]
-fn c_div(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
-    let denom = b.0 * b.0 + b.1 * b.1;
-    (
-        (a.0 * b.0 + a.1 * b.1) / denom,
-        (a.1 * b.0 - a.0 * b.1) / denom,
-    )
-}
-
-#[inline]
-fn c_norm_sqr(a: (f64, f64)) -> f64 {
-    a.0 * a.0 + a.1 * a.1
-}
-
-#[inline]
-fn c_norm(a: (f64, f64)) -> f64 {
-    a.0.hypot(a.1)
-}
-
-/// Computes the same BS.1770 loudness match and peak safety headroom as
-/// `massiveeq_dsp::compile_profile` using decoded convolution kernels.
-fn analyze_gains(
-    compiled: &CompiledProfile,
-    routes: &[MatrixRoute],
-    source_preamps: &[f64],
-    sample_rate: u32,
-    manual_trim_db: f64,
-) -> Result<GainSummary, CompileError> {
-    let channels = &compiled.channels;
-    let firs: Vec<Vec<FirTransfer>> = channels
-        .iter()
-        .map(|channel| {
-            channel
-                .convolutions
-                .iter()
-                .map(|kernel| FirTransfer::new(kernel, sample_rate))
-                .collect()
-        })
-        .collect();
-    let stereo_paths: Option<Vec<Vec<FirTransfer>>> = (!routes.is_empty()).then(|| {
-        (0..channels.len())
-            .map(|output| {
-                routes
-                    .iter()
-                    .filter(|route| route.output == output && route.input < 2)
-                    .map(|route| FirTransfer::new(&route.kernel, sample_rate))
-                    .collect()
-            })
-            .collect()
-    });
-
-    let max_frequency = 20_000.0_f64.min(sample_rate as f64 * 0.499);
-    let mut energy_frequencies = log_grid(20.0, max_frequency, 16_384);
-    for channel in channels {
-        energy_frequencies.extend(channel.peak_candidates.iter().copied());
-    }
-    energy_frequencies.sort_by(f64::total_cmp);
-    energy_frequencies.dedup_by(|left, right| (*left - *right).abs() < 1e-9);
-
-    let transfer = |channel_index: usize, frequency: f64| -> (f64, f64) {
-        let channel = &channels[channel_index];
-        let mut response = (db_to_linear(source_preamps[channel_index]), 0.0);
-        for coefficients in &channel.biquads {
-            let z = coefficients.transfer(frequency, sample_rate as f64);
-            response = c_mul(response, (z.re, z.im));
-        }
-        for fir in &firs[channel_index] {
-            response = c_mul(response, fir.at(frequency));
-        }
-        response
-    };
-    let power = |channel_index: usize, frequency: f64| -> f64 {
-        let paths = stereo_paths.as_ref().map_or(1.0, |paths| {
-            paths[channel_index]
-                .iter()
-                .map(|fir| c_norm_sqr(fir.at(frequency)))
-                .sum()
-        });
-        c_norm_sqr(transfer(channel_index, frequency)) * paths
-    };
-    let magnitude = |channel_index: usize, frequency: f64| -> f64 {
-        let paths = stereo_paths.as_ref().map_or(1.0, |paths| {
-            paths[channel_index]
-                .iter()
-                .map(|fir| c_norm(fir.at(frequency)))
-                .sum()
-        });
-        c_norm(transfer(channel_index, frequency)) * paths
-    };
-
-    let mut bypass_energy = 0.0;
-    let mut profile_energy = 0.0;
-    let mut previous_log = None;
-    for frequency in &energy_frequencies {
-        let log_frequency = frequency.ln();
-        let width = previous_log
-            .map(|value| log_frequency - value)
-            .unwrap_or(0.0);
-        previous_log = Some(log_frequency);
-        let weight = k_weight_power(*frequency, sample_rate as f64) * width;
-        bypass_energy += weight * channels.len() as f64;
-        profile_energy += (0..channels.len())
-            .map(|channel| power(channel, *frequency) * weight)
-            .sum::<f64>();
-    }
-    if !bypass_energy.is_finite() || !profile_energy.is_finite() || profile_energy <= 0.0 {
-        return Err(CompileError::NonFiniteResponse);
-    }
-    let match_gain_db = -10.0 * (profile_energy / bypass_energy).log10();
-
-    let mut peak = f64::NEG_INFINITY;
-    for channel_index in 0..channels.len() {
-        for frequency in &energy_frequencies {
-            peak = peak.max(linear_to_db(magnitude(channel_index, *frequency)));
-        }
-    }
-    for channel_index in 0..channels.len() {
-        let coarse = log_grid(20.0, max_frequency, 8_192);
-        for window in coarse.windows(3) {
-            let center = linear_to_db(magnitude(channel_index, window[1]));
-            if center >= linear_to_db(magnitude(channel_index, window[0]))
-                && center >= linear_to_db(magnitude(channel_index, window[2]))
-            {
-                peak = peak.max(refine_peak(window[0], window[2], |frequency| {
-                    linear_to_db(magnitude(channel_index, frequency))
-                }));
-            }
-        }
-    }
-
-    let safety_attenuation_db = (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0);
-    let effective_gain_db = match_gain_db + manual_trim_db + safety_attenuation_db;
-    let final_peak_db = peak + effective_gain_db;
-    if ![
-        match_gain_db,
-        safety_attenuation_db,
-        effective_gain_db,
-        final_peak_db,
-    ]
-    .into_iter()
-    .all(f64::is_finite)
-    {
-        return Err(CompileError::NonFiniteResponse);
-    }
-    Ok(GainSummary {
-        match_gain_db,
-        safety_attenuation_db,
-        effective_gain_db,
-        final_peak_db,
-    })
-}
-
-fn refine_peak(mut low: f64, mut high: f64, value: impl Fn(f64) -> f64) -> f64 {
-    let ratio = (5.0_f64.sqrt() - 1.0) * 0.5;
-    let mut left = (low.ln() + (1.0 - ratio) * (high.ln() - low.ln())).exp();
-    let mut right = (low.ln() + ratio * (high.ln() - low.ln())).exp();
-    let mut left_value = value(left);
-    let mut right_value = value(right);
-    for _ in 0..48 {
-        if left_value < right_value {
-            low = left;
-            left = right;
-            left_value = right_value;
-            right = (low.ln() + ratio * (high.ln() - low.ln())).exp();
-            right_value = value(right);
-        } else {
-            high = right;
-            right = left;
-            right_value = left_value;
-            left = (low.ln() + (1.0 - ratio) * (high.ln() - low.ln())).exp();
-            left_value = value(left);
-        }
-    }
-    left_value.max(right_value)
-}
-
-fn log_grid(low: f64, high: f64, count: usize) -> Vec<f64> {
-    (0..count)
-        .map(|index| low * (high / low).powf(index as f64 / (count - 1) as f64))
-        .collect()
-}
-
-fn k_weight_power(frequency: f64, sample_rate: f64) -> f64 {
-    let (shelf_b, shelf_a, rlb_b, rlb_a) = bs1770_k_weighting_coefficients(sample_rate);
-    c_norm_sqr(c_mul(
-        normalized_transfer(frequency, sample_rate, shelf_b, shelf_a),
-        normalized_transfer(frequency, sample_rate, rlb_b, rlb_a),
-    ))
-}
-
-fn bs1770_k_weighting_coefficients(sample_rate: f64) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
-    const SHELF_F0: f64 = 1_681.974_450_955_533;
-    const SHELF_GAIN_DB: f64 = 3.999_843_853_973_347;
-    const SHELF_Q: f64 = 0.707_175_236_955_419_6;
-    const SHELF_VB_EXPONENT: f64 = 0.499_666_774_154_541_6;
-    const RLB_F0: f64 = 38.135_470_876_024_44;
-    const RLB_Q: f64 = 0.500_327_037_323_877_3;
-
-    let k = (PI * SHELF_F0 / sample_rate).tan();
-    let vh = 10.0_f64.powf(SHELF_GAIN_DB / 20.0);
-    let vb = vh.powf(SHELF_VB_EXPONENT);
-    let a0 = 1.0 + k / SHELF_Q + k * k;
-    let shelf_b = [
-        (vh + vb * k / SHELF_Q + k * k) / a0,
-        2.0 * (k * k - vh) / a0,
-        (vh - vb * k / SHELF_Q + k * k) / a0,
-    ];
-    let shelf_a = [
-        1.0,
-        2.0 * (k * k - 1.0) / a0,
-        (1.0 - k / SHELF_Q + k * k) / a0,
-    ];
-
-    let k = (PI * RLB_F0 / sample_rate).tan();
-    let a0 = 1.0 + k / RLB_Q + k * k;
-    let rlb_b = [1.0, -2.0, 1.0];
-    let rlb_a = [
-        1.0,
-        2.0 * (k * k - 1.0) / a0,
-        (1.0 - k / RLB_Q + k * k) / a0,
-    ];
-    (shelf_b, shelf_a, rlb_b, rlb_a)
-}
-
-fn normalized_transfer(f: f64, rate: f64, b: [f64; 3], a: [f64; 3]) -> (f64, f64) {
-    let angle = -2.0 * PI * f / rate;
-    let z1 = (angle.cos(), angle.sin());
-    let z2 = c_mul(z1, z1);
-    let num = (b[0] + b[1] * z1.0 + b[2] * z2.0, b[1] * z1.1 + b[2] * z2.1);
-    let den = (a[0] + a[1] * z1.0 + a[2] * z2.0, a[1] * z1.1 + a[2] * z2.1);
-    c_div(num, den)
-}
-
 fn db_to_linear(db: f64) -> f64 {
     10.0_f64.powf(db / 20.0)
-}
-
-fn linear_to_db(value: f64) -> f64 {
-    20.0 * value.max(1e-30).log10()
 }
 
 #[cfg(test)]

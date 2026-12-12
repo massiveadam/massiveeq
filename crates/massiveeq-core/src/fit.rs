@@ -5,7 +5,9 @@
 //! listener's head differs from any fixture and is better tuned by ear. This
 //! fit therefore corrects only up to the cutoff and penalises any change it
 //! would make above it.
+#[cfg(test)]
 use crate::analysis::filter_gain_db;
+use crate::analysis::{Bin, filter_coefficients};
 use crate::curve::{CurvePoint, alignment_level, curve_at};
 use crate::{ChannelSelection, Filter, FilterKind};
 
@@ -34,10 +36,15 @@ fn target_center(target: &[CurvePoint], frequency: f64) -> f64 {
 /// realigns the corrected curve over 630 Hz ± one octave, so a band that
 /// moves that window moves the whole curve with it.
 fn shown(filters: &[Filter]) -> impl Fn(f64) -> f64 + '_ {
+    let coefficients: Vec<_> = filters
+        .iter()
+        .map(|f| filter_coefficients(f, FIT_RATE))
+        .collect();
     let raw = move |f: f64| {
-        filters
+        let bin = Bin::new(f, FIT_RATE);
+        coefficients
             .iter()
-            .map(|filter| filter_gain_db(filter, f, FIT_RATE))
+            .map(|&(b, a)| bin.gain(b, a))
             .sum::<f64>()
     };
     let shift = alignment_level(&raw);
@@ -117,15 +124,15 @@ fn band(kind: FilterKind, frequency: f64, gain_db: f64, q: f64) -> Filter {
 
 /// The gain that best fits one filter shape: filters scale close to linearly
 /// in dB with their gain, so project the error onto a unit response.
-fn best_gain(problem: &Problem, fixed: &[Filter], mut candidate: Filter) -> Filter {
+fn best_gain(problem: &Problem, fixed: &[f64], mut candidate: Filter) -> Filter {
     candidate.gain_db = 1.0;
-    let fixed_response = shown(fixed);
+
     let unit_band = [candidate.clone()];
     let unit_response = shown(&unit_band);
     let (mut dot, mut norm) = (0.0, 0.0);
-    for (f, error) in &problem.below {
+    for ((f, error), base) in problem.below.iter().zip(fixed) {
         let unit = unit_response(*f);
-        dot += (error - fixed_response(*f)) * unit;
+        dot += (error - base) * unit;
         norm += unit * unit;
     }
     // Changes above the cutoff count against the fit, as in `cost`.
@@ -164,6 +171,10 @@ pub fn fit_below(
         }
         // Try every shape on a grid, each at its best gain.
         let mut best: Option<(f64, Filter)> = None;
+        let fixed: Vec<_> = {
+            let response = shown(&filters);
+            problem.below.iter().map(|(f, _)| response(*f)).collect()
+        };
         let steps = ((cutoff / 20.0).log2() * 6.0).ceil() as usize;
         for i in 0..=steps {
             let frequency = 20.0 * (cutoff / 20.0).powf(i as f64 / steps as f64);
@@ -172,7 +183,7 @@ pub fn fit_below(
                 shapes.extend(Q_STEPS.iter().map(|q| (FilterKind::Peaking, *q)));
             }
             for (kind, q) in shapes {
-                let candidate = best_gain(&problem, &filters, band(kind, frequency, 0.0, q));
+                let candidate = best_gain(&problem, &fixed, band(kind, frequency, 0.0, q));
                 if candidate.gain_db.abs() < 0.2 {
                     continue;
                 }
