@@ -237,7 +237,8 @@ impl Storage {
                 }
                 fs::rename(staged.path(), root)?;
             } else {
-                fs::hard_link(self.profile_path(id), journal.join("text"))?;
+                // A copy, not a hard link: Android refuses link() in app storage.
+                atomic_write(&journal.join("text"), &fs::read(self.profile_path(id))?)?;
                 atomic_write(&self.profile_path(id), text.as_bytes())?;
             }
             let info = self.get_profile(&record)?;
@@ -612,16 +613,9 @@ impl Storage {
             ));
         }
         let staged = tempfile::tempdir_in(self.data_dir.join("profiles"))?;
-        let mut staged_blobs = HashMap::new();
+        // Repeated content is written once per path: Android refuses hard links.
         for (path, bytes) in files {
-            let dest = staged.path().join(path);
-            if let Some(source) = staged_blobs.get(&(bytes.as_ptr(), bytes.len())) {
-                create_private_dirs(dest.parent().unwrap())?;
-                fs::hard_link(source, &dest)?;
-            } else {
-                atomic_write(&dest, bytes)?;
-                staged_blobs.insert((bytes.as_ptr(), bytes.len()), dest);
-            }
+            atomic_write(&staged.path().join(path), bytes)?;
         }
         validate_convolutions(staged.path(), &parsed)?;
         let trim = manual_trim_db.clamp(-24.0, 24.0);
