@@ -33,6 +33,8 @@ cargo build --workspace --release --locked
 cargo test --workspace --release --locked
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_microphone.py -v
 
+# Build first so the timeout below covers only the test, not compilation.
+cargo test -p massiveeq --release --locked --no-run
 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
   env GSK_RENDERER=cairo GDK_DEBUG=no-portals GIO_USE_VFS=local \
   timeout 45s cargo test -p massiveeq --release --locked \
