@@ -253,7 +253,7 @@ internal class ProjectionEngine(
             return
         }
         if (captured == refusedSessions) {
-            captureStatus = "Could not mute the original audio. Playing it unprocessed."
+            captureStatus = REFUSED_STATUS
             return
         }
         if (mutedIds == captured && muted.values.all { it.effect.hasControl() && it.effect.enabled }) return
@@ -289,7 +289,7 @@ internal class ProjectionEngine(
         } catch (error: RuntimeException) {
             restoreOriginal(output)
             refusedSessions = captured
-            captureStatus = error.message ?: "This device cannot mute the original audio."
+            captureStatus = REFUSED_STATUS
             Log.w(TAG, "Playing original audio", error)
         }
     }
@@ -550,6 +550,9 @@ internal class ProjectionEngine(
         private const val QUANTUM = 256
         private const val POLL_MS = 350L
         private const val SIGNAL_TIMEOUT_MS = 1_500L
+        /** The usual cause is an app running its own effect on the session. The log has the exact error. */
+        private const val REFUSED_STATUS = "Can't EQ this app. It may be using its own audio effect."
+
         /** Nothing must play this long before capture idles. */
         private const val IDLE_DELAY_MS = 10_000L
         private const val PLAYER_STATE_STARTED = 2

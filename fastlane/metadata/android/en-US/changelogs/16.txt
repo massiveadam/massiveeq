@@ -1,0 +1,1 @@
+Edits, sync and impulse responses are more reliable: unsaved edits stay open if a save fails, and a newer synced profile is no longer overwritten without a warning. Graphs now include the impulse response. In Playback capture mode, the main screen says why sound is not being processed.

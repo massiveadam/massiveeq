@@ -372,7 +372,7 @@ private fun StatusBar(
                     Text(
                         playingLine(engine),
                         style = Type.value.copy(color = if (processing(engine)) Palette.text else Palette.muted),
-                        maxLines = 1,
+                        maxLines = if (processing(engine)) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -437,7 +437,8 @@ private fun playingLine(engine: EngineState): String = when {
     !engine.enabled -> "EQ off: playing unprocessed"
     engine.mode == PlaybackMode.Shizuku && engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
     !engine.running -> "Starting…"
-    engine.mode == PlaybackMode.PlaybackCapture && !engine.captureActive -> "Waiting for capturable audio"
+    engine.mode == PlaybackMode.PlaybackCapture && !engine.captureActive ->
+        engine.captureStatus ?: "Waiting for capturable audio"
     engine.globalBypass -> "All filters off"
     engine.profileName == null -> "On · no profile for this output"
     engine.filtersOff -> "${engine.profileName} (filters off)"
