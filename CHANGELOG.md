@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Android:** in Playback capture mode, the main screen now says why sound is not being processed.
+
 - Android reuses unchanged impulse files during edits and checks stable playback routes less often.
 
 - Android response graphs, gain and predicted measurements now include the active impulse response.
