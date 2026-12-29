@@ -12,6 +12,7 @@ mod measurements;
 mod menu;
 mod theme;
 mod update;
+mod view_settings;
 
 use adw::prelude::*;
 use gtk4 as gtk;
@@ -218,6 +219,7 @@ fn build_ui(app: &adw::Application) {
     }
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     accent::install();
+    view_settings::load();
     let client = match Client::connect() {
         Ok(client) => client,
         Err(error) => {
@@ -322,7 +324,7 @@ fn build_ui(app: &adw::Application) {
     toolbar.add_css_class("instrument-root");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let (brand, brand_stack) = accent::brand_menu(false);
+    let brand = accent::brand(false);
     header.pack_start(&brand);
     // Primary navigation comes before profile/history controls so it cannot
     // be clipped behind the output selector when the header gets crowded.
@@ -656,7 +658,7 @@ fn build_ui(app: &adw::Application) {
     graph.update_property(&[
         gtk::accessible::Property::Label("Frequency response graph"),
         gtk::accessible::Property::Description(
-            "Logarithmic 20 hertz to 20 kilohertz response. The decibel range widens to fit the EQ. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
+            "Logarithmic 20 hertz to 20 kilohertz response. The decibel range widens to fit the EQ unless View settings fix it. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
         ),
     ]);
     graph.set_vexpand(true);
@@ -936,6 +938,7 @@ fn build_ui(app: &adw::Application) {
     // On a window too short for both, the band panel covers these buttons
     // instead of showing through them.
     layers.insert_after(&graph_overlay, graph_overlay.child().as_ref());
+    view_settings::attach(&graph_overlay, &graph);
     // The curve legend continues the row, after the buttons.
     layers.connect_map({
         let model = model.clone();
@@ -1169,11 +1172,7 @@ fn build_ui(app: &adw::Application) {
         }
     });
     for breakpoint in [&compact, &tiny] {
-        breakpoint.add_setter(
-            &brand_stack,
-            "visible-child-name",
-            Some(&"monogram".to_value()),
-        );
+        breakpoint.add_setter(&brand, "visible-child-name", Some(&"monogram".to_value()));
         breakpoint.add_setter(
             &input_view.brand,
             "visible-child-name",
@@ -7401,8 +7400,7 @@ fn install_css() {
 
         button.flat,
         windowcontrols button,
-        menubutton.flat > button,
-        .brand-menu > button {
+        menubutton.flat > button {
             border-color: transparent;
         }
 
@@ -7476,18 +7474,7 @@ fn install_css() {
         }
 
         .brand {
-            margin: 0 12px 0 10px;
-        }
-
-        .brand-menu > button {
-            background: none;
-            box-shadow: none;
-            min-height: 0;
-            padding: 6px 4px;
-        }
-
-        .brand-menu > button:hover {
-            background-color: alpha(@ink, 0.08);
+            margin: 0 16px 0 14px;
         }
 
         .accent-swatch {
@@ -8053,6 +8040,12 @@ fn install_css() {
             letter-spacing: 1px;
             min-height: 30px;
             padding: 0 10px 0 12px;
+        }
+
+        /* The gear over the dB axis, in the width its numbers leave. */
+        .graph-layers.view-settings menubutton.layer-button > button {
+            min-width: 30px;
+            padding: 0;
         }
 
         .graph-layers menubutton.layer-button > button:hover {
@@ -8862,13 +8855,8 @@ fn install_css() {
             background-color: alpha(@paper_ink, 0.05);
         }
 
-        .paper .brand-menu > button:hover {
-            background-color: alpha(@paper_ink, 0.08);
-        }
-
         .paper button.flat,
         .paper windowcontrols button,
-        .paper .brand-menu > button,
         .paper button.menu-action {
             border-color: transparent;
         }
