@@ -20,16 +20,34 @@ const EQ_RANGE_DB: f64 = 10.0;
 const CURVE_RANGE_DB: f64 = 20.0;
 /// Steps the graph widens to when a band or the curve reaches its edge.
 const WIDER_RANGES_DB: [f64; 3] = [20.0, 30.0, 40.0];
+/// The narrowest and widest range the user can fix the graph at.
+pub const FIXED_RANGE_DB: (f64, f64) = (3.0, 60.0);
 
 thread_local! {
     // Set each draw; read by the hit-testing helpers so points and drags
     // always agree with what is on screen.
     static RANGE_DB: Cell<f64> = const { Cell::new(EQ_RANGE_DB) };
     static RANGE_HELD: Cell<bool> = const { Cell::new(false) };
+    static RANGE_FIXED: Cell<Option<f64>> = const { Cell::new(None) };
 }
 
 fn range_db() -> f64 {
     RANGE_DB.with(Cell::get)
+}
+
+/// Half the vertical range now on screen.
+pub fn shown_range() -> f64 {
+    range_db()
+}
+
+/// The range the user fixed the graph at, or `None` while it fits the EQ.
+pub fn fixed_range() -> Option<f64> {
+    RANGE_FIXED.with(Cell::get)
+}
+
+pub fn fix_range(range: Option<f64>) {
+    let (low, high) = FIXED_RANGE_DB;
+    RANGE_FIXED.with(|cell| cell.set(range.map(|range| range.round().clamp(low, high))));
 }
 
 /// Keep the range while a band is dragged, so the scale never moves under
@@ -153,7 +171,9 @@ pub fn response_graph(
         } else {
             EQ_RANGE_DB
         };
-        let shown_range = if RANGE_HELD.with(Cell::get) {
+        let shown_range = if let Some(range) = fixed_range() {
+            range
+        } else if RANGE_HELD.with(Cell::get) {
             range_db()
         } else {
             fitted_range(base, document.borrow().as_ref(), analysis.borrow().as_ref())
@@ -324,7 +344,9 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
         let label = if db == 0.0 {
             "0".to_owned()
         } else {
-            format!("{db:+.0}").replace('-', "−")
+            // Half of an odd range falls between whole decibels.
+            let digits = usize::from(db.fract() != 0.0);
+            format!("{db:+.digits$}").replace('-', "−")
         };
         let extents = cr.text_extents(&label).ok();
         let label_width = extents.map_or(0.0, |value| value.width());
@@ -360,7 +382,8 @@ fn draw_background(cr: &cairo::Context, width: f64, height: f64, _foreground: (f
     theme::source(cr, theme::palette().dim, 0.9);
     theme::label_font(cr, 10.0);
     let db_width = cr.text_extents("dB").map_or(10.0, |e| e.width());
-    cr.move_to(LEFT - db_width - 12.0, TOP - 14.0);
+    // In the corner, beside the frequencies: the gear is over the numbers.
+    cr.move_to(LEFT - db_width - 12.0, height - 14.0);
     let _ = cr.show_text("dB");
 }
 
@@ -886,8 +909,9 @@ pub fn filter_point_position(
 
 pub fn gain_after_drag(start_gain: f64, delta_y: f64, height: f64) -> f64 {
     let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
-    // A range past the gain knob's shows more but doesn't allow more.
-    let limit = range_db().min(GAIN_LIMIT_DB.max(start_gain.abs()));
+    // A range past the gain knob's shows more but doesn't allow more, and a
+    // band waiting past the edge of a fixed range keeps its gain.
+    let limit = range_db().min(GAIN_LIMIT_DB).max(start_gain.abs());
     (start_gain - delta_y / plot_height * (2.0 * range_db())).clamp(-limit, limit)
 }
 
@@ -1006,6 +1030,30 @@ mod tests {
         RANGE_DB.with(|range| range.set(EQ_RANGE_DB));
         assert_eq!(dragged, GAIN_LIMIT_DB);
         assert_eq!(imported, 30.0);
+    }
+
+    #[test]
+    fn a_band_past_a_fixed_range_keeps_its_gain() {
+        let height = 500.0;
+        let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
+        RANGE_DB.with(|range| range.set(6.0));
+        let sideways = gain_after_drag(10.0, 0.0, height);
+        let down = gain_after_drag(10.0, plot_height / 4.0, height);
+        let within = gain_after_drag(0.0, -plot_height, height);
+        RANGE_DB.with(|range| range.set(EQ_RANGE_DB));
+        assert_eq!(sideways, 10.0);
+        assert_eq!(down, 7.0);
+        assert_eq!(within, 6.0);
+    }
+
+    #[test]
+    fn a_fixed_range_stays_within_its_limits() {
+        fix_range(Some(500.0));
+        assert_eq!(fixed_range(), Some(60.0));
+        fix_range(Some(0.0));
+        assert_eq!(fixed_range(), Some(3.0));
+        fix_range(None);
+        assert_eq!(fixed_range(), None);
     }
 
     #[test]

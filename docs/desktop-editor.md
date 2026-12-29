@@ -68,7 +68,7 @@
   device's volume as a fixed ceiling. **Block volume jumps** stops apps or
   Bluetooth headphones from suddenly raising the volume.
 - Follows your desktop's accent color (GNOME, KDE Plasma, and others), or
-  one you pick from the MASSIVE/EQ menu.
+  one you pick from the gear beside the graph.
 - Tray controls for Waybar, Omarchy, KDE Plasma, and other StatusNotifier bars,
   native Noctalia 4 and 5 panels, and a `massiveeqctl` command for scripts.
 - The header shows the graph sample rate, whether playing audio is resampled
@@ -93,6 +93,9 @@ Escape closes the panel.
 
 The graph shows ±10 dB, or ±20 dB with measurement curves, and widens when a
 band or the EQ curve reaches its edge. It holds still while you drag a band.
+The gear over the dB axis can fix the scale instead, at ±6, ±12, ±20 or a range
+you type (±3 to ±60 dB). Bands past a fixed range sit at its edge and keep their
+gain. The choice is kept for both the Output and Microphone graphs.
 
 To delete a band, double-click its node, right-click its node or chip, or
 press **Delete** or **Backspace** with it selected; the panel's **×** works
@@ -107,7 +110,7 @@ row the chips wrap onto a second, then scroll.
 Profiles with other filter types (high-pass, notch, and so on) still load and
 play; their bands show their type and can be switched to one of the three.
 
-The header holds the **MASSIVE/EQ** appearance menu, the **Output** and
+The header holds the **Output** and
 **Input** tabs, the profile bank (◀ ▾ ▶), undo and redo, **A/B**, the status
 strip, the output picker with its assign action, and the engine switch. The
 footer holds **FILTERS**, **TONE GEN**, **VOLUME**, the bands, the **Bass**,
@@ -355,8 +358,8 @@ each: **blue** for the left ear and frequency, **green** for what you hear
 (the corrected measurement) and gain, **red** for the right ear, Q, and the
 test tone, and **white** for the EQ itself.
 
-The accent color marks what is on or selected. Click the **MASSIVE/EQ**
-wordmark to choose it. **Match desktop** (the default) uses the accent your
+The accent color marks what is on or selected. Choose it from
+the gear beside the graph. **Match desktop** (the default) uses the accent your
 desktop shares through the settings portal, as GNOME and KDE Plasma do, and
 falls back to the display green when it shares none. Pick a preset (including
 the amber and cyan of a fluorescent hi-fi display, and the original orange)

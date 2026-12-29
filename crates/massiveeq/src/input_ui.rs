@@ -1001,7 +1001,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     root.add_css_class("paper");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let (brand, brand_stack) = crate::accent::brand_menu(true);
+    let brand = crate::accent::brand(true);
     header.pack_start(&brand);
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");
@@ -1114,6 +1114,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let graph_overlay = gtk::Overlay::new();
     graph_overlay.set_child(Some(&graph));
     graph_overlay.set_vexpand(true);
+    crate::view_settings::attach(&graph_overlay, &graph);
     managed.append(&graph_overlay);
     // The footer matches the Output view's: a lit power toggle, the band
     // chips ending in +, and menus at the right.
@@ -1467,7 +1468,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         }
     });
     InputView {
-        brand: brand_stack,
+        brand,
         root,
         header,
         status: header_status.clone(),
@@ -1938,7 +1939,7 @@ fn graph_input(state: &Rc<State>) {
     });
     state.ui.graph.add_controller(click);
     let drag = gtk::GestureDrag::new();
-    let origin = Rc::new(Cell::new(None::<(u64, usize, f64, f64)>));
+    let origin = Rc::new(Cell::new(None::<(u64, usize, f64, f64, f64)>));
     drag.connect_drag_begin({
         let s = Rc::downgrade(state);
         let origin = origin.clone();
@@ -1960,7 +1961,12 @@ fn graph_input(state: &Rc<State>) {
                 if let Some(index) = hit {
                     s.select(Some(index));
                 }
-                origin.set(hit.map(|index| (s.graph_epoch.get(), index, x, y)));
+                let gain = |index: usize| {
+                    let document = s.document.borrow();
+                    let filter = document.as_ref().and_then(|doc| doc.filters.get(index));
+                    filter.map_or(0.0, |filter| filter.gain_db)
+                };
+                origin.set(hit.map(|index| (s.graph_epoch.get(), index, x, y, gain(index))));
             }
         }
     });
@@ -1968,7 +1974,7 @@ fn graph_input(state: &Rc<State>) {
         let s = Rc::downgrade(state);
         let origin = origin.clone();
         move |gesture, dx, dy| {
-            if let (Some(s), Some((epoch, index, x, y))) = (s.upgrade(), origin.get())
+            if let (Some(s), Some((epoch, index, x, y, start_gain))) = (s.upgrade(), origin.get())
                 && epoch == s.graph_epoch.get()
                 && let Some((f, g)) = graph::values_at_position(
                     x + dx,
@@ -1978,6 +1984,13 @@ fn graph_input(state: &Rc<State>) {
                 )
             {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
+                // A band waiting past the edge isn't where it is drawn, so
+                // move it by the drag instead of to the pointer.
+                let g = if start_gain.abs() > graph::shown_range() {
+                    graph::gain_after_drag(start_gain, dy, s.ui.graph.height() as f64)
+                } else {
+                    g
+                };
                 s.edit(|p| {
                     if let Some(filter) = p.filters.get_mut(index) {
                         filter.frequency = f;

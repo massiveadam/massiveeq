@@ -90,18 +90,18 @@ shows the estimated latency it adds.
 
 ## Appearance
 
-![The appearance menu under the MASSIVE wordmark](screenshots/accent-menu.png)
+![The view menu under the gear beside the graph](screenshots/accent-menu.png)
 
-The wordmark opens the appearance menu: match the desktop's accent, pick a
-preset, or choose a custom color, and choose whether window buttons always show.
+The gear beside the graph opens the view menu: fit the graph's scale to the EQ or
+fix it, match the desktop's accent, pick a preset, or choose a custom color, and choose whether window buttons always show.
 
 ## Narrow windows
 
 ![The editor at 760 pixels wide](screenshots/narrow-window.png)
 
 In narrow windows the output picker moves into the footer, the footer stacks
-into rows, and the wordmark shortens to M; undo, redo, and the appearance
-menu stay in the header.
+into rows, and the wordmark shortens to M; undo and redo
+stay in the header.
 
 ## Noctalia quick controls
 

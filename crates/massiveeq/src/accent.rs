@@ -364,6 +364,9 @@ fn brand_image(svg: &str, paper: bool, fallback: &str) -> gtk::Widget {
         Ok(pixbuf) => {
             let picture = gtk::Picture::for_paintable(&gtk::gdk::Texture::for_pixbuf(&pixbuf));
             picture.set_can_shrink(false);
+            // Otherwise it asks for more height the wider it could be, and
+            // stretches the whole header.
+            picture.set_content_fit(gtk::ContentFit::ScaleDown);
             picture.set_halign(gtk::Align::Center);
             picture.set_valign(gtk::Align::Center);
             picture.upcast()
@@ -372,11 +375,12 @@ fn brand_image(svg: &str, paper: bool, fallback: &str) -> gtk::Widget {
     }
 }
 
-/// The MASSIVE wordmark also opens the appearance menu.
-pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
+/// The MASSIVE wordmark, or its M where the window is narrow.
+pub fn brand(paper: bool) -> gtk::Stack {
     let brand = gtk::Stack::new();
     brand.set_hhomogeneous(false);
     brand.add_css_class("brand");
+    brand.set_valign(gtk::Align::Center);
     brand.add_named(
         &brand_image(include_str!("../assets/wordmark.svg"), paper, "MASSIVE"),
         Some("wordmark"),
@@ -385,22 +389,13 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
         &brand_image(include_str!("../assets/monogram.svg"), paper, "M"),
         Some("monogram"),
     );
-    let menu = gtk::MenuButton::new();
-    menu.set_child(Some(&brand));
-    menu.add_css_class("brand-menu");
-    menu.set_valign(gtk::Align::Center);
-    menu.set_tooltip_text(Some("Appearance"));
-    menu.update_property(&[gtk::accessible::Property::Label("Appearance")]);
+    brand
+}
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_margin_top(8);
-    content.set_margin_bottom(8);
-    content.set_margin_start(8);
-    content.set_margin_end(8);
-    let title = gtk::Label::new(Some("ACCENT COLOR"));
-    title.add_css_class("panel-title");
-    title.set_xalign(0.0);
-    content.append(&title);
+/// The accent color and window button choices, as sections of a menu.
+pub fn add_appearance(panel: &gtk::Box, popover: &gtk::Popover) {
+    let content = crate::menu::section(panel, "ACCENT COLOR");
+    content.set_spacing(8);
 
     let system = gtk::CheckButton::with_label("Match desktop");
     system.set_tooltip_text(Some(
@@ -454,11 +449,7 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     status.set_max_width_chars(28);
     content.append(&status);
 
-    let buttons_title = gtk::Label::new(Some("WINDOW BUTTONS"));
-    buttons_title.add_css_class("panel-title");
-    buttons_title.set_xalign(0.0);
-    buttons_title.set_margin_top(6);
-    content.append(&buttons_title);
+    let buttons_section = crate::menu::section(panel, "WINDOW BUTTONS");
     let always_buttons = gtk::CheckButton::with_label("Always show");
     always_buttons.set_tooltip_text(Some(
         "Show minimize, maximize and close even when your desktop hides them. \
@@ -473,11 +464,7 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
         );
         apply_window_buttons(always);
     });
-    content.append(&always_buttons);
-
-    let popover = gtk::Popover::new();
-    popover.set_child(Some(&content));
-    menu.set_popover(Some(&popover));
+    buttons_section.append(&always_buttons);
 
     // Reflect the saved choice whenever the menu opens; `syncing` keeps that
     // from being read back as a new choice.
@@ -508,7 +495,7 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     popover.connect_show({
         let sync = sync.clone();
         let always_buttons = always_buttons.clone();
-        // The Output and Input headers each have this menu; show the saved value.
+        // The Output and Input graphs each have this menu; show the saved value.
         move |_| {
             sync();
             always_buttons.set_active(window_buttons_forced());
@@ -543,13 +530,12 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     }
     custom.connect_clicked({
         let popover = popover.clone();
-        let menu = menu.clone();
         move |_| {
             popover.popdown();
             let dialog = gtk::ColorDialog::new();
             dialog.set_title("Accent color");
             dialog.set_with_alpha(false);
-            let window = menu.root().and_downcast::<gtk::Window>();
+            let window = popover.root().and_downcast::<gtk::Window>();
             let start = current();
             let initial = gtk::gdk::RGBA::new(start.0 as f32, start.1 as f32, start.2 as f32, 1.0);
             dialog.choose_rgba(
@@ -571,7 +557,6 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
             );
         }
     });
-    (menu, brand)
 }
 
 #[cfg(test)]
