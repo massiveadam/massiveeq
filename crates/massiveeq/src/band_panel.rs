@@ -2,13 +2,13 @@
 use crate::{PanelSide, graph, knob::Knob, panel_origin, steady_panel_side};
 use gtk::prelude::*;
 use gtk4 as gtk;
+use libadwaita as adw;
 use std::{cell::Cell, rc::Rc};
 
 pub struct Anchor {
     pub index: usize,
     pub frequency: f64,
     pub gain_db: f64,
-    pub graph_dragging: bool,
 }
 
 /// Holds the panel in one place for every band. Off, it follows each node.
@@ -34,6 +34,68 @@ fn saved_pin(key: &str) -> Option<(f64, f64)> {
     let point = value.as_array()?;
     let at = |index: usize| point.get(index)?.as_f64().filter(|value| value.is_finite());
     Some((at(0)?, at(1)?))
+}
+
+/// Space kept between the panel and each side of the graph, together.
+const SIDE_MARGINS: f64 = 16.0;
+
+/// Put the knobs on a row of their own, above the buttons, when the graph is
+/// too narrow for one row. Wrapping alone would split them unevenly.
+pub fn balance_rows(
+    overlay: &gtk::Overlay,
+    panel: &gtk::Box,
+    strip: &adw::WrapBox,
+    kind: &impl IsA<gtk::Widget>,
+    knobs: &gtk::Box,
+) {
+    let overlay = overlay.downgrade();
+    let strip = strip.clone();
+    let kind = kind.clone().upcast::<gtk::Widget>();
+    let knobs = knobs.clone();
+    // Checked each frame like the footer: children can't be reordered while
+    // the overlay is placing them.
+    let last_floor = Cell::new(0.0);
+    panel.add_tick_callback(move |panel, _| {
+        let Some(overlay) = overlay.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        // The panel may have been placed before the playback dock moved.
+        if let Some(graph) = overlay.child().and_downcast::<gtk::DrawingArea>() {
+            let floor = floor_above_overlays(&overlay, &graph, f64::from(graph.height()));
+            if last_floor.replace(floor) != floor {
+                overlay.queue_allocate();
+            }
+        }
+        let (_, natural, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
+        let two_rows = f64::from(natural) > f64::from(overlay.width()) - SIDE_MARGINS;
+        let knobs_first = strip.first_child().as_ref() == Some(knobs.upcast_ref());
+        if two_rows != knobs_first {
+            if two_rows {
+                strip.reorder_child_after(&knobs, None::<&gtk::Widget>);
+            } else {
+                strip.reorder_child_after(&kind, None::<&gtk::Widget>);
+            }
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
+/// The panel's width with its knobs on one row and its buttons on the next.
+fn two_row_width(panel: &gtk::Box, natural: i32, knobs: &gtk::Widget) -> Option<i32> {
+    let strip = panel.first_child().and_downcast::<adw::WrapBox>()?;
+    let spacing = strip.child_spacing();
+    let (mut buttons, mut content) = (-spacing, -spacing);
+    let mut next = strip.first_child();
+    while let Some(child) = next {
+        let (_, width, _, _) = child.measure(gtk::Orientation::Horizontal, -1);
+        content += width + spacing;
+        if &child != knobs {
+            buttons += width + spacing;
+        }
+        next = child.next_sibling();
+    }
+    let (_, knobs, _, _) = knobs.measure(gtk::Orientation::Horizontal, -1);
+    Some(buttons.max(knobs) + natural - content)
 }
 
 /// Keep controls just below or above their node, inside the graph.
@@ -156,6 +218,10 @@ pub fn attach(
     panel.add_controller(drag);
     // Otherwise sit just below or above the node, the same way every time.
     let side = Rc::new(Cell::new(PanelSide::Below));
+    let knob_row = knobs
+        .first()
+        .and_then(|knob| knob.ancestor(adw::WrapBox::static_type()))
+        .and_then(|strip| row_holding(&strip, knobs[0].upcast_ref()));
     overlay.connect_get_child_position({
         let graph = graph.clone();
         let panel = panel.clone();
@@ -171,12 +237,28 @@ pub fn attach(
             // The panel stays above anything floating at the bottom of the
             // graph (the band chips), so it never covers another band's chip.
             let floor = floor_above_overlays(overlay, &graph, height);
-            // Narrow graphs get a narrower panel; its top row wraps to fit.
             let (minimum, natural, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
-            let panel_width = (natural as f64).min(width - 16.0).max(minimum as f64);
+            let available = width - SIDE_MARGINS;
+            let wanted = if f64::from(natural) > available {
+                knob_row
+                    .as_ref()
+                    .and_then(|knobs| two_row_width(&panel, natural, knobs))
+                    .unwrap_or(natural)
+            } else {
+                natural
+            };
+            let panel_width = f64::from(wanted).min(available).max(f64::from(minimum));
             let (_, panel_height, _, _) =
                 panel.measure(gtk::Orientation::Vertical, panel_width as i32);
             let size = (panel_width, panel_height as f64);
+            // It stays under the buttons at the top too, unless the graph is
+            // too short to spare the room.
+            let ceiling = ceiling_below_overlays(overlay, &graph);
+            let ceiling = if floor - ceiling < size.1 * 2.0 + 60.0 {
+                0.0
+            } else {
+                ceiling
+            };
             // A panel moved for one band goes back to automatic placement
             // once another band is picked.
             if pinned
@@ -218,20 +300,52 @@ pub fn attach(
                 .get()
                 .is_some_and(|(placed_index, _)| placed_index == index))
             .then(|| side.get());
-            // Moving the node keeps the panel on its side rather than
-            // letting it hop around under the pointer.
-            let chosen = match previous {
-                Some(previous) if anchor.graph_dragging => previous,
-                _ => steady_panel_side(node, size, (width, floor), previous),
-            };
+            // Moving the node keeps the panel on its side while there is
+            // room, so it changes sides once rather than covering the node.
+            let node = (node.0, node.1 - ceiling);
+            let area = (width, floor - ceiling);
+            let chosen = steady_panel_side(node, size, area, previous);
             side.set(chosen);
-            let (left, top) = panel_origin(chosen, node, size, (width, floor));
+            let (left, top) = panel_origin(chosen, node, size, area);
+            let top = top + ceiling;
             let rectangle =
                 gtk::gdk::Rectangle::new(left as i32, top as i32, panel_width as i32, panel_height);
             placed.set(Some((index, rectangle)));
             Some(rectangle)
         }
     });
+}
+
+/// The direct child of `strip` that `widget` sits in.
+fn row_holding(strip: &gtk::Widget, widget: &gtk::Widget) -> Option<gtk::Widget> {
+    let mut next = strip.first_child();
+    while let Some(child) = next {
+        if widget.is_ancestor(&child) {
+            return Some(child);
+        }
+        next = child.next_sibling();
+    }
+    None
+}
+
+/// Overlay children with this CSS class keep the band panel below them.
+pub const PANEL_CEILING_CLASS: &str = "panel-ceiling";
+
+/// The y in `graph` below every visible overlay child marked
+/// [`PANEL_CEILING_CLASS`], or 0 when there is none.
+fn ceiling_below_overlays(overlay: &gtk::Overlay, graph: &gtk::DrawingArea) -> f64 {
+    let mut ceiling = 0.0_f64;
+    let mut next = overlay.first_child();
+    while let Some(widget) = next {
+        if widget.has_css_class(PANEL_CEILING_CLASS)
+            && widget.is_visible()
+            && let Some(bounds) = widget.compute_bounds(graph)
+        {
+            ceiling = ceiling.max(f64::from(bounds.y() + bounds.height()));
+        }
+        next = widget.next_sibling();
+    }
+    ceiling
 }
 
 /// Overlay children with this CSS class keep the band panel above them.

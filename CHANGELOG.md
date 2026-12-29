@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Linux:** the graph can be fixed at ±10, 20, 30 or 40 dB in the appearance menu.
+- **Linux:** the graph widens past ±10 dB when a band or the EQ curve needs the room, and narrows again after.
+- **Linux:** narrow windows have more room: the playback controls sit under the graph instead of over it, and the band panel is smaller and stays clear of its band and the TARGET and IR buttons.
 - **Linux:** pin the band panel to keep it in one place for every band.
 - **Linux:** **AUTO GAIN** beside the Output knob switches a profile to a manual preamp. The −1 dBFS limiter stays on. Android and macOS play these profiles the same way.
 - **Linux:** `massiveeqctl assign` accepts `default` for the current output and profile names, for keyboard shortcuts.

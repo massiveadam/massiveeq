@@ -646,7 +646,7 @@ fn build_ui(app: &adw::Application) {
     graph.update_property(&[
         gtk::accessible::Property::Label("Frequency response graph"),
         gtk::accessible::Property::Description(
-            "Logarithmic 20 hertz to 20 kilohertz response. The Appearance menu sets the decibel range. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
+            "Logarithmic 20 hertz to 20 kilohertz response. The decibel range widens to fit the EQ. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
         ),
     ]);
     graph.set_vexpand(true);
@@ -785,7 +785,11 @@ fn build_ui(app: &adw::Application) {
     let main_stack = gtk::Stack::new();
     main_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     main_stack.set_transition_duration(120);
-    main_stack.add_named(&graph_overlay, Some("graph"));
+    // The graph, with room under it for the playback dock on narrow windows.
+    let graph_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    graph_overlay.set_vexpand(true);
+    graph_page.append(&graph_overlay);
+    main_stack.add_named(&graph_page, Some("graph"));
     let text_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     text_page.add_css_class("text-page");
     text_scroll.set_vexpand(true);
@@ -911,6 +915,7 @@ fn build_ui(app: &adw::Application) {
     // impulse response. They sit over the plot's top left and open down.
     let layers = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     layers.add_css_class("graph-layers");
+    layers.add_css_class(band_panel::PANEL_CEILING_CLASS);
     layers.set_halign(gtk::Align::Start);
     layers.set_valign(gtk::Align::Start);
     layers.set_margin_start(graph::LEFT as i32);
@@ -918,6 +923,9 @@ fn build_ui(app: &adw::Application) {
     layers.append(&curves_ui.menu);
     layers.append(&ir_menu);
     graph_overlay.add_overlay(&layers);
+    // On a window too short for both, the band panel covers these buttons
+    // instead of showing through them.
+    layers.insert_after(&graph_overlay, graph_overlay.child().as_ref());
     // The curve legend continues the row, after the buttons.
     layers.connect_map({
         let model = model.clone();
@@ -1005,6 +1013,10 @@ fn build_ui(app: &adw::Application) {
     plot_controls.append(&listen_group);
     plot_controls.append(&volume_ui.menu);
     plot_controls.append(&comparison_ui.menu);
+    // On narrow windows the output picker and its action move here from the
+    // header. One box, so they wrap together.
+    let dock_output = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    plot_controls.append(&dock_output);
     plot_foot.append(&plot_controls);
     // Footer, as on a plugin: the bands, then the macro knobs and the
     // secondary editors.
@@ -1123,22 +1135,22 @@ fn build_ui(app: &adw::Application) {
     for breakpoint in [&narrow, &compact, &tiny] {
         breakpoint.connect_apply({
             let device_slot = device_slot.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let device_drop = device_drop.clone();
             move |_| {
                 if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
                     device_slot.remove(&device_drop);
-                    plot_controls.append(&device_drop);
+                    dock_output.append(&device_drop);
                 }
             }
         });
         breakpoint.connect_unapply({
             let device_slot = device_slot.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                    plot_controls.remove(&device_drop);
+                if device_drop.parent().as_ref() == Some(dock_output.upcast_ref()) {
+                    dock_output.remove(&device_drop);
                     device_slot.append(&device_drop);
                 }
             }
@@ -1147,27 +1159,61 @@ fn build_ui(app: &adw::Application) {
         // leaves room for Save.
         breakpoint.add_setter(&device_slot, "visible", Some(&false.to_value()));
     }
+    // A narrow graph has no room to spare, so the dock gets its own row
+    // under it instead of covering the curve.
+    for breakpoint in [&compact, &tiny] {
+        breakpoint.connect_apply({
+            let graph_overlay = graph_overlay.clone();
+            let graph_page = graph_page.clone();
+            let plot_foot = plot_foot.clone();
+            move |_| {
+                if plot_foot.parent().as_ref() == Some(graph_overlay.upcast_ref()) {
+                    graph_overlay.remove_overlay(&plot_foot);
+                    graph_page.append(&plot_foot);
+                    plot_foot.add_css_class("docked");
+                }
+            }
+        });
+        breakpoint.connect_unapply({
+            let graph_overlay = graph_overlay.clone();
+            let graph_page = graph_page.clone();
+            let plot_foot = plot_foot.clone();
+            move |_| {
+                if plot_foot.parent().as_ref() == Some(graph_page.upcast_ref()) {
+                    graph_page.remove(&plot_foot);
+                    graph_overlay.add_overlay(&plot_foot);
+                    // Back under the band panel, not over it.
+                    plot_foot.insert_after(&graph_overlay, graph_overlay.child().as_ref());
+                    plot_foot.remove_css_class("docked");
+                }
+            }
+        });
+        breakpoint.add_setter(&plot_controls, "child-spacing", Some(&6.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-start", Some(&22.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-end", Some(&22.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-bottom", Some(&14.to_value()));
+    }
     // The narrowest header also hands the output's action to the dock, so
     // the picker and Apply/Unassign stay side by side.
     for breakpoint in [&compact, &tiny] {
         breakpoint.connect_apply({
             let output_group = output_group.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let assign_button = assign_button.clone();
             move |_| {
                 if assign_button.parent().as_ref() == Some(output_group.upcast_ref()) {
                     output_group.remove(&assign_button);
-                    plot_controls.append(&assign_button);
+                    dock_output.append(&assign_button);
                 }
             }
         });
         breakpoint.connect_unapply({
             let output_group = output_group.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let assign_button = assign_button.clone();
             move |_| {
-                if assign_button.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                    plot_controls.remove(&assign_button);
+                if assign_button.parent().as_ref() == Some(dock_output.upcast_ref()) {
+                    dock_output.remove(&assign_button);
                     output_group.append(&assign_button);
                 }
             }
@@ -2492,6 +2538,7 @@ fn wire_actions(
         move |_, x, y| {
             graph.grab_focus();
             model.graph_dragging.set(true);
+            graph::hold_range(true);
             tone_drag.set(None);
             if let Some(listener) = model
                 .graph_tone
@@ -2667,6 +2714,7 @@ fn wire_actions(
         let convolution_ui = convolution_ui.clone();
         move |_, _, _| {
             model.graph_dragging.set(false);
+            graph::hold_range(false);
             graph.set_cursor_from_name(if tone_cursor_active(&model) {
                 Some("col-resize")
             } else if model.overlay.borrow().hovered.is_some() {
@@ -5263,7 +5311,7 @@ enum PanelSide {
 }
 
 /// Gap between the node and the panel, in px.
-const PANEL_GAP: f64 = 20.0;
+const PANEL_GAP: f64 = 32.0;
 /// Keep the panel this far inside the graph, in px.
 const PANEL_MARGIN: f64 = 8.0;
 
@@ -5345,7 +5393,7 @@ fn build_band_editor(
     add: &gtk::Button,
 ) {
     // One strip: filter type, the three knobs, then ear, power and delete.
-    // It wraps onto a second line when the graph is too narrow.
+    // On a narrow graph the knobs take one row and the buttons another.
     let strip = adw::WrapBox::builder()
         .child_spacing(14)
         .line_spacing(8)
@@ -5422,6 +5470,7 @@ fn build_band_editor(
     }
     strip.append(&knobs);
     strip.append(&top);
+    crate::band_panel::balance_rows(overlay, &root, &strip, &kind.root, &knobs);
     root.set_visible(false);
     overlay.add_overlay(&root);
     // Clicks on the panel leave keyboard focus on the graph, so the arrow
@@ -5449,7 +5498,6 @@ fn build_band_editor(
                     index,
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
-                    graph_dragging: model.graph_dragging.get(),
                 })
             }
         },
@@ -7788,6 +7836,13 @@ fn install_css() {
             border-radius: 6px;
             box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
             padding: 10px;
+        }
+
+        .plot-dock.docked {
+            background: none;
+            border: none;
+            box-shadow: none;
+            padding: 0;
         }
 
         .plot-controls button,

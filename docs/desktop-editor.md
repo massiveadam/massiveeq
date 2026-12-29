@@ -91,8 +91,8 @@ wheel, and reset on double-click; the panel holds still while you work in it.
 Drag the panel to move it, and press its pin to keep it there for every band.
 Escape closes the panel.
 
-The graph shows ±10 dB, or ±20 dB with measurement curves. To fix it at ±10,
-20, 30 or 40 dB, open the appearance menu and choose a **Graph range**.
+The graph shows ±10 dB, or ±20 dB with measurement curves, and widens when a
+band or the EQ curve reaches its edge. It holds still while you drag a band.
 
 To delete a band, double-click its node, right-click its node or chip, or
 press **Delete** or **Backspace** with it selected; the panel's **×** works
@@ -112,7 +112,8 @@ The header holds the **MASSIVE/EQ** appearance menu, the **Output** and
 strip, the output picker with its assign action, and the engine switch. The
 footer holds **FILTERS**, **TONE GEN**, **VOLUME**, the bands, the **Bass**,
 **Tilt**, and **Output** knobs, and **TEXT**, **IR**, and **CURVES**. Narrow
-windows stack the footer, then shorten the wordmark to **M/EQ**. While **FILTERS** or
+windows stack the footer, then shorten the wordmark to **M/EQ** and move the
+playback controls from the graph to a row under it. While **FILTERS** or
 the engine is off, the graph dims: it shows the EQ you would hear, not what
 is playing.
 

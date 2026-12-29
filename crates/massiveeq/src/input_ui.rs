@@ -1246,6 +1246,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     strip.append(&kind.root);
     strip.append(&knobs);
     strip.append(&top);
+    crate::band_panel::balance_rows(&graph_overlay, &selected_box, &strip, &kind.root, &knobs);
     selected_box.set_visible(false);
     graph_overlay.add_overlay(&selected_box);
     let voice_box = crate::menu::panel("Voice processing", None);
@@ -1400,7 +1401,6 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
                     index,
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
-                    graph_dragging: state.dragging.get(),
                 })
             }
         },
@@ -1951,6 +1951,7 @@ fn graph_input(state: &Rc<State>) {
                 });
 
                 s.dragging.set(hit.is_some());
+                graph::hold_range(hit.is_some());
                 s.history.borrow_mut().checkpoint();
                 if let Some(index) = hit {
                     s.select(Some(index));
@@ -1989,6 +1990,7 @@ fn graph_input(state: &Rc<State>) {
             origin.set(None);
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
+                graph::hold_range(false);
                 s.history.borrow_mut().checkpoint();
             }
         }
@@ -1999,6 +2001,7 @@ fn graph_input(state: &Rc<State>) {
             origin.set(None);
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
+                graph::hold_range(false);
                 s.history.borrow_mut().checkpoint();
             }
         }
