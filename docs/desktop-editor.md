@@ -113,7 +113,8 @@ strip, the output picker with its assign action, and the engine switch. The
 footer holds **FILTERS**, **TONE GEN**, **VOLUME**, the bands, the **Bass**,
 **Tilt**, and **Output** knobs, and **TEXT**, **IR**, and **CURVES**. Narrow
 windows stack the footer, then shorten the wordmark to **M/EQ** and move the
-playback controls from the graph to a row under it. While **FILTERS** or
+playback controls from the graph to a row under it, and
+the narrowest put the profile controls on a second header row. While **FILTERS** or
 the engine is off, the graph dims: it shows the EQ you would hear, not what
 is playing.
 

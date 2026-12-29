@@ -140,6 +140,8 @@ struct State {
 pub struct InputView {
     pub root: adw::ToolbarView,
     pub header: adw::HeaderBar,
+    /// The wordmark, or the monogram on narrow windows.
+    pub brand: gtk::Stack,
     /// The status strip; packed by the caller after the workspace switcher.
     pub status: gtk::Label,
     /// Undo and redo; packed by the caller after the workspace switcher.
@@ -999,7 +1001,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     root.add_css_class("paper");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let (brand, _) = crate::accent::brand_menu(true);
+    let (brand, brand_stack) = crate::accent::brand_menu(true);
     header.pack_start(&brand);
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");
@@ -1012,6 +1014,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let engine = gtk::ToggleButton::new();
     engine.set_icon_name("system-shutdown-symbolic");
     engine.add_css_class("power");
+    engine.set_valign(gtk::Align::Center);
     engine.set_tooltip_text(Some(
         "Microphone processing. Playback has its own Engine switch.",
     ));
@@ -1464,6 +1467,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         }
     });
     InputView {
+        brand: brand_stack,
         root,
         header,
         status: header_status.clone(),
@@ -1991,6 +1995,7 @@ fn graph_input(state: &Rc<State>) {
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
                 graph::hold_range(false);
+                s.ui.graph.queue_draw();
                 s.history.borrow_mut().checkpoint();
             }
         }
@@ -2002,6 +2007,7 @@ fn graph_input(state: &Rc<State>) {
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
                 graph::hold_range(false);
+                s.ui.graph.queue_draw();
                 s.history.borrow_mut().checkpoint();
             }
         }

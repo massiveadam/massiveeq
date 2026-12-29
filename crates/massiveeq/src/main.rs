@@ -590,10 +590,20 @@ fn build_ui(app: &adw::Application) {
     preset.add_css_class("preset");
     preset.set_valign(gtk::Align::Center);
     preset.append(&profile_menu);
-    header.pack_start(&preset);
+    // The picker, undo, redo and Save travel together: in the header, or on a
+    // row of their own under it when the window is narrow.
+    let profile_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    profile_bar.append(&preset);
+    let profile_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    profile_slot.append(&profile_bar);
+    header.pack_start(&profile_slot);
+    let profile_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    profile_row.add_css_class("profile-row");
+    profile_row.set_visible(false);
+    toolbar.add_top_bar(&profile_row);
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
-    header.pack_start(&history_box);
+    profile_bar.append(&history_box);
     // Shown while the open profile has unsaved edits; wired in wire_actions.
     let save_button = gtk::Button::with_label("Save");
     save_button.add_css_class("save-button");
@@ -605,7 +615,7 @@ fn build_ui(app: &adw::Application) {
     revert_button.add_css_class("popover-action");
     revert_button.set_tooltip_text(Some("Throw away unsaved edits to this profile"));
     revert_button.set_visible(false);
-    header.pack_start(&save_button);
+    profile_bar.append(&save_button);
     *model.save_ui.borrow_mut() = Some(SaveUi {
         save: save_button,
         revert: revert_button,
@@ -1037,6 +1047,8 @@ fn build_ui(app: &adw::Application) {
     let input_view = input_ui::build(&window);
     let workspaces = gtk::Stack::new();
     workspaces.set_transition_type(gtk::StackTransitionType::Crossfade);
+    // Each view sets its own minimum width.
+    workspaces.set_hhomogeneous(false);
     workspaces.add_titled(&toolbar, Some("output"), "Output");
     workspaces.add_titled(&input_view.root, Some("input"), "Input");
     output_switcher.set_stack(Some(&workspaces));
@@ -1085,14 +1097,47 @@ fn build_ui(app: &adw::Application) {
         820.0,
         adw::LengthUnit::Px,
     ));
-    // Below 680 px the header drops undo and redo too (Ctrl+Z and
-    // Ctrl+Shift+Z still work), and the footer always stacks.
+    // Below 720 px the profile controls get a row under the header, and the
+    // footer always stacks.
     let tiny = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        680.0,
+        720.0,
         adw::LengthUnit::Px,
     ));
-    tiny.add_setter(&history_box, "visible", Some(&false.to_value()));
+    tiny.connect_apply({
+        let profile_bar = profile_bar.clone();
+        let profile_slot = profile_slot.clone();
+        let profile_row = profile_row.clone();
+        move |_| {
+            if profile_bar.parent().as_ref() == Some(profile_slot.upcast_ref()) {
+                profile_slot.remove(&profile_bar);
+                profile_row.append(&profile_bar);
+            }
+        }
+    });
+    tiny.connect_unapply({
+        let profile_bar = profile_bar.clone();
+        let profile_slot = profile_slot.clone();
+        let profile_row = profile_row.clone();
+        move |_| {
+            if profile_bar.parent().as_ref() == Some(profile_row.upcast_ref()) {
+                profile_row.remove(&profile_bar);
+                profile_slot.append(&profile_bar);
+            }
+        }
+    });
+    tiny.add_setter(&profile_slot, "visible", Some(&false.to_value()));
+    tiny.add_setter(&profile_row, "visible", Some(&true.to_value()));
+    for widget in [
+        profile_bar.upcast_ref::<gtk::Widget>(),
+        preset.upcast_ref(),
+        profile_menu.upcast_ref(),
+    ] {
+        tiny.add_setter(widget, "hexpand", Some(&true.to_value()));
+    }
+    tiny.add_setter(&input_view.status, "visible", Some(&false.to_value()));
+    tiny.add_setter(&footer_end, "spacing", Some(&12.to_value()));
+    tiny.add_setter(&macro_knobs, "spacing", Some(&8.to_value()));
     for breakpoint in [&crowded, &narrow, &compact, &tiny] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&update_caption, "visible", Some(&false.to_value()));
@@ -1126,6 +1171,11 @@ fn build_ui(app: &adw::Application) {
     for breakpoint in [&compact, &tiny] {
         breakpoint.add_setter(
             &brand_stack,
+            "visible-child-name",
+            Some(&"monogram".to_value()),
+        );
+        breakpoint.add_setter(
+            &input_view.brand,
             "visible-child-name",
             Some(&"monogram".to_value()),
         );
@@ -2715,6 +2765,8 @@ fn wire_actions(
         move |_, _, _| {
             model.graph_dragging.set(false);
             graph::hold_range(false);
+            // The pointer may be off the graph, where nothing else redraws it.
+            graph.queue_draw();
             graph.set_cursor_from_name(if tone_cursor_active(&model) {
                 Some("col-resize")
             } else if model.overlay.borrow().hovered.is_some() {
@@ -7392,6 +7444,12 @@ fn install_css() {
             padding-bottom: 6px;
         }
 
+        .profile-row {
+            background-color: @ground;
+            border-bottom: 1px solid @rule;
+            padding: 8px 22px;
+        }
+
         .workspace-switcher {
             border: 1px solid @edge;
             border-radius: 4px;
@@ -7496,10 +7554,6 @@ fn install_css() {
             font-weight: 500;
             min-height: 30px;
             padding: 0 11px;
-        }
-
-        .bar-menu > button {
-            margin-left: 6px;
         }
 
         /* The picker (dot and output) and its action read as one joined
