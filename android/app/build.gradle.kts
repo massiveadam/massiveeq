@@ -9,7 +9,10 @@ val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
 val ndkVersionName = "30.0.16248370"
 val cargoHome = System.getenv("CARGO_HOME")?.let(::File)?.absoluteFile
     ?: File(System.getProperty("user.home"), ".cargo")
-val cargo = System.getenv("CARGO") ?: cargoHome.resolve("bin/cargo").path
+// rustup puts cargo in CARGO_HOME; a distro's rustup package puts it on PATH.
+val cargo = System.getenv("CARGO")
+    ?: cargoHome.resolve("bin/cargo").takeIf(File::exists)?.path
+    ?: "cargo"
 val inheritedRustFlags = System.getenv("CARGO_ENCODED_RUSTFLAGS")?.split('\u001f')
     ?: System.getenv("RUSTFLAGS").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
 // Rust includes source paths in panic messages, even in stripped release libraries.
