@@ -98,7 +98,8 @@ against its own APK.
 
 Keep public tags and APKs immutable so the release URL stays usable for
 reproducibility checks. Keep the F-Droid recipe in sync with build inputs in
-`android.yml`, `android/app/build.gradle.kts`, and `android/native/build-deps.sh`.
+`android.yml`, `android/app/build.gradle.kts`, `android/rust-toolchain.toml`,
+and `android/native/build-deps.sh`.
 The recipe pins the release certificate in `AllowedAPKSigningKeys`.
 
 ### Match the APK signing layout
