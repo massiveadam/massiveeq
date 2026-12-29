@@ -9,7 +9,10 @@ val rustJniDir = layout.buildDirectory.dir("rustJniLibs")
 val ndkVersionName = "30.0.16248370"
 val cargoHome = System.getenv("CARGO_HOME")?.let(::File)?.absoluteFile
     ?: File(System.getProperty("user.home"), ".cargo")
-val cargo = System.getenv("CARGO") ?: cargoHome.resolve("bin/cargo").path
+// rustup puts cargo in CARGO_HOME; a distro's rustup package puts it on PATH.
+val cargo = System.getenv("CARGO")
+    ?: cargoHome.resolve("bin/cargo").takeIf(File::exists)?.path
+    ?: "cargo"
 val inheritedRustFlags = System.getenv("CARGO_ENCODED_RUSTFLAGS")?.split('\u001f')
     ?: System.getenv("RUSTFLAGS").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
 // Rust includes source paths in panic messages, even in stripped release libraries.
@@ -27,8 +30,8 @@ android {
         applicationId = "io.github.massiveadam.massiveeq"
         minSdk = 33
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.2.1"
+        versionCode = 17
+        versionName = "0.2.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -87,7 +90,8 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     inputs.file(dependencyScript)
     inputs.property("ndkVersion", ndkVersionName)
     inputs.file(ndkDir.resolve("source.properties"))
-    workingDir = repoRoot
+    // Rust reads the pinned toolchain from android/rust-toolchain.toml.
+    workingDir = rootDir
     environment("ANDROID_NDK_HOME", ndkDir.absolutePath)
     environment("CARGO_ENCODED_RUSTFLAGS", rustFlags)
     commandLine(
@@ -97,6 +101,7 @@ val cargoNdk = tasks.register<Exec>("cargoNdk") {
     )
     inputs.files(fileTree(repoRoot.resolve("crates")) { include("**/*.rs", "**/Cargo.toml") })
     inputs.files(repoRoot.resolve("Cargo.toml"), repoRoot.resolve("Cargo.lock"))
+    inputs.file(rootDir.resolve("rust-toolchain.toml"))
     inputs.property("rustFlags", rustFlags)
     outputs.dir(rustJniDir)
 }

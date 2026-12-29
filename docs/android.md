@@ -146,8 +146,8 @@ for MassiveEQ's response to the seven-filter preset.
 ## Building
 
 Requires JDK 21, Android SDK 37.2, NDK `30.0.16248370`, CMake 3.20 or later,
-Rust with the `aarch64-linux-android` and `x86_64-linux-android` targets, and
-`cargo-ndk` 4.1.2.
+rustup, and `cargo-ndk` 4.1.2. `android/rust-toolchain.toml` pins the Rust
+version and its Android targets.
 
 ```sh
 cd android
