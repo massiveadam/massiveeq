@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-29
 
 - **Linux:** the graph widens past ±10 dB when a band or the EQ curve needs the room, and narrows again after.
 - **Linux:** windows as narrow as 450 px fit without scrolling sideways. The profile controls get their own row there, the playback controls sit under the graph instead of over it, and the band panel is smaller and stays clear of its band and the TARGET and IR buttons.
 - **Linux:** pin the band panel to keep it in one place for every band.
-- **Linux:** **AUTO GAIN** beside the Output knob switches a profile to a manual preamp. The −1 dBFS limiter stays on. Android and macOS play these profiles the same way.
+- **Linux:** **AUTO GAIN** beside the Output knob switches a profile to a manual preamp. The −1 dBFS limiter stays on. macOS plays these profiles the same way, and Android will from its next release; until then it uses automatic gain for them.
 - **Linux:** `massiveeqctl assign` accepts `default` for the current output and profile names, for keyboard shortcuts.
 - **Linux:** the preamp readout updates at once after undo and Bass or Tilt changes.
 - **macOS:** `massiveeqctl set-filter` now changes the sound on every output using the profile, not only the default one.
