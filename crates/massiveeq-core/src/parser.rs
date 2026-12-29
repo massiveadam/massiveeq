@@ -38,6 +38,10 @@ struct ParserState {
 /// APO hosts ignore it and simply run the shelves as ordinary filters.
 const TILT_MARKER: &str = "# MassiveEQ tilt:";
 
+/// Comment that turns off automatic gain for a profile. Other APO hosts
+/// ignore it, and apply the preamp as written anyway.
+const MANUAL_PREAMP_MARKER: &str = "# MassiveEQ preamp: manual";
+
 pub fn parse_file(path: impl AsRef<Path>) -> Result<ProfileDocument, ParseError> {
     let path = path.as_ref();
     let name = path
@@ -153,6 +157,10 @@ fn parse_lines(
             .filter(|value| value.is_finite() && value.abs() <= MAX_TILT_DB_PER_OCTAVE)
         {
             state.tilt = Some((slope, profile.filters.len()));
+            continue;
+        }
+        if line == MANUAL_PREAMP_MARKER {
+            profile.manual_preamp = true;
             continue;
         }
         if line.is_empty() || line.starts_with('#') {
@@ -687,6 +695,10 @@ pub fn serialize_profile(profile: &ProfileDocument) -> String {
     // graph, and this text agree; a Channel: line is written whenever the
     // channel changes.
     let mut out = format!("# MassiveEQ profile: {}\n", profile.name);
+    if profile.manual_preamp {
+        out.push_str(MANUAL_PREAMP_MARKER);
+        out.push('\n');
+    }
     let mut current = None;
     let switch = |out: &mut String, current: &mut Option<ChannelSelection>, channel| {
         if *current != Some(channel) {
@@ -977,5 +989,17 @@ Filter 3: OFF HSC Fc 8000 Hz Gain -1.5 dB Q 0.8
         let profile = parse_file(temp.path().join("root.txt")).unwrap();
         assert!(profile.is_activatable());
         assert_eq!(profile.filters.len(), 1);
+    }
+
+    #[test]
+    fn manual_preamp_survives_a_round_trip() {
+        let text =
+            "# MassiveEQ preamp: manual\nPreamp: -3 dB\nFilter: ON PK Fc 100 Hz Gain 6 dB Q 1\n";
+        let profile = parse_text("Manual", text);
+        assert!(profile.manual_preamp);
+        let saved = serialize_profile(&profile);
+        assert!(parse_text("Manual", &saved).manual_preamp);
+        assert!(!parse_text("Auto", "Preamp: -3 dB\n").manual_preamp);
+        assert!(!serialize_profile(&parse_text("Auto", "Preamp: -3 dB\n")).contains("manual"));
     }
 }

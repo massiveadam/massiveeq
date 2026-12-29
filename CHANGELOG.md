@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Linux:** the graph can be fixed at ±10, 20, 30 or 40 dB in the appearance menu.
+- **Linux:** pin the band panel to keep it in one place for every band.
+- **Linux:** **AUTO GAIN** beside the Output knob switches a profile to a manual preamp. The −1 dBFS limiter stays on. Android and macOS play these profiles the same way.
+- **Linux:** `massiveeqctl assign` accepts `default` for the current output and profile names, for keyboard shortcuts.
+- **Linux:** the preamp readout updates at once after undo and Bass or Tilt changes.
+
 - **Android:** in Playback capture mode, the main screen now says why sound is not being processed.
 
 - Android reuses unchanged impulse files during edits and checks stable playback routes less often.

@@ -65,6 +65,21 @@ impl Client {
             .context("could not update output filters")
     }
 
+    /// The key of an output given as its key or `default`.
+    async fn output(&self, output: &str) -> Result<String> {
+        if output != "default" {
+            return Ok(output.to_owned());
+        }
+        let devices: Vec<DeviceInfo> = self.call_json("ListDevices", &()).await?;
+        massiveeqctl::default_output(&devices).ok_or_else(|| anyhow!("no default output found"))
+    }
+
+    /// The id of a profile given as its id or name.
+    async fn profile(&self, profile: &str) -> Result<String> {
+        let profiles: Vec<ProfileInfo> = self.call_json("ListProfiles", &()).await?;
+        massiveeqctl::find_profile(&profiles, profile).map_err(|error| anyhow!(error))
+    }
+
     async fn assign(&self, device_key: &str, profile_id: &str) -> Result<()> {
         self.proxy()
             .await?
@@ -165,13 +180,15 @@ async fn run() -> Result<()> {
             device_key,
             profile_id,
         } => {
-            Client::connect()
-                .await?
-                .assign(&device_key, &profile_id)
-                .await?
+            let client = Client::connect().await?;
+            let device_key = client.output(&device_key).await?;
+            let profile_id = client.profile(&profile_id).await?;
+            client.assign(&device_key, &profile_id).await?
         }
         Command::Unassign { device_key } => {
-            Client::connect().await?.assign(&device_key, "").await?
+            let client = Client::connect().await?;
+            let device_key = client.output(&device_key).await?;
+            client.assign(&device_key, "").await?
         }
         Command::Compare {
             device_key,

@@ -23,10 +23,19 @@ thread_local! {
     // Set each draw; read by the hit-testing helpers so points and drags
     // always agree with what is on screen.
     static RANGE_DB: Cell<f64> = const { Cell::new(EQ_RANGE_DB) };
+    static FIXED_RANGE_DB: Cell<Option<f64>> = const { Cell::new(None) };
 }
 
 fn range_db() -> f64 {
     RANGE_DB.with(Cell::get)
+}
+
+/// The ranges offered in the Appearance menu, besides automatic.
+pub const RANGES_DB: [u32; 4] = [10, 20, 30, 40];
+
+/// Fix every graph's half range, or `None` to fit it to what is shown.
+pub fn set_fixed_range(range: Option<u32>) {
+    FIXED_RANGE_DB.with(|fixed| fixed.set(range.map(f64::from)));
 }
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
@@ -96,17 +105,23 @@ pub fn response_graph(
             foreground.blue() as f64,
         );
         let overlay_state = overlay.borrow();
-        RANGE_DB.with(|range| {
-            range.set(if overlay_state.has_curves() {
-                CURVE_RANGE_DB
-            } else {
-                EQ_RANGE_DB
-            })
-        });
+        let automatic = if overlay_state.has_curves() {
+            CURVE_RANGE_DB
+        } else {
+            EQ_RANGE_DB
+        };
+        let shown_range = FIXED_RANGE_DB.with(Cell::get).unwrap_or(automatic);
+        RANGE_DB.with(|range| range.set(shown_range));
         draw_background(context, width, height, foreground);
         if !overlay_state.hidden {
             let analysis = analysis.borrow();
-            let key = (width, height, theme::palette(), widget.scale_factor());
+            let key = (
+                width,
+                height,
+                theme::palette(),
+                widget.scale_factor(),
+                shown_range,
+            );
             let mut cached = cache.borrow_mut();
             if let Some((old, _, _, _)) = cached.as_mut() {
                 old.hovered = overlay_state.hovered;
@@ -816,7 +831,9 @@ pub fn filter_point_position(
 
 pub fn gain_after_drag(start_gain: f64, delta_y: f64, height: f64) -> f64 {
     let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
-    (start_gain - delta_y / plot_height * (2.0 * range_db())).clamp(-range_db(), range_db())
+    // A range past the gain knob's shows more but doesn't allow more.
+    let limit = range_db().min(GAIN_LIMIT_DB.max(start_gain.abs()));
+    (start_gain - delta_y / plot_height * (2.0 * range_db())).clamp(-limit, limit)
 }
 
 pub fn values_at_position(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f64)> {
@@ -922,6 +939,18 @@ mod tests {
         );
         assert_eq!(gain_after_drag(0.0, -plot_height / 2.0, height), 10.0);
         assert_eq!(gain_after_drag(0.0, plot_height / 2.0, height), -10.0);
+    }
+
+    #[test]
+    fn a_wide_range_does_not_drag_past_the_gain_knob() {
+        let height = 500.0;
+        let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
+        RANGE_DB.with(|range| range.set(40.0));
+        let dragged = gain_after_drag(0.0, -plot_height / 2.0, height);
+        let imported = gain_after_drag(30.0, -plot_height / 2.0, height);
+        RANGE_DB.with(|range| range.set(EQ_RANGE_DB));
+        assert_eq!(dragged, GAIN_LIMIT_DB);
+        assert_eq!(imported, 30.0);
     }
 
     #[test]

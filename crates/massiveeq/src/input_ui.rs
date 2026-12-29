@@ -1234,7 +1234,9 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     remove.set_tooltip_text(Some("Remove input band"));
     remove.set_focus_on_click(false);
     kind.root.set_valign(gtk::Align::Center);
+    let pin = crate::band_panel::pin_button();
     top.append(&band_enabled);
+    top.append(&pin);
     top.append(&remove);
     let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     knobs.set_valign(gtk::Align::Center);
@@ -1386,6 +1388,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
             &state.ui.gain.knob,
             &state.ui.q.knob,
         ],
+        (&pin, "input_panel_pin"),
         {
             let state = Rc::downgrade(&state);
             move || {

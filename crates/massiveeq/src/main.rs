@@ -57,6 +57,7 @@ struct Model {
     /// Counts slider moves, so only the last of a drag is saved.
     adjustment_generation: Cell<u64>,
     curve_context: RefCell<Option<gtk::Label>>,
+    analysis_label: RefCell<Option<gtk::Label>>,
     curves_ui: RefCell<Option<Rc<CurvesUi>>>,
     history: RefCell<editing::History>,
     reference: RefCell<Option<editing::Snapshot>>,
@@ -275,6 +276,7 @@ fn build_ui(app: &adw::Application) {
         applying_adjustment: Cell::new(false),
         adjustment_generation: Cell::new(0),
         curve_context: RefCell::new(None),
+        analysis_label: RefCell::new(None),
         curves_ui: RefCell::new(None),
         history: RefCell::new(editing::History::default()),
         reference: RefCell::new(None),
@@ -644,7 +646,7 @@ fn build_ui(app: &adw::Application) {
     graph.update_property(&[
         gtk::accessible::Property::Label("Frequency response graph"),
         gtk::accessible::Property::Description(
-            "Logarithmic 20 hertz to 20 kilohertz response from minus 10 to plus 10 decibels. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
+            "Logarithmic 20 hertz to 20 kilohertz response. The Appearance menu sets the decibel range. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
         ),
     ]);
     graph.set_vexpand(true);
@@ -673,6 +675,7 @@ fn build_ui(app: &adw::Application) {
     let analysis_label = gtk::Label::new(Some("AUTO PREAMP —"));
     analysis_label.add_css_class("readouts");
     analysis_label.set_halign(gtk::Align::End);
+    *model.analysis_label.borrow_mut() = Some(analysis_label.clone());
     let compact_latency = gtk::Label::new(None);
     compact_latency.add_css_class("readouts");
     compact_latency.set_halign(gtk::Align::End);
@@ -1220,6 +1223,7 @@ fn build_ui(app: &adw::Application) {
     macro_knobs.append(&listening_controls.bass.root);
     macro_knobs.append(&listening_controls.tilt.root);
     macro_knobs.append(&output.root);
+    macro_knobs.append(&listening_controls.manual_preamp);
     // Woken by the worker as each preview or save finishes; idle otherwise.
     // The loop ends when the worker shuts down with the window.
     gtk::glib::spawn_future_local({
@@ -4588,6 +4592,7 @@ struct ListeningUi {
     reference: gtk::ToggleButton,
     bass: knob::Knob,
     tilt: knob::Knob,
+    manual_preamp: gtk::ToggleButton,
     syncing: Cell<bool>,
 }
 
@@ -4599,6 +4604,7 @@ struct ListeningWidgets {
     capture: gtk::Button,
     bass: knob::LabeledKnob,
     tilt: knob::LabeledKnob,
+    manual_preamp: gtk::ToggleButton,
 }
 
 fn submit_live(model: &Rc<Model>, save: bool) {
@@ -4870,7 +4876,11 @@ fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
         return;
     }
     *model.document.borrow_mut() = Some(document.clone());
-    *model.analysis.borrow_mut() = Some(preview_analysis(model, &document));
+    let preview = preview_analysis(model, &document);
+    if let Some(label) = model.analysis_label.borrow().as_ref() {
+        set_analysis_label(label, &preview);
+    }
+    *model.analysis.borrow_mut() = Some(preview);
     remember_edit(model);
     schedule_live(model);
     schedule_checkpoint(model);
@@ -4910,6 +4920,12 @@ fn sync_listening(model: &Model) {
     if let Some(document) = model.document.borrow().as_ref() {
         ui.bass.set_value(editing::bass_db(document));
         ui.tilt.set_value(editing::tilt_db_per_octave(document));
+        ui.manual_preamp.set_active(document.manual_preamp);
+        ui.manual_preamp.set_label(if document.manual_preamp {
+            "MANUAL"
+        } else {
+            "AUTO GAIN"
+        });
     }
     ui.syncing.set(false);
 }
@@ -4969,13 +4985,68 @@ fn build_listening_controls(
         "Slope in dB per octave across the whole range, pivoting at 1 kHz. \
          Positive is brighter; negative is warmer. −0.5 is about +3 dB at 20 Hz and −2 dB at 20 kHz.",
     ));
+    let manual_preamp = gtk::ToggleButton::with_label("AUTO GAIN");
+    manual_preamp.add_css_class("preamp-mode");
+    manual_preamp.set_valign(gtk::Align::Center);
+    manual_preamp.set_focus_on_click(false);
+    manual_preamp.set_tooltip_text(Some(
+        "Auto matches loudness and leaves room for boosts. Manual uses your preamp and the \
+         Output knob as set; a limiter still stops peaks above −1 dBFS.",
+    ));
+    manual_preamp.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    manual_preamp.update_property(&[gtk::accessible::Property::Label("Manual preamp")]);
     *model.listening.borrow_mut() = Some(ListeningUi {
         undo: undo.clone(),
         redo: redo.clone(),
         reference: reference.clone(),
         bass: bass.knob.clone(),
         tilt: tilt.knob.clone(),
+        manual_preamp: manual_preamp.clone(),
         syncing: Cell::new(false),
+    });
+    manual_preamp.connect_toggled({
+        let model = model.clone();
+        let buffer = buffer.clone();
+        let graph = graph.clone();
+        let trim = trim.clone();
+        move |button| {
+            if model.loading.get()
+                || model
+                    .listening
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|ui| ui.syncing.get())
+            {
+                return;
+            }
+            let manual = button.is_active();
+            // Manual starts at the level now playing, so nothing jumps;
+            // automatic starts from its own match again.
+            let level = if manual {
+                model
+                    .analysis
+                    .borrow()
+                    .as_ref()
+                    .map_or(0.0, |analysis| analysis.effective_gain_db)
+            } else {
+                0.0
+            };
+            let level = ((level * 10.0).floor() / 10.0).clamp(-24.0, 24.0);
+            let text = {
+                let mut document = model.document.borrow_mut();
+                let Some(document) = document.as_mut() else {
+                    return;
+                };
+                document.manual_preamp = manual;
+                serialize_profile(document)
+            };
+            model.manual_trim.set(level);
+            let loading = model.loading.replace(true);
+            trim.set_value(level);
+            model.loading.set(loading);
+            set_editor_text(&model, &buffer, &text);
+            graph.queue_draw();
+        }
     });
     for (button, backwards) in [(&undo, true), (&redo, false)] {
         button.connect_clicked({
@@ -5125,6 +5196,7 @@ fn build_listening_controls(
         capture,
         bass,
         tilt,
+        manual_preamp,
     }
 }
 
@@ -5319,6 +5391,8 @@ fn build_band_editor(
     remove.add_css_class("band-remove");
     remove.set_tooltip_text(Some("Delete band"));
     remove.update_property(&[gtk::accessible::Property::Label("Delete selected band")]);
+    let pin = crate::band_panel::pin_button();
+    top.append(&pin);
     top.append(&remove);
 
     let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
@@ -5363,6 +5437,7 @@ fn build_band_editor(
         graph,
         &root,
         &[&frequency.knob, &gain.knob, &q.knob],
+        (&pin, "output_panel_pin"),
         {
             let model = Rc::downgrade(model);
             move || {
@@ -7598,6 +7673,7 @@ fn install_css() {
         }
 
         button.band-power,
+        button.band-pin,
         button.band-remove {
             background: none;
             border: 1px solid @edge;
@@ -7609,6 +7685,22 @@ fn install_css() {
             padding: 0;
         }
 
+        button.preamp-mode {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @dim;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.6px;
+            min-height: 28px;
+            min-width: 76px;
+            padding: 0 6px;
+        }
+
+        button.preamp-mode:checked,
+        button.band-pin:checked,
         button.band-power:checked {
             border-color: @accent_bg_color;
             color: @accent_color;
@@ -9021,6 +9113,12 @@ fn install_css() {
 /// Keep the service's exact analysis (with any tone hold) and show it.
 fn store_service_analysis(model: &Model, mut analysis: ProfileAnalysis, label: &gtk::Label) {
     apply_tone_hold(model, &mut analysis);
+    let manual = model
+        .document
+        .borrow()
+        .as_ref()
+        .is_some_and(|document| document.manual_preamp);
+    MANUAL_PREAMP.with(|flag| flag.set(manual));
     set_analysis_label(label, &analysis);
     let ir_curve = model
         .document
@@ -9050,6 +9148,7 @@ fn store_service_analysis(model: &Model, mut analysis: ProfileAnalysis, label: &
 /// knows EQ, so with an impulse response its stored curve is added and the
 /// gain readouts stay at the service's last exact values.
 fn preview_analysis(model: &Model, document: &ProfileDocument) -> ProfileAnalysis {
+    MANUAL_PREAMP.with(|manual| manual.set(document.manual_preamp));
     let mut preview =
         analyze_profile_preview(document, model.sample_rate.get(), model.manual_trim.get());
     if document.convolutions.is_empty() {
@@ -9070,6 +9169,11 @@ fn preview_analysis(model: &Model, document: &ProfileDocument) -> ProfileAnalysi
         preview.headroom_limited = service.headroom_limited;
         preview.left.preamp_db = service.left.preamp_db;
         preview.right.preamp_db = service.right.preamp_db;
+        if document.manual_preamp {
+            preview.safety_attenuation_db = -preview.match_gain_db;
+            preview.effective_gain_db = model.manual_trim.get();
+            preview.headroom_limited = false;
+        }
     }
     preview
 }
@@ -9101,6 +9205,8 @@ thread_local! {
     static PREAMP_READOUT: RefCell<Option<gtk::Label>> = const { RefCell::new(None) };
     /// The tone generator is holding the gain; the readout says so.
     static LEVEL_HELD: Cell<bool> = const { Cell::new(false) };
+    /// The open profile sets its own preamp; the readout says so.
+    static MANUAL_PREAMP: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A signed decibel value with a typographic minus.
@@ -9125,6 +9231,17 @@ fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
     };
     let levels = if LEVEL_HELD.with(Cell::get) {
         span(RED, "LEVEL HELD FOR TONE GEN")
+    } else if MANUAL_PREAMP.with(Cell::get) {
+        let peak = analysis.left.peak_db.max(analysis.right.peak_db) + analysis.effective_gain_db;
+        if peak > -0.995 {
+            format!(
+                "{}     {}",
+                span(GREEN, "MANUAL"),
+                span(RED, "LIMITER MAY ACT")
+            )
+        } else {
+            span(GREEN, "MANUAL")
+        }
     } else {
         format!(
             "{}  {}     {}  {}",

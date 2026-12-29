@@ -78,6 +78,7 @@ pub fn analyze_compiled(
     source_preamps: &[f64],
     sample_rate: u32,
     manual_trim_db: f64,
+    manual_preamp: bool,
 ) -> Result<CompiledAnalysis, CompileError> {
     let firs = channels
         .iter()
@@ -256,7 +257,13 @@ pub fn analyze_compiled(
             }
         }
     }
-    let safety_attenuation_db = (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0);
+    // Loudness comparisons read `match_gain_db`, so a manual preamp cancels it
+    // through the correction term instead of zeroing it.
+    let safety_attenuation_db = if manual_preamp {
+        -match_gain_db
+    } else {
+        (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0)
+    };
     let effective_gain_db = match_gain_db + manual_trim_db + safety_attenuation_db;
     let final_peak_db = peak + effective_gain_db;
     if ![
@@ -302,7 +309,7 @@ pub fn analyze_compiled(
         safety_attenuation_db,
         effective_gain_db,
         final_peak_db,
-        headroom_limited: safety_attenuation_db < -0.005,
+        headroom_limited: !manual_preamp && safety_attenuation_db < -0.005,
     })
 }
 

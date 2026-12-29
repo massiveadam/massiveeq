@@ -67,6 +67,7 @@ data class ProfileDocument(
     val convolutions: List<Convolution> = emptyList(),
     val diagnostics: List<Diagnostic> = emptyList(),
     @SerialName("tilt_db_per_octave") val tiltDbPerOctave: Double = 0.0,
+    @SerialName("manual_preamp") val manualPreamp: Boolean = false,
 )
 
 @Serializable

@@ -137,7 +137,13 @@ fn analyze_profile_with_bins(
     bypass_energy *= 2.;
     let match_gain_db = -10.0 * (profile_energy / bypass_energy).log10();
     let peak = left.peak_db.max(right.peak_db);
-    let safety_attenuation_db = (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0);
+    // Loudness comparisons read `match_gain_db`, so a manual preamp cancels it
+    // through the correction term instead of zeroing it.
+    let safety_attenuation_db = if profile.manual_preamp {
+        -match_gain_db
+    } else {
+        (-1.0 - peak - match_gain_db - manual_trim_db).min(0.0)
+    };
     let effective_gain_db = match_gain_db + manual_trim_db + safety_attenuation_db;
 
     ProfileAnalysis {
@@ -147,7 +153,7 @@ fn analyze_profile_with_bins(
         manual_trim_db,
         safety_attenuation_db,
         effective_gain_db,
-        headroom_limited: safety_attenuation_db < -0.005,
+        headroom_limited: !profile.manual_preamp && safety_attenuation_db < -0.005,
     }
 }
 
@@ -527,5 +533,20 @@ mod tests {
             assert!((first.gain_db - adjusted.gain_db).abs() < 1e-12);
         }
         assert!((first.left.peak_db - (center.gain_db - 8.0)).abs() < 0.02);
+    }
+
+    #[test]
+    fn manual_preamp_skips_automatic_gain() {
+        let mut profile = crate::parse_text(
+            "m",
+            "Preamp: -2 dB\nFilter: ON PK Fc 1000 Hz Gain 12 dB Q 1\n",
+        );
+        let automatic = analyze_profile(&profile, 48_000.0, 0.0);
+        assert!(automatic.effective_gain_db < -1.0);
+        profile.manual_preamp = true;
+        let manual = analyze_profile(&profile, 48_000.0, 1.5);
+        assert!((manual.effective_gain_db - 1.5).abs() < 1e-9);
+        assert_eq!(manual.match_gain_db, automatic.match_gain_db);
+        assert!(!manual.headroom_limited);
     }
 }

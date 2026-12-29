@@ -466,6 +466,7 @@ fn compile_with_decoded_irs(
         &source_preamps,
         options.sample_rate,
         options.manual_trim_db,
+        profile.manual_preamp,
     )?;
     for (channel, source_preamp) in compiled.channels.iter_mut().zip(source_preamps) {
         channel.gain_linear = db_to_linear(source_preamp + gains.effective_gain_db) as f32;

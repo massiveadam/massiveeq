@@ -89,6 +89,19 @@ unassigns profiles, controls the per-output Filters switch and master engine,
 and opens the full editor. It is a separate process, so stopping it never
 changes audio routing.
 
+### Keyboard shortcuts for profiles
+
+Bind these commands to keys in your desktop's shortcut settings. `default` is
+the output you are listening to, and a profile can be given by name.
+
+```sh
+massiveeqctl assign default "Warm"
+massiveeqctl unassign default
+```
+
+`massiveeqctl status` lists the keys of other outputs and every profile's id,
+which you need if two profiles share a name.
+
 ### Waybar and Omarchy quick controls
 
 Enable the packaged companion once with

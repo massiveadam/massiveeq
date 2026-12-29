@@ -11,6 +11,31 @@ pub struct Anchor {
     pub graph_dragging: bool,
 }
 
+/// Holds the panel in one place for every band. Off, it follows each node.
+pub fn pin_button() -> gtk::ToggleButton {
+    let pin = gtk::ToggleButton::new();
+    pin.set_icon_name("view-pin-symbolic");
+    pin.add_css_class("band-pin");
+    pin.set_tooltip_text(Some("Keep this panel here for every band"));
+    pin.update_property(&[gtk::accessible::Property::Label("Pin panel in place")]);
+    pin.set_focus_on_click(false);
+    pin
+}
+
+fn save_pin(key: &str, place: Option<(f64, f64)>) {
+    crate::accent::save_setting(
+        key,
+        place.map_or(serde_json::Value::Null, |(x, y)| serde_json::json!([x, y])),
+    );
+}
+
+fn saved_pin(key: &str) -> Option<(f64, f64)> {
+    let value = crate::accent::setting(key)?;
+    let point = value.as_array()?;
+    let at = |index: usize| point.get(index)?.as_f64().filter(|value| value.is_finite());
+    Some((at(0)?, at(1)?))
+}
+
 /// Keep controls just below or above their node, inside the graph.
 /// Hold their position while hovering, dragging a knob, or typing a value.
 pub fn attach(
@@ -18,6 +43,8 @@ pub fn attach(
     graph: &gtk::DrawingArea,
     panel: &gtk::Box,
     knobs: &[&Knob],
+    // The pin button, and the setting that remembers its place.
+    (pin, pin_setting): (&gtk::ToggleButton, &'static str),
     anchor: impl Fn() -> Option<Anchor> + 'static,
 ) {
     // The panel follows its node, but holds still while the pointer is on it
@@ -54,6 +81,25 @@ pub fn attach(
     // put until another band is picked. Knobs and buttons claim their own
     // presses, so only empty parts of the panel start a move.
     let pinned = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
+    // Where the pin button holds the panel, whichever band is picked.
+    let fixed = Rc::new(Cell::new(saved_pin(pin_setting)));
+    pin.set_active(fixed.get().is_some());
+    pin.connect_toggled({
+        let fixed = fixed.clone();
+        let placed = placed.clone();
+        let overlay = overlay.clone();
+        move |pin| {
+            fixed.set(if pin.is_active() {
+                placed
+                    .get()
+                    .map(|(_, place)| (f64::from(place.x()), f64::from(place.y())))
+            } else {
+                None
+            });
+            save_pin(pin_setting, fixed.get());
+            overlay.queue_allocate();
+        }
+    });
     // The band being moved, and where in the panel the pointer took hold.
     let grab = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
     let drag = gtk::GestureDrag::new();
@@ -69,6 +115,7 @@ pub fn attach(
     drag.connect_drag_update({
         let grab = grab.clone();
         let pinned = pinned.clone();
+        let fixed = fixed.clone();
         let overlay = overlay.clone();
         let panel = panel.clone();
         move |gesture, _, _| {
@@ -85,18 +132,24 @@ pub fn attach(
             else {
                 return;
             };
-            pinned.set(Some((
-                index,
-                (f64::from(point.x()) - grab_x, f64::from(point.y()) - grab_y),
-            )));
+            let place = (f64::from(point.x()) - grab_x, f64::from(point.y()) - grab_y);
+            if fixed.get().is_some() {
+                fixed.set(Some(place));
+            } else {
+                pinned.set(Some((index, place)));
+            }
             overlay.queue_allocate();
         }
     });
     drag.connect_drag_end({
         let panel = panel.clone();
         let grab = grab.clone();
+        let fixed = fixed.clone();
         move |_, _, _| {
             grab.set(None);
+            if fixed.get().is_some() {
+                save_pin(pin_setting, fixed.get());
+            }
             panel.set_cursor(None::<&gtk::gdk::Cursor>);
         }
     });
@@ -132,9 +185,13 @@ pub fn attach(
             {
                 pinned.set(None);
             }
-            if let Some((pinned_index, (left, top))) = pinned.get()
-                && pinned_index == index
-            {
+            let held = fixed.get().or_else(|| {
+                pinned
+                    .get()
+                    .filter(|(pinned_index, _)| *pinned_index == index)
+                    .map(|(_, place)| place)
+            });
+            if let Some((left, top)) = held {
                 let left = left.clamp(8.0, (width - panel_width - 8.0).max(8.0));
                 let top = top.clamp(8.0, (floor - size.1 - 8.0).max(8.0));
                 let rectangle = gtk::gdk::Rectangle::new(

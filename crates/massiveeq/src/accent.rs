@@ -148,8 +148,13 @@ fn load_settings() -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// One saved appearance setting.
+pub fn setting(key: &str) -> Option<serde_json::Value> {
+    load_settings().get(key).cloned()
+}
+
 /// Store one appearance setting, keeping the others.
-fn save_setting(key: &str, value: serde_json::Value) {
+pub fn save_setting(key: &str, value: serde_json::Value) {
     let Some(path) = settings_path() else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -179,6 +184,14 @@ fn save_choice(choice: &str) {
 /// Minimize, maximize and close, for desktops whose own titlebar setting
 /// leaves them out (some tiling setups and KDE without GTK settings).
 const ALL_WINDOW_BUTTONS: &str = "menu:minimize,maximize,close";
+
+/// The saved graph range in dB, or `None` for automatic.
+fn graph_range() -> Option<u32> {
+    let saved = setting("graph_range_db")?.as_u64()?;
+    crate::graph::RANGES_DB
+        .into_iter()
+        .find(|range| u64::from(*range) == saved)
+}
 
 fn window_buttons_forced() -> bool {
     load_settings()
@@ -306,6 +319,7 @@ pub fn install() {
     );
     PROVIDER.with(|slot| *slot.borrow_mut() = Some(provider));
     apply_window_buttons(window_buttons_forced());
+    crate::graph::set_fixed_range(graph_range());
     let manager = adw::StyleManager::default();
     manager.connect_accent_color_notify(|_| refresh());
     manager.connect_system_supports_accent_colors_notify(|_| refresh());
@@ -332,6 +346,18 @@ fn redraw(widget: &gtk::Widget) {
     let mut child = widget.first_child();
     while let Some(next) = child {
         redraw(&next);
+        child = next.next_sibling();
+    }
+}
+
+/// Move the band panels to where the new graph range puts their nodes.
+fn relayout(widget: &gtk::Widget) {
+    if widget.is::<gtk::Overlay>() {
+        widget.queue_allocate();
+    }
+    let mut child = widget.first_child();
+    while let Some(next) = child {
+        relayout(&next);
         child = next.next_sibling();
     }
 }
@@ -470,6 +496,47 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
     });
     content.append(&always_buttons);
 
+    let range_title = gtk::Label::new(Some("GRAPH RANGE (± dB)"));
+    range_title.add_css_class("panel-title");
+    range_title.set_xalign(0.0);
+    range_title.set_margin_top(6);
+    content.append(&range_title);
+    let ranges = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    ranges.add_css_class("linked");
+    ranges.add_css_class("segmented");
+    ranges.set_tooltip_text(Some(
+        "How far the graph reaches above and below 0 dB. Auto shows 10 dB, or 20 dB with \
+         measurement curves.",
+    ));
+    let mut range_buttons: Vec<(gtk::ToggleButton, Option<u32>)> = Vec::new();
+    for range in std::iter::once(None).chain(crate::graph::RANGES_DB.map(Some)) {
+        let label = range.map_or_else(|| "Auto".to_owned(), |db| db.to_string());
+        let button = gtk::ToggleButton::with_label(&label);
+        button.set_hexpand(true);
+        if let Some((first, _)) = range_buttons.first() {
+            button.set_group(Some(first));
+        }
+        button.set_active(range == graph_range());
+        button.connect_toggled(move |button| {
+            if button.is_active() && range != graph_range() {
+                save_setting("graph_range_db", serde_json::json!(range));
+                crate::graph::set_fixed_range(range);
+                for window in gtk::Window::list_toplevels() {
+                    redraw(&window);
+                }
+                // The graph takes the range up as it draws; place panels after.
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), || {
+                    for window in gtk::Window::list_toplevels() {
+                        relayout(&window);
+                    }
+                });
+            }
+        });
+        ranges.append(&button);
+        range_buttons.push((button, range));
+    }
+    content.append(&ranges);
+
     let popover = gtk::Popover::new();
     popover.set_child(Some(&content));
     menu.set_popover(Some(&popover));
@@ -507,6 +574,11 @@ pub fn brand_menu(paper: bool) -> (gtk::MenuButton, gtk::Stack) {
         move |_| {
             sync();
             always_buttons.set_active(window_buttons_forced());
+            for (button, range) in &range_buttons {
+                if *range == graph_range() {
+                    button.set_active(true);
+                }
+            }
         }
     });
     system.connect_toggled({

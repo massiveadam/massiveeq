@@ -345,6 +345,7 @@ pub fn compile_profile(
         &source_preamps,
         options.sample_rate,
         options.manual_trim_db,
+        profile.manual_preamp,
     )?;
     for (channel, source_preamp) in channels.iter_mut().zip(source_preamps) {
         channel.gain_linear = db_to_linear(source_preamp + analysis.effective_gain_db) as f32;
@@ -969,5 +970,39 @@ mod tests {
         assert_eq!(compiled_delayed.latency_frames, 37);
         let (measured_peak, _) = tap(&impulse_response(&compiled_delayed, 0)[0]).unwrap();
         assert_eq!(measured_peak, 37);
+    }
+
+    #[test]
+    fn manual_preamp_keeps_its_level_and_the_limiter() {
+        let profile = massiveeq_core::parse_text(
+            "Manual",
+            "# MassiveEQ preamp: manual\nPreamp: 0 dB\nFilter: ON PK Fc 1000 Hz Gain 12 dB Q 1\n",
+        );
+        let mut options = CompileOptions::stereo(48_000, 256, ".");
+        options.manual_trim_db = 6.0;
+        let compiled = compile_profile(&profile, &options).unwrap();
+        assert!((compiled.analysis.effective_gain_db - 6.0).abs() < 1e-9);
+        assert!(compiled.analysis.final_peak_db > 17.0);
+        assert!(
+            (perceived_output_level_db(&compiled) - (6.0 - compiled.analysis.match_gain_db)).abs()
+                < 1e-9
+        );
+        let mut processor = crate::ProfileProcessor::new(&compiled).unwrap();
+        let ceiling = db_to_linear(-1.0) as f32;
+        let mut peak = 0.0_f32;
+        for block in 0..40 {
+            let input: Vec<f32> = (0..256)
+                .map(|frame| ((block * 256 + frame) as f32 * std::f32::consts::TAU / 48.0).sin())
+                .collect();
+            let mut output = vec![vec![0.0; 256]; 2];
+            processor
+                .process(&[&input, &input], &mut output, 256)
+                .unwrap();
+            for sample in output.iter().flatten() {
+                peak = peak.max(sample.abs());
+            }
+        }
+        assert!(peak <= ceiling + 1e-6, "peak {peak} passed {ceiling}");
+        assert!(peak > 0.5);
     }
 }

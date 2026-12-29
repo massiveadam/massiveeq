@@ -191,6 +191,10 @@ pub struct ProfileDocument {
     /// applied across the whole range. Positive is brighter.
     #[serde(default)]
     pub tilt_db_per_octave: f64,
+    /// Use the profile's own preamp as written, without the loudness match or
+    /// the safety cut. The playback limiter still catches peaks.
+    #[serde(default)]
+    pub manual_preamp: bool,
 }
 
 /// Shelves that approximate a constant `slope` in dB per octave pivoting at
@@ -227,6 +231,7 @@ impl ProfileDocument {
             convolutions: Vec::new(),
             diagnostics: Vec::new(),
             tilt_db_per_octave: 0.0,
+            manual_preamp: false,
         }
     }
 
