@@ -1,0 +1,6 @@
+# The Rust that builds the Android app, here and at F-Droid. Release APKs must
+# match byte for byte, so change it only with a new release.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["aarch64-linux-android", "x86_64-linux-android"]

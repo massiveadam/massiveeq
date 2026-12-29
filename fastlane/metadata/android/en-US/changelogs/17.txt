@@ -1,0 +1,1 @@
+No change to how the app works. The Rust version is now pinned in the source so F-Droid builds the same app, and libraries are updated.

@@ -48,13 +48,12 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
 
+      # The version and targets come from android/rust-toolchain.toml.
       - name: Install Rust
-        env:
-          RUST_TOOLCHAIN: ${{ inputs.release && '1.100.1' || 'stable' }}
+        working-directory: ${{ matrix.source }}/android
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
-            --target aarch64-linux-android,x86_64-linux-android
-          rustup default "$RUST_TOOLCHAIN"
+          rustup toolchain install
+          rustup show active-toolchain
           cargo install cargo-ndk --locked --version 4.1.2
 
       - name: Use a separate Cargo registry path for each release build
