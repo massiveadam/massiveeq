@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **macOS:** `massiveeqctl set-filter` now changes the sound on every output using the profile, not only the default one.
+
 - **Android:** in Playback capture mode, the main screen now says why sound is not being processed.
 
 - Android reuses unchanged impulse files during edits and checks stable playback routes less often.
