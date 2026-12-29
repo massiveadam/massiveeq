@@ -124,6 +124,13 @@ bridges, and handing new filters to the real-time audio thread.
 
 To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
+## Support
+
+MassiveEQ is free, and nothing is locked behind a donation. If you use it and
+want to chip in, you can [donate on Liberapay](https://liberapay.com/massiveadam).
+Donations go toward hosting the site and the sync server, and continued
+development.
+
 ## Thanks
 
 Thanks to sedna.wav for testing MassiveEQ across desktops and reporting the
