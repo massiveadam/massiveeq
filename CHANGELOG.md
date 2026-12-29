@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.1 — 2026-12-29
 
 - **Linux:** fix the graph's scale at ±6, ±12, ±20 dB or your own range from the new gear beside the graph. **AUTO** still fits the EQ.
 - **Linux:** the accent color and window button settings moved from the logo to the same gear.
