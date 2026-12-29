@@ -1503,7 +1503,9 @@ final class AppModel: ObservableObject {
         ])
         try reload()
         if selectedID == profile.id { try openProfile(profile.id) }
-        if assignedID == profile.id || activeBank?.profileIDs.contains(profile.id) == true { try applyAudio() }
+        // The profile can be playing on an output other than the default one;
+        // outputs whose route is unchanged are left alone.
+        try applyAudio()
     }
 
     private func onOff(_ value: String) throws -> Bool {

@@ -8,6 +8,7 @@
 - **Linux:** **AUTO GAIN** beside the Output knob switches a profile to a manual preamp. The −1 dBFS limiter stays on. Android and macOS play these profiles the same way.
 - **Linux:** `massiveeqctl assign` accepts `default` for the current output and profile names, for keyboard shortcuts.
 - **Linux:** the preamp readout updates at once after undo and Bass or Tilt changes.
+- **macOS:** `massiveeqctl set-filter` now changes the sound on every output using the profile, not only the default one.
 
 - **Android:** in Playback capture mode, the main screen now says why sound is not being processed.
 
