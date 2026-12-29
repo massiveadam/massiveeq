@@ -140,6 +140,8 @@ struct State {
 pub struct InputView {
     pub root: adw::ToolbarView,
     pub header: adw::HeaderBar,
+    /// The wordmark, or the monogram on narrow windows.
+    pub brand: gtk::Stack,
     /// The status strip; packed by the caller after the workspace switcher.
     pub status: gtk::Label,
     /// Undo and redo; packed by the caller after the workspace switcher.
@@ -999,7 +1001,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     root.add_css_class("paper");
     let header = adw::HeaderBar::new();
     header.add_css_class("instrument-header");
-    let (brand, _) = crate::accent::brand_menu(true);
+    let (brand, brand_stack) = crate::accent::brand_menu(true);
     header.pack_start(&brand);
     let header_status = gtk::Label::new(Some("MICROPHONE"));
     header_status.add_css_class("header-status");
@@ -1012,6 +1014,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     let engine = gtk::ToggleButton::new();
     engine.set_icon_name("system-shutdown-symbolic");
     engine.add_css_class("power");
+    engine.set_valign(gtk::Align::Center);
     engine.set_tooltip_text(Some(
         "Microphone processing. Playback has its own Engine switch.",
     ));
@@ -1234,7 +1237,9 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     remove.set_tooltip_text(Some("Remove input band"));
     remove.set_focus_on_click(false);
     kind.root.set_valign(gtk::Align::Center);
+    let pin = crate::band_panel::pin_button();
     top.append(&band_enabled);
+    top.append(&pin);
     top.append(&remove);
     let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     knobs.set_valign(gtk::Align::Center);
@@ -1244,6 +1249,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
     strip.append(&kind.root);
     strip.append(&knobs);
     strip.append(&top);
+    crate::band_panel::balance_rows(&graph_overlay, &selected_box, &strip, &kind.root, &knobs);
     selected_box.set_visible(false);
     graph_overlay.add_overlay(&selected_box);
     let voice_box = crate::menu::panel("Voice processing", None);
@@ -1386,6 +1392,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
             &state.ui.gain.knob,
             &state.ui.q.knob,
         ],
+        (&pin, "input_panel_pin"),
         {
             let state = Rc::downgrade(&state);
             move || {
@@ -1397,7 +1404,6 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
                     index,
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
-                    graph_dragging: state.dragging.get(),
                 })
             }
         },
@@ -1461,6 +1467,7 @@ fn build_at(window: &adw::ApplicationWindow, path: Result<PathBuf, String>) -> I
         }
     });
     InputView {
+        brand: brand_stack,
         root,
         header,
         status: header_status.clone(),
@@ -1948,6 +1955,7 @@ fn graph_input(state: &Rc<State>) {
                 });
 
                 s.dragging.set(hit.is_some());
+                graph::hold_range(hit.is_some());
                 s.history.borrow_mut().checkpoint();
                 if let Some(index) = hit {
                     s.select(Some(index));
@@ -1986,6 +1994,8 @@ fn graph_input(state: &Rc<State>) {
             origin.set(None);
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
+                graph::hold_range(false);
+                s.ui.graph.queue_draw();
                 s.history.borrow_mut().checkpoint();
             }
         }
@@ -1996,6 +2006,8 @@ fn graph_input(state: &Rc<State>) {
             origin.set(None);
             if let Some(s) = s.upgrade() {
                 s.dragging.set(false);
+                graph::hold_range(false);
+                s.ui.graph.queue_draw();
                 s.history.borrow_mut().checkpoint();
             }
         }

@@ -1,8 +1,8 @@
 use crate::theme;
 use gtk4::{DrawingArea, cairo, prelude::*};
 use massiveeq_core::{
-    ChannelSelection, CurvePoint, Filter, MeasurementField, ProfileAnalysis, ProfileDocument,
-    alignment_level, analysis::ResponsePoint, curve_at, is_range,
+    ChannelSelection, CurvePoint, Filter, FilterKind, MeasurementField, ProfileAnalysis,
+    ProfileDocument, alignment_level, analysis::ResponsePoint, curve_at, is_range,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -18,16 +18,68 @@ pub const BOTTOM: f64 = 42.0;
 /// Half the vertical range: ±10 dB for EQ alone, wider behind curves.
 const EQ_RANGE_DB: f64 = 10.0;
 const CURVE_RANGE_DB: f64 = 20.0;
+/// Steps the graph widens to when a band or the curve reaches its edge.
+const WIDER_RANGES_DB: [f64; 3] = [20.0, 30.0, 40.0];
 
 thread_local! {
     // Set each draw; read by the hit-testing helpers so points and drags
     // always agree with what is on screen.
     static RANGE_DB: Cell<f64> = const { Cell::new(EQ_RANGE_DB) };
+    static RANGE_HELD: Cell<bool> = const { Cell::new(false) };
 }
 
 fn range_db() -> f64 {
     RANGE_DB.with(Cell::get)
 }
+
+/// Keep the range while a band is dragged, so the scale never moves under
+/// the pointer.
+pub fn hold_range(held: bool) {
+    RANGE_HELD.with(|cell| cell.set(held));
+}
+
+/// The narrowest range that shows every band, and the EQ curve, inside its
+/// edges. `base` is the range when nothing needs more.
+fn fitted_range(
+    base: f64,
+    document: Option<&ProfileDocument>,
+    analysis: Option<&ProfileAnalysis>,
+) -> f64 {
+    let mut reach = 0.0_f64;
+    // Cut filters and impulse responses fall away without limit, so only
+    // bands with a gain can widen the graph downwards.
+    let mut bounded = true;
+    if let Some(document) = document {
+        bounded = document.convolutions.is_empty() && document.graphic_eqs.is_empty();
+        for filter in &document.filters {
+            if matches!(
+                filter.kind,
+                FilterKind::Peaking | FilterKind::LowShelf | FilterKind::HighShelf
+            ) {
+                reach = reach.max(filter.gain_db.abs());
+            } else {
+                bounded = false;
+            }
+        }
+    }
+    if let Some(analysis) = analysis {
+        for point in analysis
+            .left
+            .response
+            .iter()
+            .chain(&analysis.right.response)
+        {
+            if point.gain_db > 0.0 || bounded {
+                reach = reach.max(point.gain_db.abs());
+            }
+        }
+    }
+    std::iter::once(base)
+        .chain(WIDER_RANGES_DB.into_iter().filter(|range| *range > base))
+        .find(|range| reach < *range - 0.005)
+        .unwrap_or(WIDER_RANGES_DB[2])
+}
+
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const FINE_FREQUENCY_OCTAVES: f64 = 1.0 / 48.0;
@@ -96,17 +148,35 @@ pub fn response_graph(
             foreground.blue() as f64,
         );
         let overlay_state = overlay.borrow();
-        RANGE_DB.with(|range| {
-            range.set(if overlay_state.has_curves() {
-                CURVE_RANGE_DB
-            } else {
-                EQ_RANGE_DB
-            })
-        });
+        let base = if overlay_state.has_curves() {
+            CURVE_RANGE_DB
+        } else {
+            EQ_RANGE_DB
+        };
+        let shown_range = if RANGE_HELD.with(Cell::get) {
+            range_db()
+        } else {
+            fitted_range(base, document.borrow().as_ref(), analysis.borrow().as_ref())
+        };
+        if RANGE_DB.with(|range| range.replace(shown_range)) != shown_range {
+            // The band panel sits beside its node, which just moved.
+            let widget = widget.downgrade();
+            gtk4::glib::idle_add_local_once(move || {
+                if let Some(parent) = widget.upgrade().and_then(|widget| widget.parent()) {
+                    parent.queue_allocate();
+                }
+            });
+        }
         draw_background(context, width, height, foreground);
         if !overlay_state.hidden {
             let analysis = analysis.borrow();
-            let key = (width, height, theme::palette(), widget.scale_factor());
+            let key = (
+                width,
+                height,
+                theme::palette(),
+                widget.scale_factor(),
+                shown_range,
+            );
             let mut cached = cache.borrow_mut();
             if let Some((old, _, _, _)) = cached.as_mut() {
                 old.hovered = overlay_state.hovered;
@@ -816,7 +886,9 @@ pub fn filter_point_position(
 
 pub fn gain_after_drag(start_gain: f64, delta_y: f64, height: f64) -> f64 {
     let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
-    (start_gain - delta_y / plot_height * (2.0 * range_db())).clamp(-range_db(), range_db())
+    // A range past the gain knob's shows more but doesn't allow more.
+    let limit = range_db().min(GAIN_LIMIT_DB.max(start_gain.abs()));
+    (start_gain - delta_y / plot_height * (2.0 * range_db())).clamp(-limit, limit)
 }
 
 pub fn values_at_position(x: f64, y: f64, width: f64, height: f64) -> Option<(f64, f64)> {
@@ -922,6 +994,40 @@ mod tests {
         );
         assert_eq!(gain_after_drag(0.0, -plot_height / 2.0, height), 10.0);
         assert_eq!(gain_after_drag(0.0, plot_height / 2.0, height), -10.0);
+    }
+
+    #[test]
+    fn a_wide_range_does_not_drag_past_the_gain_knob() {
+        let height = 500.0;
+        let (_, plot_height) = plot_size(1.0 + LEFT + RIGHT, height);
+        RANGE_DB.with(|range| range.set(40.0));
+        let dragged = gain_after_drag(0.0, -plot_height / 2.0, height);
+        let imported = gain_after_drag(30.0, -plot_height / 2.0, height);
+        RANGE_DB.with(|range| range.set(EQ_RANGE_DB));
+        assert_eq!(dragged, GAIN_LIMIT_DB);
+        assert_eq!(imported, 30.0);
+    }
+
+    #[test]
+    fn the_range_widens_only_when_the_eq_needs_it() {
+        let range = |text: &str, base: f64| {
+            let document = massiveeq_core::parse_text("t", text);
+            let analysis = massiveeq_core::analyze_profile(&document, 48_000.0, 0.0);
+            fitted_range(base, Some(&document), Some(&analysis))
+        };
+        let peak = |gain: f64| format!("Filter: ON PK Fc 1000 Hz Gain {gain} dB Q 1\n");
+        assert_eq!(range("", EQ_RANGE_DB), 10.0);
+        assert_eq!(range(&peak(9.9), EQ_RANGE_DB), 10.0);
+        // A band dragged to the edge gets room to go on.
+        assert_eq!(range(&peak(10.0), EQ_RANGE_DB), 20.0);
+        assert_eq!(range(&peak(-15.0), EQ_RANGE_DB), 20.0);
+        assert_eq!(range(&peak(24.0), EQ_RANGE_DB), 30.0);
+        assert_eq!(range(&peak(5.0), CURVE_RANGE_DB), 20.0);
+        assert_eq!(range(&peak(24.0), CURVE_RANGE_DB), 30.0);
+        // Bands that add up past the edge count too.
+        assert_eq!(range(&peak(7.0).repeat(2), EQ_RANGE_DB), 20.0);
+        // A high-pass falls away without limit and doesn't flatten the rest.
+        assert_eq!(range("Filter: ON HPQ Fc 100 Hz Q 0.7\n", EQ_RANGE_DB), 10.0);
     }
 
     #[test]

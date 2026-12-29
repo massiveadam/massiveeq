@@ -88,7 +88,11 @@ drawn as its curve shape (low shelf, peak, or high shelf),
 left/both/right ears, frequency, gain, and Q knobs, an on/off switch, and
 delete. Knobs follow the mouse vertically (Shift is finer), take the mouse
 wheel, and reset on double-click; the panel holds still while you work in it.
+Drag the panel to move it, and press its pin to keep it there for every band.
 Escape closes the panel.
+
+The graph shows ±10 dB, or ±20 dB with measurement curves, and widens when a
+band or the EQ curve reaches its edge. It holds still while you drag a band.
 
 To delete a band, double-click its node, right-click its node or chip, or
 press **Delete** or **Backspace** with it selected; the panel's **×** works
@@ -108,7 +112,9 @@ The header holds the **MASSIVE/EQ** appearance menu, the **Output** and
 strip, the output picker with its assign action, and the engine switch. The
 footer holds **FILTERS**, **TONE GEN**, **VOLUME**, the bands, the **Bass**,
 **Tilt**, and **Output** knobs, and **TEXT**, **IR**, and **CURVES**. Narrow
-windows stack the footer, then shorten the wordmark to **M/EQ**. While **FILTERS** or
+windows stack the footer, then shorten the wordmark to **M/EQ** and move the
+playback controls from the graph to a row under it, and
+the narrowest put the profile controls on a second header row. While **FILTERS** or
 the engine is off, the graph dims: it shows the EQ you would hear, not what
 is playing.
 
@@ -255,6 +261,12 @@ Measured through the audio service, a nine-band preset matches APO within
 0.0002 dB at 44.1, 48 and 96 kHz. MassiveEQ's level differs on purpose: on top
 of the file's `Preamp` it adds the loudness match and clipping safety shown
 above the graph.
+
+To set the level yourself, press **AUTO GAIN** beside the **Output** knob. It
+changes to **MANUAL**, starting at the level already playing, and only the
+file's `Preamp` and the **Output** knob set the level. A limiter still stops
+peaks above −1 dBFS, and the readout says when a boost could reach it. The
+choice is saved with the profile.
 
 The audio host maintains a persistent native PipeWire smart-filter pair for
 each assigned output. MassiveEQ's Rust DSP engine uses stable biquad cascades,

@@ -247,6 +247,29 @@ pub fn usage() -> &'static str {
     "Usage:\n  massiveeqctl status [--watch]\n  massiveeqctl engine <on|off>\n  massiveeqctl filters <device-key> <on|off>\n  massiveeqctl assign <device-key> <profile-id>\n  massiveeqctl unassign <device-key>\n  massiveeqctl compare <device-key> <profile-id>\n  massiveeqctl set-filter <profile-id> <filter-index> <frequency-hz> <gain-db> <q>"
 }
 
+/// The connected output the desktop plays to.
+pub fn default_output(devices: &[DeviceInfo]) -> Option<String> {
+    devices
+        .iter()
+        .find(|device| device.is_default && device.connected)
+        .map(|device| device.key.as_storage_key())
+}
+
+/// Finds a profile by id, then by its exact name.
+pub fn find_profile(profiles: &[ProfileInfo], wanted: &str) -> Result<String, String> {
+    if profiles.iter().any(|profile| profile.id == wanted) {
+        return Ok(wanted.to_owned());
+    }
+    let mut named = profiles.iter().filter(|profile| profile.name == wanted);
+    match (named.next(), named.next()) {
+        (Some(profile), None) => Ok(profile.id.clone()),
+        (Some(_), Some(_)) => Err(format!(
+            "more than one profile is named \"{wanted}\"; use its id from `massiveeqctl status`"
+        )),
+        _ => Err(format!("no profile has the id or name \"{wanted}\"")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,5 +477,34 @@ mod tests {
         assert!(Command::parse(["set-filter", "profile", "0", "5", "0", "1"]).is_err());
         assert!(Command::parse(["set-filter", "profile", "0", "1000", "0", "0"]).is_err());
         assert!(Command::parse(["assign", "device"]).is_err());
+    }
+
+    #[test]
+    fn shortcuts_find_the_default_output_and_profiles_by_name() {
+        let mut devices = vec![
+            device("one", true, None, false),
+            device("two", true, None, false),
+        ];
+        assert_eq!(default_output(&devices), None);
+        devices[1].is_default = true;
+        assert_eq!(
+            default_output(&devices),
+            Some(devices[1].key.as_storage_key())
+        );
+        let named = |id: &str, name: &str| ProfileInfo {
+            sync_base: String::new(),
+            id: id.into(),
+            name: name.into(),
+            text: String::new(),
+            manual_trim_db: 0.0,
+            activatable: true,
+            diagnostics: Vec::new(),
+            impulse_layout: None,
+        };
+        let profiles = [named("1", "Flat"), named("2", "Warm"), named("3", "Warm")];
+        assert_eq!(find_profile(&profiles, "2"), Ok("2".into()));
+        assert_eq!(find_profile(&profiles, "Flat"), Ok("1".into()));
+        assert!(find_profile(&profiles, "Warm").is_err());
+        assert!(find_profile(&profiles, "None").is_err());
     }
 }

@@ -17,6 +17,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.3.0" date="2026-12-29" type="stable">
+      <description>
+        <p>The graph scales itself, the band panel can be pinned, and profiles can use a manual preamp. The editor fits narrow windows, and sync, saving and volume handling are more reliable.</p>
+      </description>
+    </release>
     <release version="1.2.3" date="2026-12-11" type="stable">
       <description>
         <p>A polished editor with hover states, themed dialogs and a tidier A/B menu, plus sync, audio and impulse response fixes.</p>

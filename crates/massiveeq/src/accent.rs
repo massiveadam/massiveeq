@@ -148,8 +148,13 @@ fn load_settings() -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// One saved appearance setting.
+pub fn setting(key: &str) -> Option<serde_json::Value> {
+    load_settings().get(key).cloned()
+}
+
 /// Store one appearance setting, keeping the others.
-fn save_setting(key: &str, value: serde_json::Value) {
+pub fn save_setting(key: &str, value: serde_json::Value) {
     let Some(path) = settings_path() else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

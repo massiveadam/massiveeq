@@ -57,6 +57,7 @@ struct Model {
     /// Counts slider moves, so only the last of a drag is saved.
     adjustment_generation: Cell<u64>,
     curve_context: RefCell<Option<gtk::Label>>,
+    analysis_label: RefCell<Option<gtk::Label>>,
     curves_ui: RefCell<Option<Rc<CurvesUi>>>,
     history: RefCell<editing::History>,
     reference: RefCell<Option<editing::Snapshot>>,
@@ -275,6 +276,7 @@ fn build_ui(app: &adw::Application) {
         applying_adjustment: Cell::new(false),
         adjustment_generation: Cell::new(0),
         curve_context: RefCell::new(None),
+        analysis_label: RefCell::new(None),
         curves_ui: RefCell::new(None),
         history: RefCell::new(editing::History::default()),
         reference: RefCell::new(None),
@@ -588,10 +590,20 @@ fn build_ui(app: &adw::Application) {
     preset.add_css_class("preset");
     preset.set_valign(gtk::Align::Center);
     preset.append(&profile_menu);
-    header.pack_start(&preset);
+    // The picker, undo, redo and Save travel together: in the header, or on a
+    // row of their own under it when the window is narrow.
+    let profile_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    profile_bar.append(&preset);
+    let profile_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    profile_slot.append(&profile_bar);
+    header.pack_start(&profile_slot);
+    let profile_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    profile_row.add_css_class("profile-row");
+    profile_row.set_visible(false);
+    toolbar.add_top_bar(&profile_row);
     let history_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     history_box.set_valign(gtk::Align::Center);
-    header.pack_start(&history_box);
+    profile_bar.append(&history_box);
     // Shown while the open profile has unsaved edits; wired in wire_actions.
     let save_button = gtk::Button::with_label("Save");
     save_button.add_css_class("save-button");
@@ -603,7 +615,7 @@ fn build_ui(app: &adw::Application) {
     revert_button.add_css_class("popover-action");
     revert_button.set_tooltip_text(Some("Throw away unsaved edits to this profile"));
     revert_button.set_visible(false);
-    header.pack_start(&save_button);
+    profile_bar.append(&save_button);
     *model.save_ui.borrow_mut() = Some(SaveUi {
         save: save_button,
         revert: revert_button,
@@ -644,7 +656,7 @@ fn build_ui(app: &adw::Application) {
     graph.update_property(&[
         gtk::accessible::Property::Label("Frequency response graph"),
         gtk::accessible::Property::Description(
-            "Logarithmic 20 hertz to 20 kilohertz response from minus 10 to plus 10 decibels. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
+            "Logarithmic 20 hertz to 20 kilohertz response. The decibel range widens to fit the EQ. Double-click empty graph space to add a filter. Up and Down change the selected filter's gain by 0.1 decibels, or 1 with Shift; Left and Right change its frequency, or its Q with Shift.",
         ),
     ]);
     graph.set_vexpand(true);
@@ -673,6 +685,7 @@ fn build_ui(app: &adw::Application) {
     let analysis_label = gtk::Label::new(Some("AUTO PREAMP —"));
     analysis_label.add_css_class("readouts");
     analysis_label.set_halign(gtk::Align::End);
+    *model.analysis_label.borrow_mut() = Some(analysis_label.clone());
     let compact_latency = gtk::Label::new(None);
     compact_latency.add_css_class("readouts");
     compact_latency.set_halign(gtk::Align::End);
@@ -782,7 +795,11 @@ fn build_ui(app: &adw::Application) {
     let main_stack = gtk::Stack::new();
     main_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     main_stack.set_transition_duration(120);
-    main_stack.add_named(&graph_overlay, Some("graph"));
+    // The graph, with room under it for the playback dock on narrow windows.
+    let graph_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    graph_overlay.set_vexpand(true);
+    graph_page.append(&graph_overlay);
+    main_stack.add_named(&graph_page, Some("graph"));
     let text_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     text_page.add_css_class("text-page");
     text_scroll.set_vexpand(true);
@@ -908,6 +925,7 @@ fn build_ui(app: &adw::Application) {
     // impulse response. They sit over the plot's top left and open down.
     let layers = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     layers.add_css_class("graph-layers");
+    layers.add_css_class(band_panel::PANEL_CEILING_CLASS);
     layers.set_halign(gtk::Align::Start);
     layers.set_valign(gtk::Align::Start);
     layers.set_margin_start(graph::LEFT as i32);
@@ -915,6 +933,9 @@ fn build_ui(app: &adw::Application) {
     layers.append(&curves_ui.menu);
     layers.append(&ir_menu);
     graph_overlay.add_overlay(&layers);
+    // On a window too short for both, the band panel covers these buttons
+    // instead of showing through them.
+    layers.insert_after(&graph_overlay, graph_overlay.child().as_ref());
     // The curve legend continues the row, after the buttons.
     layers.connect_map({
         let model = model.clone();
@@ -1002,6 +1023,10 @@ fn build_ui(app: &adw::Application) {
     plot_controls.append(&listen_group);
     plot_controls.append(&volume_ui.menu);
     plot_controls.append(&comparison_ui.menu);
+    // On narrow windows the output picker and its action move here from the
+    // header. One box, so they wrap together.
+    let dock_output = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    plot_controls.append(&dock_output);
     plot_foot.append(&plot_controls);
     // Footer, as on a plugin: the bands, then the macro knobs and the
     // secondary editors.
@@ -1022,6 +1047,8 @@ fn build_ui(app: &adw::Application) {
     let input_view = input_ui::build(&window);
     let workspaces = gtk::Stack::new();
     workspaces.set_transition_type(gtk::StackTransitionType::Crossfade);
+    // Each view sets its own minimum width.
+    workspaces.set_hhomogeneous(false);
     workspaces.add_titled(&toolbar, Some("output"), "Output");
     workspaces.add_titled(&input_view.root, Some("input"), "Input");
     output_switcher.set_stack(Some(&workspaces));
@@ -1070,14 +1097,47 @@ fn build_ui(app: &adw::Application) {
         820.0,
         adw::LengthUnit::Px,
     ));
-    // Below 680 px the header drops undo and redo too (Ctrl+Z and
-    // Ctrl+Shift+Z still work), and the footer always stacks.
+    // Below 720 px the profile controls get a row under the header, and the
+    // footer always stacks.
     let tiny = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        680.0,
+        720.0,
         adw::LengthUnit::Px,
     ));
-    tiny.add_setter(&history_box, "visible", Some(&false.to_value()));
+    tiny.connect_apply({
+        let profile_bar = profile_bar.clone();
+        let profile_slot = profile_slot.clone();
+        let profile_row = profile_row.clone();
+        move |_| {
+            if profile_bar.parent().as_ref() == Some(profile_slot.upcast_ref()) {
+                profile_slot.remove(&profile_bar);
+                profile_row.append(&profile_bar);
+            }
+        }
+    });
+    tiny.connect_unapply({
+        let profile_bar = profile_bar.clone();
+        let profile_slot = profile_slot.clone();
+        let profile_row = profile_row.clone();
+        move |_| {
+            if profile_bar.parent().as_ref() == Some(profile_row.upcast_ref()) {
+                profile_row.remove(&profile_bar);
+                profile_slot.append(&profile_bar);
+            }
+        }
+    });
+    tiny.add_setter(&profile_slot, "visible", Some(&false.to_value()));
+    tiny.add_setter(&profile_row, "visible", Some(&true.to_value()));
+    for widget in [
+        profile_bar.upcast_ref::<gtk::Widget>(),
+        preset.upcast_ref(),
+        profile_menu.upcast_ref(),
+    ] {
+        tiny.add_setter(widget, "hexpand", Some(&true.to_value()));
+    }
+    tiny.add_setter(&input_view.status, "visible", Some(&false.to_value()));
+    tiny.add_setter(&footer_end, "spacing", Some(&12.to_value()));
+    tiny.add_setter(&macro_knobs, "spacing", Some(&8.to_value()));
     for breakpoint in [&crowded, &narrow, &compact, &tiny] {
         breakpoint.add_setter(&header_status, "visible", Some(&false.to_value()));
         breakpoint.add_setter(&update_caption, "visible", Some(&false.to_value()));
@@ -1114,28 +1174,33 @@ fn build_ui(app: &adw::Application) {
             "visible-child-name",
             Some(&"monogram".to_value()),
         );
+        breakpoint.add_setter(
+            &input_view.brand,
+            "visible-child-name",
+            Some(&"monogram".to_value()),
+        );
     }
     // Narrow headers have no room for the output picker, so it joins the
     // playback dock until the window widens again.
     for breakpoint in [&narrow, &compact, &tiny] {
         breakpoint.connect_apply({
             let device_slot = device_slot.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let device_drop = device_drop.clone();
             move |_| {
                 if device_drop.parent().as_ref() == Some(device_slot.upcast_ref()) {
                     device_slot.remove(&device_drop);
-                    plot_controls.append(&device_drop);
+                    dock_output.append(&device_drop);
                 }
             }
         });
         breakpoint.connect_unapply({
             let device_slot = device_slot.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let device_drop = device_drop.clone();
             move |_| {
-                if device_drop.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                    plot_controls.remove(&device_drop);
+                if device_drop.parent().as_ref() == Some(dock_output.upcast_ref()) {
+                    dock_output.remove(&device_drop);
                     device_slot.append(&device_drop);
                 }
             }
@@ -1144,27 +1209,61 @@ fn build_ui(app: &adw::Application) {
         // leaves room for Save.
         breakpoint.add_setter(&device_slot, "visible", Some(&false.to_value()));
     }
+    // A narrow graph has no room to spare, so the dock gets its own row
+    // under it instead of covering the curve.
+    for breakpoint in [&compact, &tiny] {
+        breakpoint.connect_apply({
+            let graph_overlay = graph_overlay.clone();
+            let graph_page = graph_page.clone();
+            let plot_foot = plot_foot.clone();
+            move |_| {
+                if plot_foot.parent().as_ref() == Some(graph_overlay.upcast_ref()) {
+                    graph_overlay.remove_overlay(&plot_foot);
+                    graph_page.append(&plot_foot);
+                    plot_foot.add_css_class("docked");
+                }
+            }
+        });
+        breakpoint.connect_unapply({
+            let graph_overlay = graph_overlay.clone();
+            let graph_page = graph_page.clone();
+            let plot_foot = plot_foot.clone();
+            move |_| {
+                if plot_foot.parent().as_ref() == Some(graph_page.upcast_ref()) {
+                    graph_page.remove(&plot_foot);
+                    graph_overlay.add_overlay(&plot_foot);
+                    // Back under the band panel, not over it.
+                    plot_foot.insert_after(&graph_overlay, graph_overlay.child().as_ref());
+                    plot_foot.remove_css_class("docked");
+                }
+            }
+        });
+        breakpoint.add_setter(&plot_controls, "child-spacing", Some(&6.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-start", Some(&22.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-end", Some(&22.to_value()));
+        breakpoint.add_setter(&plot_foot, "margin-bottom", Some(&14.to_value()));
+    }
     // The narrowest header also hands the output's action to the dock, so
     // the picker and Apply/Unassign stay side by side.
     for breakpoint in [&compact, &tiny] {
         breakpoint.connect_apply({
             let output_group = output_group.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let assign_button = assign_button.clone();
             move |_| {
                 if assign_button.parent().as_ref() == Some(output_group.upcast_ref()) {
                     output_group.remove(&assign_button);
-                    plot_controls.append(&assign_button);
+                    dock_output.append(&assign_button);
                 }
             }
         });
         breakpoint.connect_unapply({
             let output_group = output_group.clone();
-            let plot_controls = plot_controls.clone();
+            let dock_output = dock_output.clone();
             let assign_button = assign_button.clone();
             move |_| {
-                if assign_button.parent().as_ref() == Some(plot_controls.upcast_ref()) {
-                    plot_controls.remove(&assign_button);
+                if assign_button.parent().as_ref() == Some(dock_output.upcast_ref()) {
+                    dock_output.remove(&assign_button);
                     output_group.append(&assign_button);
                 }
             }
@@ -1220,6 +1319,7 @@ fn build_ui(app: &adw::Application) {
     macro_knobs.append(&listening_controls.bass.root);
     macro_knobs.append(&listening_controls.tilt.root);
     macro_knobs.append(&output.root);
+    macro_knobs.append(&listening_controls.manual_preamp);
     // Woken by the worker as each preview or save finishes; idle otherwise.
     // The loop ends when the worker shuts down with the window.
     gtk::glib::spawn_future_local({
@@ -2488,6 +2588,7 @@ fn wire_actions(
         move |_, x, y| {
             graph.grab_focus();
             model.graph_dragging.set(true);
+            graph::hold_range(true);
             tone_drag.set(None);
             if let Some(listener) = model
                 .graph_tone
@@ -2663,6 +2764,9 @@ fn wire_actions(
         let convolution_ui = convolution_ui.clone();
         move |_, _, _| {
             model.graph_dragging.set(false);
+            graph::hold_range(false);
+            // The pointer may be off the graph, where nothing else redraws it.
+            graph.queue_draw();
             graph.set_cursor_from_name(if tone_cursor_active(&model) {
                 Some("col-resize")
             } else if model.overlay.borrow().hovered.is_some() {
@@ -4588,6 +4692,7 @@ struct ListeningUi {
     reference: gtk::ToggleButton,
     bass: knob::Knob,
     tilt: knob::Knob,
+    manual_preamp: gtk::ToggleButton,
     syncing: Cell<bool>,
 }
 
@@ -4599,6 +4704,7 @@ struct ListeningWidgets {
     capture: gtk::Button,
     bass: knob::LabeledKnob,
     tilt: knob::LabeledKnob,
+    manual_preamp: gtk::ToggleButton,
 }
 
 fn submit_live(model: &Rc<Model>, save: bool) {
@@ -4870,7 +4976,11 @@ fn set_editor_text(model: &Rc<Model>, buffer: &gtk::TextBuffer, text: &str) {
         return;
     }
     *model.document.borrow_mut() = Some(document.clone());
-    *model.analysis.borrow_mut() = Some(preview_analysis(model, &document));
+    let preview = preview_analysis(model, &document);
+    if let Some(label) = model.analysis_label.borrow().as_ref() {
+        set_analysis_label(label, &preview);
+    }
+    *model.analysis.borrow_mut() = Some(preview);
     remember_edit(model);
     schedule_live(model);
     schedule_checkpoint(model);
@@ -4910,6 +5020,12 @@ fn sync_listening(model: &Model) {
     if let Some(document) = model.document.borrow().as_ref() {
         ui.bass.set_value(editing::bass_db(document));
         ui.tilt.set_value(editing::tilt_db_per_octave(document));
+        ui.manual_preamp.set_active(document.manual_preamp);
+        ui.manual_preamp.set_label(if document.manual_preamp {
+            "MANUAL"
+        } else {
+            "AUTO GAIN"
+        });
     }
     ui.syncing.set(false);
 }
@@ -4969,13 +5085,68 @@ fn build_listening_controls(
         "Slope in dB per octave across the whole range, pivoting at 1 kHz. \
          Positive is brighter; negative is warmer. −0.5 is about +3 dB at 20 Hz and −2 dB at 20 kHz.",
     ));
+    let manual_preamp = gtk::ToggleButton::with_label("AUTO GAIN");
+    manual_preamp.add_css_class("preamp-mode");
+    manual_preamp.set_valign(gtk::Align::Center);
+    manual_preamp.set_focus_on_click(false);
+    manual_preamp.set_tooltip_text(Some(
+        "Auto matches loudness and leaves room for boosts. Manual uses your preamp and the \
+         Output knob as set; a limiter still stops peaks above −1 dBFS.",
+    ));
+    manual_preamp.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    manual_preamp.update_property(&[gtk::accessible::Property::Label("Manual preamp")]);
     *model.listening.borrow_mut() = Some(ListeningUi {
         undo: undo.clone(),
         redo: redo.clone(),
         reference: reference.clone(),
         bass: bass.knob.clone(),
         tilt: tilt.knob.clone(),
+        manual_preamp: manual_preamp.clone(),
         syncing: Cell::new(false),
+    });
+    manual_preamp.connect_toggled({
+        let model = model.clone();
+        let buffer = buffer.clone();
+        let graph = graph.clone();
+        let trim = trim.clone();
+        move |button| {
+            if model.loading.get()
+                || model
+                    .listening
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|ui| ui.syncing.get())
+            {
+                return;
+            }
+            let manual = button.is_active();
+            // Manual starts at the level now playing, so nothing jumps;
+            // automatic starts from its own match again.
+            let level = if manual {
+                model
+                    .analysis
+                    .borrow()
+                    .as_ref()
+                    .map_or(0.0, |analysis| analysis.effective_gain_db)
+            } else {
+                0.0
+            };
+            let level = ((level * 10.0).floor() / 10.0).clamp(-24.0, 24.0);
+            let text = {
+                let mut document = model.document.borrow_mut();
+                let Some(document) = document.as_mut() else {
+                    return;
+                };
+                document.manual_preamp = manual;
+                serialize_profile(document)
+            };
+            model.manual_trim.set(level);
+            let loading = model.loading.replace(true);
+            trim.set_value(level);
+            model.loading.set(loading);
+            set_editor_text(&model, &buffer, &text);
+            graph.queue_draw();
+        }
     });
     for (button, backwards) in [(&undo, true), (&redo, false)] {
         button.connect_clicked({
@@ -5125,6 +5296,7 @@ fn build_listening_controls(
         capture,
         bass,
         tilt,
+        manual_preamp,
     }
 }
 
@@ -5191,7 +5363,7 @@ enum PanelSide {
 }
 
 /// Gap between the node and the panel, in px.
-const PANEL_GAP: f64 = 20.0;
+const PANEL_GAP: f64 = 32.0;
 /// Keep the panel this far inside the graph, in px.
 const PANEL_MARGIN: f64 = 8.0;
 
@@ -5273,7 +5445,7 @@ fn build_band_editor(
     add: &gtk::Button,
 ) {
     // One strip: filter type, the three knobs, then ear, power and delete.
-    // It wraps onto a second line when the graph is too narrow.
+    // On a narrow graph the knobs take one row and the buttons another.
     let strip = adw::WrapBox::builder()
         .child_spacing(14)
         .line_spacing(8)
@@ -5319,6 +5491,8 @@ fn build_band_editor(
     remove.add_css_class("band-remove");
     remove.set_tooltip_text(Some("Delete band"));
     remove.update_property(&[gtk::accessible::Property::Label("Delete selected band")]);
+    let pin = crate::band_panel::pin_button();
+    top.append(&pin);
     top.append(&remove);
 
     let knobs = gtk::Box::new(gtk::Orientation::Horizontal, 14);
@@ -5348,6 +5522,7 @@ fn build_band_editor(
     }
     strip.append(&knobs);
     strip.append(&top);
+    crate::band_panel::balance_rows(overlay, &root, &strip, &kind.root, &knobs);
     root.set_visible(false);
     overlay.add_overlay(&root);
     // Clicks on the panel leave keyboard focus on the graph, so the arrow
@@ -5363,6 +5538,7 @@ fn build_band_editor(
         graph,
         &root,
         &[&frequency.knob, &gain.knob, &q.knob],
+        (&pin, "output_panel_pin"),
         {
             let model = Rc::downgrade(model);
             move || {
@@ -5374,7 +5550,6 @@ fn build_band_editor(
                     index,
                     frequency: filter.frequency,
                     gain_db: filter.gain_db,
-                    graph_dragging: model.graph_dragging.get(),
                 })
             }
         },
@@ -7269,6 +7444,12 @@ fn install_css() {
             padding-bottom: 6px;
         }
 
+        .profile-row {
+            background-color: @ground;
+            border-bottom: 1px solid @rule;
+            padding: 8px 22px;
+        }
+
         .workspace-switcher {
             border: 1px solid @edge;
             border-radius: 4px;
@@ -7373,10 +7554,6 @@ fn install_css() {
             font-weight: 500;
             min-height: 30px;
             padding: 0 11px;
-        }
-
-        .bar-menu > button {
-            margin-left: 6px;
         }
 
         /* The picker (dot and output) and its action read as one joined
@@ -7598,6 +7775,7 @@ fn install_css() {
         }
 
         button.band-power,
+        button.band-pin,
         button.band-remove {
             background: none;
             border: 1px solid @edge;
@@ -7609,6 +7787,22 @@ fn install_css() {
             padding: 0;
         }
 
+        button.preamp-mode {
+            background: none;
+            border: 1px solid @edge;
+            border-radius: 4px;
+            box-shadow: none;
+            color: @dim;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.6px;
+            min-height: 28px;
+            min-width: 76px;
+            padding: 0 6px;
+        }
+
+        button.preamp-mode:checked,
+        button.band-pin:checked,
         button.band-power:checked {
             border-color: @accent_bg_color;
             color: @accent_color;
@@ -7696,6 +7890,13 @@ fn install_css() {
             border-radius: 6px;
             box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
             padding: 10px;
+        }
+
+        .plot-dock.docked {
+            background: none;
+            border: none;
+            box-shadow: none;
+            padding: 0;
         }
 
         .plot-controls button,
@@ -9021,6 +9222,12 @@ fn install_css() {
 /// Keep the service's exact analysis (with any tone hold) and show it.
 fn store_service_analysis(model: &Model, mut analysis: ProfileAnalysis, label: &gtk::Label) {
     apply_tone_hold(model, &mut analysis);
+    let manual = model
+        .document
+        .borrow()
+        .as_ref()
+        .is_some_and(|document| document.manual_preamp);
+    MANUAL_PREAMP.with(|flag| flag.set(manual));
     set_analysis_label(label, &analysis);
     let ir_curve = model
         .document
@@ -9050,6 +9257,7 @@ fn store_service_analysis(model: &Model, mut analysis: ProfileAnalysis, label: &
 /// knows EQ, so with an impulse response its stored curve is added and the
 /// gain readouts stay at the service's last exact values.
 fn preview_analysis(model: &Model, document: &ProfileDocument) -> ProfileAnalysis {
+    MANUAL_PREAMP.with(|manual| manual.set(document.manual_preamp));
     let mut preview =
         analyze_profile_preview(document, model.sample_rate.get(), model.manual_trim.get());
     if document.convolutions.is_empty() {
@@ -9070,6 +9278,11 @@ fn preview_analysis(model: &Model, document: &ProfileDocument) -> ProfileAnalysi
         preview.headroom_limited = service.headroom_limited;
         preview.left.preamp_db = service.left.preamp_db;
         preview.right.preamp_db = service.right.preamp_db;
+        if document.manual_preamp {
+            preview.safety_attenuation_db = -preview.match_gain_db;
+            preview.effective_gain_db = model.manual_trim.get();
+            preview.headroom_limited = false;
+        }
     }
     preview
 }
@@ -9101,6 +9314,8 @@ thread_local! {
     static PREAMP_READOUT: RefCell<Option<gtk::Label>> = const { RefCell::new(None) };
     /// The tone generator is holding the gain; the readout says so.
     static LEVEL_HELD: Cell<bool> = const { Cell::new(false) };
+    /// The open profile sets its own preamp; the readout says so.
+    static MANUAL_PREAMP: Cell<bool> = const { Cell::new(false) };
 }
 
 /// A signed decibel value with a typographic minus.
@@ -9125,6 +9340,17 @@ fn set_analysis_label(label: &gtk::Label, analysis: &ProfileAnalysis) {
     };
     let levels = if LEVEL_HELD.with(Cell::get) {
         span(RED, "LEVEL HELD FOR TONE GEN")
+    } else if MANUAL_PREAMP.with(Cell::get) {
+        let peak = analysis.left.peak_db.max(analysis.right.peak_db) + analysis.effective_gain_db;
+        if peak > -0.995 {
+            format!(
+                "{}     {}",
+                span(GREEN, "MANUAL"),
+                span(RED, "LIMITER MAY ACT")
+            )
+        } else {
+            span(GREEN, "MANUAL")
+        }
     } else {
         format!(
             "{}  {}     {}  {}",
