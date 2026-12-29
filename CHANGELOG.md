@@ -4,6 +4,7 @@
 
 - **Linux:** fix the graph's scale at ±6, ±12, ±20 dB or your own range from the new gear beside the graph. **AUTO** still fits the EQ.
 - **Linux:** the accent color and window button settings moved from the logo to the same gear.
+- **Linux:** updated the D-Bus library for two security advisories (RUSTSEC-2026-0740 and 0741). Before, another local program could cut MassiveEQ off from the desktop or use up its memory.
 
 ## 1.3.0 — 2026-12-29
 
