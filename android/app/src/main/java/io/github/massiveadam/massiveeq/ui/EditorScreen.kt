@@ -497,7 +497,10 @@ private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: 
         }
     }
     val style = Type.label.copy(letterSpacing = 0.5.sp, fontFeatureSettings = "tnum")
-    Column(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {
+    Column(
+        Modifier.padding(horizontal = Gutter, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Text(preamp, style = style)
         Text(source, style = style)
     }
