@@ -268,7 +268,7 @@ private fun GraphEditor(
             }
         }
         if (state.curves.any) CurveLegend(state.curves)
-        state.analysis?.let { a -> Readout(a, state.document.manualPreamp, model::setManualPreamp) }
+        state.analysis?.let { a -> Readout(a, state.document.manualPreamp) }
         if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
@@ -466,11 +466,11 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
 }
 
 /**
- * The desktop's readout: the preamp now playing, then how it was reached,
- * beside the switch between automatic gain and the profile's own preamp.
+ * The desktop's readout: the preamp now playing, then how it was reached.
+ * Settings switches between automatic gain and the profile's own preamp.
  */
 @Composable
-private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: Boolean, onManual: (Boolean) -> Unit) {
+private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: Boolean) {
     val left = a.left.preampDb + a.effectiveGainDb
     val right = a.right.preampDb + a.effectiveGainDb
     fun line(build: ReadoutLine.() -> Unit) = androidx.compose.ui.text.buildAnnotatedString { ReadoutLine(this).build() }
@@ -491,26 +491,15 @@ private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: 
             caption("MATCH "); value(a.matchGainDb, Palette.green)
             caption("   SAFETY "); value(a.safetyAttenuationDb, Palette.text)
         } else if (maxOf(a.left.peakDb, a.right.peakDb) + a.effectiveGainDb > -0.995) {
-            flag("LIMITER MAY ACT")
+            caption("MANUAL"); flag("   LIMITER MAY ACT")
         } else {
-            caption("SET WITH OUTPUT")
+            caption("MANUAL")
         }
     }
     val style = Type.label.copy(letterSpacing = 0.5.sp, fontFeatureSettings = "tnum")
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(preamp, style = style)
-            Text(source, style = style)
-        }
-        Pill(
-            if (manual) "MANUAL" else "AUTO GAIN",
-            active = manual,
-            modifier = Modifier.semantics { contentDescription = if (manual) "Manual preamp. Switch to automatic gain" else "Automatic gain. Switch to manual preamp" },
-        ) { onManual(!manual) }
+    Column(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {
+        Text(preamp, style = style)
+        Text(source, style = style)
     }
 }
 

@@ -262,7 +262,7 @@ private fun Main(controller: Controller, requestPlaybackCapture: () -> Unit) {
                     when (Tab.entries[tab]) {
                         Tab.Library -> LibraryScreen(controller, onOpen = { editor.open(it); navigate(0) }, modifier = rest)
                         Tab.Outputs -> OutputsScreen(controller, rest)
-                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, updates, rest)
+                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, updates, editor, rest)
                     }
                 }
             }

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Android:** **AUTO GAIN** beside the preamp readout switches a profile to a manual preamp, as on Linux. The −1 dBFS limiter stays on. Profiles already set to manual now play that way.
+- **Android:** **Manual preamp** in Settings switches the open profile to its own preamp, like **AUTO GAIN** on Linux. The −1 dBFS limiter stays on. Profiles already set to manual now play that way.
 - **Android:** if the engine stops, the EQ starts again by itself. Before, the app could stay on "Starting…" and play without EQ until you turned it off and on. If it can't start, the app says why.
 - **Android:** the preamp readout no longer breaks "HEADROOM LIMITED" across lines.
 
