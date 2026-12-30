@@ -4,6 +4,7 @@
 
 - **Android:** **Manual preamp** in Settings switches the open profile to its own preamp, like **AUTO GAIN** on Linux. The −1 dBFS limiter stays on. Profiles already set to manual now play that way.
 - **Android:** if the engine stops, the EQ starts again by itself. Before, the app could stay on "Starting…" and play without EQ until you turned it off and on. If it can't start, the app says why.
+- **Android:** switches and buttons are MassiveEQ green on every phone instead of following the wallpaper colors.
 - **Android:** the preamp readout no longer breaks "HEADROOM LIMITED" across lines.
 
 ## 1.3.1 — 2026-12-29

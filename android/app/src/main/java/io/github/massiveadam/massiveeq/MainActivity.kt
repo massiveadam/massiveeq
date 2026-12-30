@@ -124,7 +124,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        io.github.massiveadam.massiveeq.ui.Palette.useSystemAccent(this)
         handleDebugCommand(intent)
         setContent { MassiveTheme { Main(controller, ::requestPlaybackCapture) } }
     }
