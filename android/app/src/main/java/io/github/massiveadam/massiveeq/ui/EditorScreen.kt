@@ -268,7 +268,7 @@ private fun GraphEditor(
             }
         }
         if (state.curves.any) CurveLegend(state.curves)
-        state.analysis?.let { a -> Readout(a) }
+        state.analysis?.let { a -> Readout(a, state.document.manualPreamp) }
         if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
@@ -465,30 +465,67 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
     }
 }
 
-/** The desktop's readout line: preamp, loudness match, safety margin. */
+/**
+ * The desktop's readout: the preamp now playing, then how it was reached.
+ * Settings switches between automatic gain and the profile's own preamp.
+ *
+ * One line where the width allows, first with shorter words, then two lines.
+ * The choice assumes the widest numbers, so it holds still during a drag.
+ */
 @Composable
-private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis) {
+private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: Boolean) {
     val left = a.left.preampDb + a.effectiveGainDb
     val right = a.right.preampDb + a.effectiveGainDb
-    val text = androidx.compose.ui.text.buildAnnotatedString {
-        fun caption(t: String) = withStyle(androidx.compose.ui.text.SpanStyle(color = Palette.muted)) { append(t) }
-        fun value(t: String, c: Color) = withStyle(androidx.compose.ui.text.SpanStyle(color = c)) { append(t) }
+    val oneValue = kotlin.math.abs(left - right) < 0.01
+    val hot = maxOf(a.left.peakDb, a.right.peakDb) + a.effectiveGainDb > -0.995
+    fun ReadoutLine.preamp() {
         caption("PREAMP ")
-        if (kotlin.math.abs(left - right) < 0.01) {
-            value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
+        if (oneValue) {
+            value(left, Palette.blue)
         } else {
-            caption("L "); value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
-            caption("  R "); value(String.format(Locale.ROOT, "%+.2f", right), Palette.red)
+            caption("L "); value(left, Palette.blue)
+            caption(" R "); value(right, Palette.red)
         }
-        caption("   MATCH "); value(String.format(Locale.ROOT, "%+.2f", a.matchGainDb), Palette.green)
-        caption("   SAFETY "); value(String.format(Locale.ROOT, "%+.2f", a.safetyAttenuationDb), Palette.text)
-        if (a.headroomLimited) { append("   "); value("HEADROOM LIMITED", Palette.red) }
     }
-    Text(
-        text,
-        style = Type.label.copy(letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
-        modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
-    )
+    fun ReadoutLine.source(limited: String, widest: Boolean) {
+        if (manual) {
+            caption("MANUAL")
+            if (hot || widest) flag("  LIMITER MAY ACT")
+        } else {
+            caption("MATCH "); value(a.matchGainDb, Palette.green)
+            caption("  SAFETY "); value(a.safetyAttenuationDb, Palette.text)
+            if (a.headroomLimited || widest) flag("  $limited")
+        }
+    }
+    fun line(widest: Boolean = false, build: ReadoutLine.() -> Unit) =
+        androidx.compose.ui.text.buildAnnotatedString { ReadoutLine(this, widest).build() }
+    fun oneLine(limited: String, widest: Boolean) = line(widest) { preamp(); caption("  "); source(limited, widest) }
+
+    val style = Type.label.copy(letterSpacing = 0.4.sp, fontFeatureSettings = "tnum")
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp),
+    ) {
+        val limited = listOf("HEADROOM LIMITED", "LIMITED").firstOrNull {
+            measurer.measure(oneLine(it, widest = true), style, softWrap = false).size.width <= constraints.maxWidth
+        }
+        if (limited != null) {
+            Text(oneLine(limited, widest = false), style = style, maxLines = 1)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(line { preamp() }, style = style)
+                Text(line { source("LIMITED", widest = false) }, style = style)
+            }
+        }
+    }
+}
+
+/** Builds readout text; [widest] stands in the widest number for every value, to measure. */
+private class ReadoutLine(private val text: androidx.compose.ui.text.AnnotatedString.Builder, private val widest: Boolean) {
+    private fun add(t: String, color: Color) = text.withStyle(androidx.compose.ui.text.SpanStyle(color = color)) { append(t) }
+    fun caption(t: String) = add(t, Palette.muted)
+    fun flag(t: String) = add(t, Palette.red)
+    fun value(db: Double, color: Color) = add(if (widest) "-00.00" else String.format(Locale.ROOT, "%+.2f", db), color)
 }
 
 @Composable

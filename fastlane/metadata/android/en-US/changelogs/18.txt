@@ -1,0 +1,5 @@
+- Manual preamp in Settings makes the open profile use its own preamp. A limiter still stops peaks above -1 dBFS.
+- Profiles set to manual on Linux or Mac now play the same way here.
+- If the engine stops, EQ starts again by itself instead of staying on "Starting…" with no EQ. If it can't, the app says why.
+- The preamp readout fits on one line on most phones.
+- Switches and buttons are the same green on every phone.

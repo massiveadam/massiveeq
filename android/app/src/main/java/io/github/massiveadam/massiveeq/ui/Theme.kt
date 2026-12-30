@@ -1,19 +1,13 @@
 package io.github.massiveadam.massiveeq.ui
 
-import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -30,7 +24,7 @@ import io.github.massiveadam.massiveeq.R
  * display with four signal colours, each with one meaning. Blue is the left
  * ear and frequency, green is gain and what you hear, red is the right ear
  * and Q, white is the response and values. The accent is separate and marks
- * interface state; like the desktop, it follows the system accent.
+ * interface state. It is always the brand green, not the phone's theme colour.
  */
 object Palette {
     val background = Color(0xFF000000)
@@ -48,17 +42,10 @@ object Palette {
     val red = Color(0xFFFF4F5E)
     val error = red
 
-    /** The display's green until the system accent is read. */
-    var accent by mutableStateOf(green)
-        private set
-    val accentText get() = accent
-    val onAccent get() = if (accent.luminance() > 0.35f) Color(0xFF0B0B0C) else text
-
-    fun useSystemAccent(context: Context) {
-        val system = dynamicDarkColorScheme(context).primary
-        // Keep it visible on the black display, as the desktop does.
-        accent = if (system.luminance() < 0.18f) green else system
-    }
+    /** Interface state: switches, selected buttons. The same on every phone. */
+    val accent = green
+    val accentText = accent
+    val onAccent = Color(0xFF0B0B0C)
 }
 
 /** The one side margin every screen lines up on. */

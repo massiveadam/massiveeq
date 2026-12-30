@@ -48,10 +48,11 @@ import io.github.massiveadam.massiveeq.ProjectionEngine
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifier: Modifier = Modifier) {
+internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, editor: EditorModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val engine by controller.state.collectAsState()
     val settings by controller.settings.collectAsState()
+    val editing by editor.state.collectAsState()
     var players by remember { mutableStateOf<List<Player>>(emptyList()) }
     val setup = rememberSetup(engine) { controller.requestShizukuPermission() }
 
@@ -125,6 +126,16 @@ internal fun SettingsScreen(controller: Controller, updates: ApkUpdates, modifie
         )
 
         SettingsSection("EDITOR")
+        // Saved with the profile, so it syncs and follows it between outputs.
+        // It waits for the analysis, which holds the level manual starts from.
+        Toggle(
+            "Manual preamp",
+            if (editing.profileId == null) "Open a profile to change this."
+            else "Plays ${editing.name} at the level you set with OUTPUT, without automatic gain. A limiter still stops peaks.",
+            checked = editing.document.manualPreamp,
+            enabled = editing.profileId != null && editing.analysis != null,
+            onChange = editor::setManualPreamp,
+        )
         Toggle(
             "Text editing",
             "Adds a TEXT button to the editor for editing a profile as Equalizer APO text.",

@@ -705,6 +705,31 @@ mod tests {
     }
 
     #[test]
+    fn a_manual_preamp_plays_as_set_and_still_limits() {
+        let text = "# MassiveEQ preamp: manual\nPreamp: -6 dB\n";
+        let level = |trim: f64, sample: i16| {
+            let engine = Engine::new(48_000, 256).unwrap();
+            engine
+                .load(Program::Profile {
+                    text,
+                    profile_dir: std::env::temp_dir(),
+                    trim_db: trim,
+                    bypassed: false,
+                })
+                .unwrap();
+            let block: Vec<i16> = (0..512)
+                .map(|i| if (i / 2) % 2 == 0 { sample } else { -sample })
+                .collect();
+            peak(&run(&engine, &block, 200), 0)
+        };
+        let db = |db: f32| 10_f32.powf(db / 20.0);
+        // -6 dB from the profile and +2 dB from the Output knob, on 0.25.
+        assert!((level(2.0, 8192) - 0.25 * db(-4.0)).abs() < 1e-3);
+        // +12 dB on a full-scale signal stops at the limiter.
+        assert!(level(18.0, 32_767) <= db(-1.0) + 1e-3);
+    }
+
+    #[test]
     fn invalid_profiles_are_rejected_and_keep_the_current_chain() {
         let engine = Engine::new(48_000, 256).unwrap();
         let error = engine.load(Program::Profile {

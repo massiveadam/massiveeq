@@ -124,7 +124,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        io.github.massiveadam.massiveeq.ui.Palette.useSystemAccent(this)
         handleDebugCommand(intent)
         setContent { MassiveTheme { Main(controller, ::requestPlaybackCapture) } }
     }
@@ -262,7 +261,7 @@ private fun Main(controller: Controller, requestPlaybackCapture: () -> Unit) {
                     when (Tab.entries[tab]) {
                         Tab.Library -> LibraryScreen(controller, onOpen = { editor.open(it); navigate(0) }, modifier = rest)
                         Tab.Outputs -> OutputsScreen(controller, rest)
-                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, updates, rest)
+                        else -> io.github.massiveadam.massiveeq.ui.SettingsScreen(controller, updates, editor, rest)
                     }
                 }
             }
@@ -424,7 +423,15 @@ private fun StatusBar(
             problems.firstOrNull()?.let { item ->
                 Warning(item, more = problems.size - 1, onMore = onOpenSettings)
             }
-            engine.error?.let { Text(it, style = Type.note.copy(color = Palette.error), maxLines = 3) }
+            engine.error?.let {
+                // Lined up with the text above, past the status dot.
+                Text(
+                    it,
+                    style = Type.note.copy(color = Palette.error),
+                    maxLines = 3,
+                    modifier = Modifier.padding(start = 18.dp, top = 8.dp),
+                )
+            }
         }
     }
 }
@@ -436,6 +443,7 @@ private fun processing(engine: EngineState) =
 private fun playingLine(engine: EngineState): String = when {
     !engine.enabled -> "EQ off: playing unprocessed"
     engine.mode == PlaybackMode.Shizuku && engine.shizuku != ShizukuState.Ready -> "Waiting for Shizuku"
+    engine.stopped -> "Stopped: playing unprocessed"
     !engine.running -> "Starting…"
     engine.mode == PlaybackMode.PlaybackCapture && !engine.captureActive ->
         engine.captureStatus ?: "Waiting for capturable audio"
