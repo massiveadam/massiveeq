@@ -308,6 +308,23 @@ class EditorModel(private val controller: Controller) : ViewModel() {
 
     fun setTrim(value: Double) = edit(trimDb = value.coerceIn(-24.0, 24.0))
 
+    /**
+     * Switches between automatic gain and the profile's own preamp. As on the
+     * desktop, manual starts at the level now playing, so nothing jumps;
+     * automatic starts from its own match again.
+     */
+    fun setManualPreamp(manual: Boolean) {
+        val s = _state.value
+        if (s.document.manualPreamp == manual) return
+        val level = if (manual) s.analysis?.effectiveGainDb ?: 0.0 else 0.0
+        checkpoint()
+        edit(
+            document = s.document.copy(manualPreamp = manual),
+            trimDb = (Math.floor(level * 10) / 10).coerceIn(-24.0, 24.0),
+        )
+        checkpoint()
+    }
+
     fun setPreamp(value: Double) {
         val document = _state.value.document
         val others = document.preamps.filter { it.channels != ChannelSelection.All }

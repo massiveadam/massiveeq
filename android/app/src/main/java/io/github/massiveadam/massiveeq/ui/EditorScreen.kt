@@ -268,7 +268,7 @@ private fun GraphEditor(
             }
         }
         if (state.curves.any) CurveLegend(state.curves)
-        state.analysis?.let { a -> Readout(a) }
+        state.analysis?.let { a -> Readout(a, state.document.manualPreamp, model::setManualPreamp) }
         if (!toneOpen) BandDock(model, state.selected, filters)
         // History as two small arrows, then adding a band at the far right
         // where the thumb reaches it.
@@ -465,30 +465,60 @@ private fun BandDock(model: EditorModel, selected: Int?, filters: List<io.github
     }
 }
 
-/** The desktop's readout line: preamp, loudness match, safety margin. */
+/**
+ * The desktop's readout: the preamp now playing, then how it was reached,
+ * beside the switch between automatic gain and the profile's own preamp.
+ */
 @Composable
-private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis) {
+private fun Readout(a: io.github.massiveadam.massiveeq.ProfileAnalysis, manual: Boolean, onManual: (Boolean) -> Unit) {
     val left = a.left.preampDb + a.effectiveGainDb
     val right = a.right.preampDb + a.effectiveGainDb
-    val text = androidx.compose.ui.text.buildAnnotatedString {
-        fun caption(t: String) = withStyle(androidx.compose.ui.text.SpanStyle(color = Palette.muted)) { append(t) }
-        fun value(t: String, c: Color) = withStyle(androidx.compose.ui.text.SpanStyle(color = c)) { append(t) }
+    fun line(build: ReadoutLine.() -> Unit) = androidx.compose.ui.text.buildAnnotatedString { ReadoutLine(this).build() }
+    val preamp = line {
         caption("PREAMP ")
-        if (kotlin.math.abs(left - right) < 0.01) {
-            value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
+        val oneValue = kotlin.math.abs(left - right) < 0.01
+        if (oneValue) {
+            value(left, Palette.blue)
         } else {
-            caption("L "); value(String.format(Locale.ROOT, "%+.2f", left), Palette.blue)
-            caption("  R "); value(String.format(Locale.ROOT, "%+.2f", right), Palette.red)
+            caption("L "); value(left, Palette.blue)
+            caption("  R "); value(right, Palette.red)
         }
-        caption("   MATCH "); value(String.format(Locale.ROOT, "%+.2f", a.matchGainDb), Palette.green)
-        caption("   SAFETY "); value(String.format(Locale.ROOT, "%+.2f", a.safetyAttenuationDb), Palette.text)
-        if (a.headroomLimited) { append("   "); value("HEADROOM LIMITED", Palette.red) }
+        // Two values leave no room for the longer words.
+        if (a.headroomLimited) flag(if (oneValue) "  HEADROOM LIMITED" else "  LIMITED")
     }
-    Text(
-        text,
-        style = Type.label.copy(letterSpacing = 0.5.sp, fontFeatureSettings = "tnum"),
-        modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
-    )
+    val source = line {
+        if (!manual) {
+            caption("MATCH "); value(a.matchGainDb, Palette.green)
+            caption("   SAFETY "); value(a.safetyAttenuationDb, Palette.text)
+        } else if (maxOf(a.left.peakDb, a.right.peakDb) + a.effectiveGainDb > -0.995) {
+            flag("LIMITER MAY ACT")
+        } else {
+            caption("SET WITH OUTPUT")
+        }
+    }
+    val style = Type.label.copy(letterSpacing = 0.5.sp, fontFeatureSettings = "tnum")
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(preamp, style = style)
+            Text(source, style = style)
+        }
+        Pill(
+            if (manual) "MANUAL" else "AUTO GAIN",
+            active = manual,
+            modifier = Modifier.semantics { contentDescription = if (manual) "Manual preamp. Switch to automatic gain" else "Automatic gain. Switch to manual preamp" },
+        ) { onManual(!manual) }
+    }
+}
+
+private class ReadoutLine(private val text: androidx.compose.ui.text.AnnotatedString.Builder) {
+    private fun add(t: String, color: Color) = text.withStyle(androidx.compose.ui.text.SpanStyle(color = color)) { append(t) }
+    fun caption(t: String) = add(t, Palette.muted)
+    fun flag(t: String) = add(t, Palette.red)
+    fun value(db: Double, color: Color) = add(String.format(Locale.ROOT, "%+.2f", db), color)
 }
 
 @Composable

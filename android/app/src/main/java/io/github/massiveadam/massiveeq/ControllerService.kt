@@ -100,6 +100,7 @@ class ControllerService : Service() {
         val title = when {
             state.mode == PlaybackMode.Shizuku && state.shizuku == ShizukuState.NotRunning -> getString(R.string.status_shizuku_not_running)
             state.mode == PlaybackMode.Shizuku && state.shizuku == ShizukuState.NeedsPermission -> getString(R.string.status_shizuku_permission)
+            state.stopped -> getString(R.string.status_stopped)
             !state.running -> getString(R.string.status_starting)
             state.globalBypass || state.profileName == null -> getString(R.string.status_unprocessed)
             state.filtersOff -> getString(R.string.status_filters_off, state.profileName)

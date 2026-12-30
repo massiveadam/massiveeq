@@ -57,6 +57,7 @@ class EqTileService : TileService() {
         tile.state = if (state.enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.subtitle = when {
             !state.enabled -> getString(R.string.tile_off)
+            state.stopped -> getString(R.string.status_stopped)
             !state.running -> getString(R.string.status_starting)
             state.globalBypass || state.profileName == null -> getString(R.string.status_unprocessed)
             state.filtersOff -> getString(R.string.status_filters_off, state.profileName)

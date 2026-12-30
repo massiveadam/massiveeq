@@ -1,0 +1,4 @@
+- AUTO GAIN beside the preamp readout switches a profile to a manual preamp. A limiter still stops peaks above -1 dBFS.
+- Profiles set to manual on Linux or Mac now play the same way here.
+- If the engine stops, EQ starts again by itself instead of staying on "Starting…" with no EQ. If it can't, the app says why.
+- The preamp readout no longer breaks across lines.

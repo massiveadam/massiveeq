@@ -68,7 +68,10 @@ data class EngineState(
     val info: EngineInfo = EngineInfo(),
     val captureStatus: String? = null,
     val captureActive: Boolean = false,
-)
+) {
+    /** On, but the engine gave up; [error] says why. */
+    val stopped get() = enabled && !running && error != null
+}
 
 /**
  * Owns the connection to the selected playback engine and decides what it plays: the
@@ -110,6 +113,10 @@ class Controller(private val context: Context) {
     private var shizukuConnection: ServiceConnection? = null
     /** An unsaved editor draft for a profile, played instead of its saved text. */
     private var draft: Draft? = null
+    /** A profile that couldn't load stopped the engine; the next one that loads starts it again. */
+    private var stoppedByLoad = false
+    /** When the engine was last brought back by itself, to give up if it keeps stopping. */
+    private val restarts = ArrayDeque<Long>()
 
     private data class Draft(val profileId: String, val text: String, val trimDb: Double)
 
@@ -133,7 +140,13 @@ class Controller(private val context: Context) {
 
         override fun onStopped(error: String) {
             scope.launch {
-                if (engine === owner) _state.update { it.copy(running = false, error = error) }
+                if (engine !== owner) return@launch
+                Log.w(TAG, "engine stopped: $error")
+                val retry = _state.value.mode == PlaybackMode.Shizuku && mayRestart()
+                _state.update { it.copy(running = false, error = if (retry) null else error) }
+                if (!retry) return@launch
+                kotlinx.coroutines.delay(RESTART_DELAY_MS)
+                if (engine === owner && !_state.value.running) startEngine()
             }
         }
     }
@@ -183,7 +196,10 @@ class Controller(private val context: Context) {
         prefs.edit().putBoolean(ENABLED, true).apply()
         _state.update { it.copy(enabled = true, error = null) }
         context.startForegroundService(Intent(context, ControllerService::class.java))
-        scope.launch { refreshShizuku() }
+        scope.launch {
+            restarts.clear()
+            refreshShizuku()
+        }
     }
 
     fun selectMode(mode: PlaybackMode) = scope.launch {
@@ -474,7 +490,16 @@ class Controller(private val context: Context) {
                     if (shizukuConnection !== owner) return@launch
                     engine = null
                     shizukuConnection = null
-                    _state.update { it.copy(connected = false, running = false) }
+                    // The engine's process ended. Bring it back, or the EQ stays
+                    // off while its switch says on.
+                    val retry = mayRestart()
+                    _state.update {
+                        it.copy(connected = false, running = false,
+                            error = if (retry) null else "The engine keeps stopping. Turn EQ off and on to try again.")
+                    }
+                    if (!retry) return@launch
+                    kotlinx.coroutines.delay(RESTART_DELAY_MS)
+                    refreshShizuku()
                 }
             }
         }
@@ -483,6 +508,15 @@ class Controller(private val context: Context) {
             shizukuConnection = null
             _state.update { state -> state.copy(error = "Could not start the engine: ${it.message}") }
         }
+    }
+
+    /** Whether the engine may be started again by itself; false once it has stopped too often. */
+    private fun mayRestart(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (restarts.isNotEmpty() && now - restarts.first() > RESTART_WINDOW_MS) restarts.removeFirst()
+        if (restarts.size >= MAX_RESTARTS) return false
+        restarts.addLast(now)
+        return true
     }
 
     private fun startEngine() {
@@ -521,7 +555,8 @@ class Controller(private val context: Context) {
     private fun applyNow(): Boolean {
         val engine = engine
         return runCatching {
-            val output = checkNotNull(_state.value.output) { "No audio output selected" }
+            val output = checkNotNull(_state.value.output ?: currentOutputGuess()) { "No audio output selected" }
+            if (_state.value.output == null) _state.update { it.copy(output = output) }
             val resolved = library.resolve(output.key)
             val error = if (engine == null) "" else
             if (resolved.engineOff) {
@@ -539,11 +574,22 @@ class Controller(private val context: Context) {
                 }
             }
             check(error.isEmpty()) { error }
-            _state.update { it.copy(profileName = resolved.takeUnless { r -> r.engineOff }?.name,
-                filtersOff = resolved.bypassed, globalBypass = _library.value.globalBypass, error = null) }
+            val restart = stoppedByLoad && engine != null
+            stoppedByLoad = false
+            _state.update {
+                it.copy(profileName = resolved.takeUnless { r -> r.engineOff }?.name,
+                    filtersOff = resolved.bypassed, globalBypass = _library.value.globalBypass,
+                    // Loading a profile doesn't fix an engine that stopped for another reason.
+                    error = it.error.takeIf { _ -> it.stopped && !restart })
+            }
+            if (restart) {
+                val failure = engine!!.start()
+                _state.update { it.copy(running = failure.isEmpty(), error = failure.ifEmpty { null }) }
+            }
             true
         }.getOrElse { failure ->
             loadedAssets = null
+            stoppedByLoad = engine != null
             runCatching { engine?.stop() }
             _state.update { it.copy(running = false, profileName = null, error = failure.message ?: "Profile load failed") }
             false
@@ -617,6 +663,9 @@ class Controller(private val context: Context) {
         private const val UNLABELED = "capture_unlabeled"
         private const val TEXT_EDITOR = "text_editor"
         private const val PERMISSION_REQUEST = 1
+        private const val RESTART_DELAY_MS = 1_000L
+        private const val RESTART_WINDOW_MS = 60_000L
+        private const val MAX_RESTARTS = 3
         /** Bump when EngineService changes so Shizuku restarts it with the new code. */
         private const val ENGINE_VERSION = 11
     }
