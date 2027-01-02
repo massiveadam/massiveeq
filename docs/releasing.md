@@ -9,7 +9,7 @@ Use this guide to publish a release and verify the public downloads.
 | Other Linux distros | Source build of a tag or `main` | Users build from source. **Linux compatibility** runs weekly and on each release. |
 | GitHub release `vX.Y.Z` | Desktop release notes | Publish a release from the desktop tag |
 | GitHub release `android-vX.Y.Z` | Signed APK and `SHA256SUMS` | Publish a release from the Android tag |
-| F-Droid | The same signed APK, after F-Droid rebuilds and matches it | Android tag (auto-update, once included) |
+| F-Droid | The same signed APK, after F-Droid rebuilds and matches it | Android tag (auto-update) |
 | massiveeq.org | Site, guide and distro table | **Site** workflow after changes to site files or assets on `main`, or a manual run |
 | sync.massiveeq.org | Sync Worker | Cloudflare deployment after **Sync server** checks pass |
 | macOS | To be added by the macOS port | |
@@ -68,7 +68,7 @@ automation and its manual checks.
 
 ## Android release
 
-For the F-Droid submission, the signed APK on GitHub is the reference build.
+For F-Droid, the signed APK on GitHub is the reference build.
 F-Droid builds from the tagged source and verifies the upstream signature
 against its own APK.
 
@@ -158,8 +158,7 @@ The recipe lives in
 [fdroiddata](https://gitlab.com/fdroid/fdroiddata) as
 `metadata/io.github.massiveadam.massiveeq.yml`, with
 `AutoUpdateMode: Version` and `UpdateCheckMode: Tags ^android-v[0-9]+\.[0-9]+\.[0-9]+$`.
-Once the app is included, auto-update picks up a matching tag with a higher
-`versionCode`.
+Auto-update picks up a matching tag with a higher `versionCode`.
 
 Open a merge request for initial inclusion or changes auto-update cannot infer,
 such as build dependencies, toolchain pins, build steps, signing, or update
@@ -186,9 +185,8 @@ rules. For every fdroiddata merge request, follow these steps.
 [MassiveEQ's initial submission](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61129)
 includes the full template and working 0.1.2 recipe. Its current build and APK
 checks passed, and its verified artifact matches the public APK byte for byte.
-F-Droid publication depends on maintainer acceptance.
-When F-Droid publishes the app, replace the "F-Droid in review" line in the
-Android card of `site/index.html` with a link to the F-Droid listing.
+It was merged on 2026-12-29, and the app is on
+[F-Droid](https://f-droid.org/packages/io.github.massiveadam.massiveeq/).
 
 ## Deploy hosted sync
 
