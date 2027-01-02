@@ -74,7 +74,8 @@ See the [download and first-launch instructions](docs/macos.md#install-the-previ
 ### Android preview
 
 The preview requires Android 13 or later and [Shizuku](https://shizuku.rikka.app/).
-[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.3.0)
+[Download the signed APK](https://github.com/massiveadam/massiveeq/releases/tag/android-v0.3.0),
+[get it from F-Droid](https://f-droid.org/packages/io.github.massiveadam.massiveeq/),
 or follow the [Android setup guide](docs/android.md).
 
 ## What you can do
