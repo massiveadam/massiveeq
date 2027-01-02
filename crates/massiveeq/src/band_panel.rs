@@ -140,8 +140,8 @@ pub fn attach(
         });
     }
     // Dragging the panel's background moves it, and it stays where it was
-    // put until another band is picked. Knobs and buttons claim their own
-    // presses, so only empty parts of the panel start a move.
+    // put until another band is picked. Knobs claim a press once it moves;
+    // buttons only claim it on release, so presses on them are turned away.
     let pinned = Rc::new(Cell::new(None::<(usize, (f64, f64))>));
     // Where the pin button holds the panel, whichever band is picked.
     let fixed = Rc::new(Cell::new(saved_pin(pin_setting)));
@@ -168,9 +168,33 @@ pub fn attach(
     drag.connect_drag_begin({
         let placed = placed.clone();
         let grab = grab.clone();
+        let overlay = overlay.clone();
         let panel = panel.clone();
-        move |_, x, y| {
-            grab.set(placed.get().map(|(index, _)| (index, (x, y))));
+        move |gesture, x, y| {
+            let on_button = panel
+                .pick(x, y, gtk::PickFlags::DEFAULT)
+                .is_some_and(|widget| {
+                    widget.is::<gtk::Button>()
+                        || widget.ancestor(gtk::Button::static_type()).is_some()
+                });
+            if on_button {
+                grab.set(None);
+                gesture.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
+            // Measured from the corner the panel is placed by. The panel's own
+            // coordinates start inside its border and padding.
+            let point =
+                panel.compute_point(&overlay, &gtk::graphene::Point::new(x as f32, y as f32));
+            grab.set(placed.get().zip(point).map(|((index, place), point)| {
+                (
+                    index,
+                    (
+                        f64::from(point.x()) - f64::from(place.x()),
+                        f64::from(point.y()) - f64::from(place.y()),
+                    ),
+                )
+            }));
             panel.set_cursor_from_name(Some("grabbing"));
         }
     });
