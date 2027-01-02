@@ -4,6 +4,7 @@
 
 - **Linux:** the band panel no longer shifts when the pointer moves slightly while you click one of its buttons, and it moves exactly with the pointer when you drag it.
 - **Linux:** a knob's tooltip stays hidden while you turn the knob and until the pointer leaves, so it no longer covers the value you just set.
+- **Linux:** updated the D-Bus library for a security advisory (RUSTSEC-2026-0752). Before, a deadlock in it could stop a D-Bus service from answering.
 
 ## Android 0.3.0 — 2026-12-30
 
