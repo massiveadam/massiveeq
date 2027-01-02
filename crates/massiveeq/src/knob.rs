@@ -33,6 +33,8 @@ mod imp {
         pub drag_start: Cell<f64>,
         /// Pointer height in window coordinates when the drag began.
         pub drag_origin: Cell<Option<f64>>,
+        /// Last pointer position of a drag, in the knob's own coordinates.
+        pub drag_point: Cell<(f64, f64)>,
         pub drag_watchers: RefCell<Vec<DragWatcher>>,
         /// The knob's signal colour; the accent when unset.
         pub color: Cell<Option<crate::theme::Rgb>>,
@@ -73,9 +75,10 @@ mod imp {
             let drag = gtk::GestureDrag::new();
             drag.connect_drag_begin({
                 let knob = knob.downgrade();
-                move |gesture, _, _| {
+                move |gesture, x, y| {
                     if let Some(knob) = knob.upgrade() {
                         let imp = knob.imp();
+                        imp.drag_point.set((x, y));
                         imp.drag_start.set(knob.fraction());
                         imp.drag_origin.set(window_y(gesture));
                         knob.notify_dragging(true);
@@ -93,6 +96,9 @@ mod imp {
                     // the knob (the footer bar) cannot start moving the window.
                     // Claiming at the press itself would deny double-click reset.
                     gesture.set_state(gtk::EventSequenceState::Claimed);
+                    if let Some(point) = gesture.point(None) {
+                        knob.imp().drag_point.set(point);
+                    }
                     // Measure travel in window coordinates: the knob may sit
                     // on a panel that moves, and a widget-relative offset
                     // would then feed the knob's own movement back into it.
@@ -136,6 +142,7 @@ mod imp {
                         let fine = controller
                             .current_event_state()
                             .contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                        knob.set_has_tooltip(false);
                         knob.step(-dy * if fine { 0.002 } else { 0.02 });
                     }
                     glib::Propagation::Stop
@@ -182,6 +189,8 @@ mod imp {
                 }
             });
             knob.add_controller(keys);
+
+            quiet_tooltip(&*knob, &knob);
         }
     }
 
@@ -425,6 +434,45 @@ fn draw_cap(
     let _ = cr.fill();
 }
 
+/// Keep `widget`'s tooltip away while `knob` is turned, and until the pointer
+/// leaves `widget`, so it never covers the value being set.
+fn quiet_tooltip(widget: &impl IsA<gtk::Widget>, knob: &Knob) {
+    let restore = |widget: &gtk::Widget| widget.set_has_tooltip(widget.tooltip_text().is_some());
+    let hover = gtk::EventControllerMotion::new();
+    hover.connect_leave({
+        let knob = knob.downgrade();
+        move |hover| {
+            // Still dragging: the end of the drag restores it.
+            if let Some(widget) = hover.widget()
+                && !knob.upgrade().is_some_and(|knob| knob.is_dragging())
+            {
+                restore(&widget);
+            }
+        }
+    });
+    knob.connect_dragging({
+        let knob = knob.downgrade();
+        let widget = widget.upcast_ref::<gtk::Widget>().downgrade();
+        move |dragging| {
+            let (Some(knob), Some(widget)) = (knob.upgrade(), widget.upgrade()) else {
+                return;
+            };
+            // GTK reports the pointer as gone when the button is released,
+            // even over the widget, so go by where the drag ended.
+            let (x, y) = knob.imp().drag_point.get();
+            let over = knob
+                .compute_point(&widget, &gtk::graphene::Point::new(x as f32, y as f32))
+                .is_some_and(|point| widget.contains(f64::from(point.x()), f64::from(point.y())));
+            if dragging {
+                widget.set_has_tooltip(false);
+            } else if !over {
+                restore(&widget);
+            }
+        }
+    });
+    widget.add_controller(hover);
+}
+
 /// A knob with its value and caption below it. Double-click its value to
 /// enter an exact number; Enter applies it and Escape or focus loss cancels.
 pub struct LabeledKnob {
@@ -508,6 +556,7 @@ impl LabeledKnob {
         value.set_tooltip_text(Some(
             "Double-click to enter a value; Enter applies, Escape cancels",
         ));
+        quiet_tooltip(&value, &knob);
         let click = gtk::GestureClick::new();
         click.set_button(1);
         click.connect_pressed({

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Linux:** the band panel no longer shifts when the pointer moves slightly while you click one of its buttons, and it moves exactly with the pointer when you drag it.
+- **Linux:** a knob's tooltip stays hidden while you turn the knob and until the pointer leaves, so it no longer covers the value you just set.
+
 ## Android 0.3.0 — 2026-12-30
 
 - **Android:** **Manual preamp** in Settings switches the open profile to its own preamp, like **AUTO GAIN** on Linux. The −1 dBFS limiter stays on. Profiles already set to manual now play that way.
