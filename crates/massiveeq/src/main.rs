@@ -9468,17 +9468,22 @@ fn repopulate_profiles(list: &gtk::ListBox, model: &Rc<Model>) {
         list.remove(&child);
     }
     for profile in model.profiles.borrow().iter() {
-        let row = adw::ActionRow::builder()
-            .title(&profile.name)
-            .subtitle(if profile.activatable {
-                "Ready"
-            } else {
-                "Needs attention"
-            })
-            .build();
-        list.append(&row);
+        list.append(&profile_row(&profile.name, profile.activatable));
     }
     update_live_indicators(model);
+}
+
+fn profile_row(name: &str, activatable: bool) -> adw::ActionRow {
+    // Profile and output names are plain text and may contain & or <. Set the
+    // title after construction, which would otherwise parse it as markup first.
+    let row = adw::ActionRow::builder().use_markup(false).build();
+    row.set_title(name);
+    row.set_subtitle(if activatable {
+        "Ready"
+    } else {
+        "Needs attention"
+    });
+    row
 }
 
 fn show_startup_error(app: &adw::Application, message: &str) {
@@ -9506,6 +9511,37 @@ mod tests {
         preferred_device_index, source_rate, tone_frequency, tone_position,
     };
     use super::{PanelSide, panel_origin, steady_panel_side};
+
+    #[test]
+    #[ignore = "requires a display; run with xvfb-run and --ignored"]
+    fn profile_rows_show_markup_characters_literally() {
+        use super::adw::prelude::*;
+        use super::gtk;
+
+        fn labels(widget: &gtk::Widget, found: &mut Vec<String>) {
+            if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                found.push(label.text().to_string());
+            }
+            let mut child = widget.first_child();
+            while let Some(widget) = child {
+                labels(&widget, found);
+                child = widget.next_sibling();
+            }
+        }
+
+        super::adw::init().expect("GTK display");
+        let row = super::profile_row("Test & <b>", true);
+        row.set_subtitle("Playing on Bowers & Wilkins");
+        let mut found = Vec::new();
+        labels(row.upcast_ref(), &mut found);
+        assert!(found.iter().any(|text| text == "Test & <b>"), "{found:?}");
+        assert!(
+            found
+                .iter()
+                .any(|text| text == "Playing on Bowers & Wilkins"),
+            "{found:?}"
+        );
+    }
 
     #[test]
     fn comparison_slots_follow_the_digit_keys_on_any_layout() {
