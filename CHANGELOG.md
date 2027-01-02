@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Linux:** updated the D-Bus library for a security advisory (RUSTSEC-2026-0752). Before, a deadlock in it could stop a D-Bus service from answering.
+
 ## Android 0.3.0 — 2026-12-30
 
 - **Android:** **Manual preamp** in Settings switches the open profile to its own preamp, like **AUTO GAIN** on Linux. The −1 dBFS limiter stays on. Profiles already set to manual now play that way.

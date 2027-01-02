@@ -76,9 +76,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       # Fails on known vulnerabilities in Cargo.lock. "Unmaintained" notices
-      # are printed as warnings.
+      # are printed as warnings. A pull request that leaves Cargo.lock alone
+      # only gets a warning: audit.yml checks main daily for new advisories.
       - name: Check Rust dependencies against the RustSec database
-        run: cargo audit
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- Cargo.lock; then
+            cargo audit || echo "::warning file=Cargo.lock::The audit failed on dependencies this pull request does not change. Fix them on main."
+          else
+            cargo audit
+          fi
