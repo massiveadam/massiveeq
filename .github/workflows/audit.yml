@@ -1,0 +1,23 @@
+name: Daily dependency audit
+
+# New advisories can appear while the code stays the same. Checking main every
+# day finds them before they hold up a pull request or a release.
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: daily audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Check Rust dependencies against the RustSec database
+        run: cargo audit

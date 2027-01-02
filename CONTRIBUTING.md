@@ -57,6 +57,8 @@ and runs namcap.
 - Keep each one to one change, and say why in plain words.
 - `main` is protected: a pull request needs the Linux build/test and the
   dependency audit to pass before it merges.
+  The audit only blocks pull requests that change `Cargo.lock`; a daily run
+  checks `main` for new advisories.
 - Add a line to `CHANGELOG.md` under `Unreleased` for anything a user would
   notice. Prefix platform-only changes with **Android:**, **macOS:** or
   **Linux:**.
